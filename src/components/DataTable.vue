@@ -14,12 +14,14 @@
         {{ filteredData.length }} / {{ data.length }} 条
       </span>
     </div>
-    <div
+        <div
       ref="wrapRef"
       class="dt-wrap"
       role="region"
       aria-label="数据表格，可使用方向键滚动"
       tabindex="0"
+      @mousemove="onWrapMouseMove"
+      @mouseleave="onWrapMouseLeave"
     >
       <vxe-table
         ref="tableRef"
@@ -60,14 +62,17 @@ import {
   useTablePreferences,
   type ColumnResizeEventParams,
 } from '../composables/useTablePreferences'
+import { useColumnHighlight } from '../composables/useColumnHighlight'
 
 const props = withDefaults(defineProps<{
   tableId?: string
   data: any[]
   loading?: boolean
   hideSearch?: boolean
+  freezeFirstColumn?: boolean
 }>(), {
   tableId: '',
+  freezeFirstColumn: false,
 })
 
 // 注意：provide 的是原始 data（不受搜索过滤影响），保证 ConfigurableTable 筛选选项稳定
@@ -133,6 +138,31 @@ function handleColumnResizableChange(params: ColumnResizeEventParams) {
 }
 
 defineExpose({ tableRef, searchKeyword })
+
+// ─── 列悬停高亮（vxe v4 列 hover 不产生动态 class；cell-mouseenter 需 tooltip 才绑定，改用原生 mousemove 委托）───
+// 全局开关（Settings 页可配置）
+const { enabled: columnHighlightEnabled } = useColumnHighlight()
+let lastColIdx: number | null = null
+function onWrapMouseMove(e: MouseEvent) {
+  if (!columnHighlightEnabled.value) return
+  const target = (e.target as HTMLElement).closest?.('.vxe-body--column, .vxe-header--column') as HTMLTableCellElement | null
+  const idx = target ? target.cellIndex : null
+  if (idx === lastColIdx) return
+  lastColIdx = idx
+  const root = wrapRef.value
+  root?.querySelectorAll<HTMLElement>('.dt-col-hl').forEach(el => el.classList.remove('dt-col-hl'))
+  if (idx == null || !root) return
+  root.querySelectorAll<HTMLTableCellElement>('.vxe-body--row > .vxe-body--column').forEach(t => {
+    if (t.cellIndex === idx) t.classList.add('dt-col-hl')
+  })
+  root.querySelectorAll<HTMLTableCellElement>('.vxe-header--row > .vxe-header--column').forEach(t => {
+    if (t.cellIndex === idx) t.classList.add('dt-col-hl')
+  })
+}
+function onWrapMouseLeave() {
+  lastColIdx = null
+  wrapRef.value?.querySelectorAll<HTMLElement>('.dt-col-hl').forEach(el => el.classList.remove('dt-col-hl'))
+}
 
 /**
  * 桌面应用兼容性修复（WebView2 / Edge 内核）：
@@ -296,6 +326,14 @@ onUnmounted(() => { observer?.disconnect() })
 
 .dt-wrap :deep(.vxe-body--row) {
   height: auto !important;
+}
+
+/* ── 列悬停高亮：cell-mousemove 事件加 dt-col-hl class；统一实色（不随行背景混合）── */
+.dt-wrap :deep(.dt-col-hl) {
+  background: var(--col-hl-bg) !important;
+}
+.dt-wrap :deep(.vxe-header--column.dt-col-hl) {
+  background: var(--col-hl-header-bg) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

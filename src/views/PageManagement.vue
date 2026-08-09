@@ -107,6 +107,22 @@
           </section>
 
           <div v-loading="loadingSettings" class="option-grid">
+            <section class="option-card">
+              <div class="option-card-heading">
+                <div>
+                  <h3>表格列高亮</h3>
+                  <p>开启后，鼠标在表格中移动时高亮当前列（统一浅色，便于对齐查看）；行高亮不受影响。</p>
+                </div>
+                <el-switch
+                  :model-value="columnHighlightEnabled"
+                  @change="setColumnHighlightEnabled"
+                />
+              </div>
+              <div class="option-actions">
+                <el-button type="primary" @click="saveColumnHighlight">保存</el-button>
+                <el-button @click="resetColumnHighlight">恢复默认</el-button>
+              </div>
+            </section>
             <section v-for="definition in systemDefinitions" :key="definition.id" class="option-card">
               <div class="option-card-heading">
                 <div>
@@ -298,9 +314,20 @@ import {
 } from '../config/portableConfigurationRegistry'
 import { useTablePreferences, type ColumnPreference } from '../composables/useTablePreferences'
 import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
+import { useColumnHighlight } from '../composables/useColumnHighlight'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
 const router = useRouter()
+const { enabled: columnHighlightEnabled, setEnabled: setColumnHighlightEnabled } = useColumnHighlight()
+// 列高亮开关 change 即生效持久化；保存/恢复默认保持与其他 option-card 交互一致
+function saveColumnHighlight() {
+  setColumnHighlightEnabled(columnHighlightEnabled.value)
+  ElMessage.success('表格列高亮设置已保存')
+}
+function resetColumnHighlight() {
+  setColumnHighlightEnabled(true)
+  ElMessage.success('已恢复默认（开启）')
+}
 const {
   settings: toleranceKeyboardSettings,
   updateToleranceKeyboardSettings,

@@ -58,8 +58,8 @@ const router = createRouter({
     },
     {
       path: '/settings',
-      name: 'Settings',
-      component: () => import('../views/Settings.vue')
+      name: 'DataBackup',
+      component: () => import('../views/DataBackup.vue')
     },
     {
       path: '/operation-log',

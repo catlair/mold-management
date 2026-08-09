@@ -92,7 +92,8 @@ function measureAndPaginate(
 
   const probe = document.createElement('div')
   probe.className = 'print-probe'
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm; box-sizing: border-box; background: #fff; color: #000;`
+  // padding 必须与 .print-page（左 20mm 装订边 / 右 8mm）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 8mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
@@ -237,7 +238,8 @@ function measureAndPaginateGrouped(
 
   const probe = document.createElement('div')
   probe.className = 'print-probe'
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm; box-sizing: border-box; background: #fff; color: #000;`
+  // padding 必须与 .print-page（左 20mm 装订边 / 右 8mm）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 8mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'

@@ -88,10 +88,16 @@ function isValidColor(value: unknown): value is string {
 
 function clonePageDefaults(pageKey: string, enabledFields?: string[]): PrintPageSettings {
   const defaults = DEFAULT_ENABLED_FIELDS[pageKey] ?? []
-  const validFields = enabledFields?.filter(field => defaults.includes(field))
+  // 旧字段迁移：externalId/remark 已合并为 externalIdRemark（2026-08-09），旧勾选自动映射到新列。
+  const LEGACY_FIELD_MIGRATIONS: Record<string, string> = {
+    externalId: 'externalIdRemark',
+    remark: 'externalIdRemark',
+  }
+  const migrated = (enabledFields ?? []).map(field => LEGACY_FIELD_MIGRATIONS[field] ?? field)
+  const validFields = [...new Set(migrated)].filter(field => defaults.includes(field))
   return {
     ...DEFAULT_PAGE_PRINT_SETTINGS,
-    enabledFields: validFields?.length ? [...validFields] : [...defaults],
+    enabledFields: validFields.length ? [...validFields] : [...defaults],
     groupMode: DEFAULT_GROUP_MODE[pageKey] ?? 'none',
   }
 }

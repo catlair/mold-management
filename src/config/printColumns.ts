@@ -66,8 +66,19 @@ export const screwSpecPrintColumns: PrintColumn[] = [
   { field: 'wireMaterial', label: '线材', shortLabel: '线材', align: 'center', width: '10mm' },
   { field: 'plating', label: '电镀', shortLabel: '电镀', align: 'center', width: '8mm' },
   { field: 'customer', label: '客户名', shortLabel: '客户', align: 'center', width: '11mm' },
-  { field: 'externalId', label: '外部ID', shortLabel: '外ID', align: 'center', width: '9mm' },
-  { field: 'remark', label: '备注', shortLabel: '备注', align: 'left', width: '8mm' },
+  {
+    field: 'externalIdRemark',
+    label: '外部ID/备注',
+    shortLabel: '外部ID/备注',
+    align: 'left',
+    width: '16mm',
+    format: row => {
+      const externalId = row?.externalId == null ? '' : String(row.externalId)
+      const remark = row?.remark == null ? '' : String(row.remark)
+      if (externalId && remark) return `${externalId} / ${remark}`
+      return externalId || remark
+    },
+  },
   { field: '_attachmentCount', label: '附件', shortLabel: '附件', align: 'center', width: '11mm', format: row => String(row?._attachmentCount || 0) },
 ]
 

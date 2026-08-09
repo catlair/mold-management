@@ -132,6 +132,9 @@ onMounted(() => {
   color-scheme: light;
   --primary: #315ea8;
   --primary-light: #4774bc;
+  /* 表格列高亮统一色（实色，不随行背景混合） */
+  --col-hl-bg: #e8f0fe;
+  --col-hl-header-bg: #dbe7fd;
   --sidebar-bg: #eef1f5;
   --sidebar-hover: #e1e6ed;
   --sidebar-active: rgba(49, 94, 168, 0.12);
@@ -181,6 +184,9 @@ onMounted(() => {
   color-scheme: dark;
   --primary: #7ca1dc;
   --primary-light: #99b8e6;
+  /* 表格列高亮统一色（暗色主题） */
+  --col-hl-bg: #26344f;
+  --col-hl-header-bg: #2f4065;
   --sidebar-bg: #171c24;
   --sidebar-hover: #222a35;
   --sidebar-active: rgba(124, 161, 220, 0.16);

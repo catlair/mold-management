@@ -5,6 +5,7 @@
     v-bind="forwardedProps"
     :field="resolvedField"
     :col-id="resolvedColumnId"
+    :title="attrs.title"
     :sortable="sortable"
     :width="resolvedWidth"
     :resizable="resizable"
@@ -13,6 +14,13 @@
   >
     <template v-if="$slots.default" #default="slotProps">
       <slot v-bind="slotProps" />
+    </template>
+    <!-- vxe v4 表头 slot 名为 title（v3 为 header），两者都透传 -->
+    <template v-if="$slots.title" #title>
+      <slot name="title" />
+    </template>
+    <template v-if="$slots.header" #header>
+      <slot name="header" />
     </template>
   </component>
 </template>

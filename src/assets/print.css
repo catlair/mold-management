@@ -26,7 +26,7 @@
 .print-probe .print-table th,
 .print-probe .print-table td {
   border: 1px solid #a8c8ee;
-  padding: 1.2mm 1.4mm;
+  padding: 1.2mm 0.7mm;
   text-align: center;
   vertical-align: middle;
   overflow-wrap: anywhere;
@@ -68,7 +68,7 @@
   box-sizing: border-box;
   width: 210mm;
   height: 297mm;
-  padding: 10mm;
+  padding: 10mm 8mm 10mm 20mm;
   display: flex;
   flex-direction: column;
   page-break-after: always;
@@ -114,7 +114,7 @@
 .print-table th,
 .print-table td {
   border: 1px solid var(--print-border-color, #a8c8ee);
-  padding: 1.2mm 1.4mm;
+  padding: 1.2mm 0.7mm;
   text-align: center;
   vertical-align: middle;
   overflow-wrap: anywhere;
@@ -201,7 +201,7 @@
   border: 1px solid var(--print-border-color, #a8c8ee);
   text-align: left;
   font-weight: 600;
-  padding: 1.2mm 2mm;
+  padding: 1.2mm 1.2mm;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }

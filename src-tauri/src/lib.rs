@@ -3170,3 +3170,5 @@ pub fn run() {
             }
         });
 }
+
+// [embed-force] 2026-08-09 re-embed dist
