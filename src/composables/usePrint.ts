@@ -22,6 +22,61 @@ const PAGE_PADDING_MM = 20
 const TABLE_TOP_GAP_MM = 3
 const PAGE_SAFETY_MM = 1
 
+/**
+ * 打印外部 ID 简写：按客户分组，对同组内所有非空 externalId 去掉公共前缀与公共后缀，
+ * 保留能互相区分的中段（如 DMK-J36R-77A-016-001 与 DMK-LF320-009-016-001 → J36R-77A-016-001 / LF320-009-016-001）。
+ * 结果写入每行 row._extShort（仅 externalId 部分，remark 仍由打印列单独拼接）。
+ * 保护规则：简写后为空/过短（<3 字符）时回退保留更少去除量；多行简写冲突时整体回退（不去公共后缀，仍冲突则保留完整 ID），
+ * 保证同客户内简写结果唯一可区分。
+ */
+export function shortenExternalIds(data: any[]): void {
+  if (!data || data.length === 0) return
+  const byCustomer = new Map<string, any[]>()
+  for (const row of data) {
+    const customer = String(row?.customer ?? '').trim() || '未填客户'
+    if (!byCustomer.has(customer)) byCustomer.set(customer, [])
+    byCustomer.get(customer)!.push(row)
+  }
+  for (const rows of byCustomer.values()) {
+    const nonEmpty = rows.filter(row => String(row?.externalId ?? '').trim().length > 0)
+    if (nonEmpty.length === 0) continue
+    if (nonEmpty.length === 1) {
+      nonEmpty[0]._extShort = String(nonEmpty[0].externalId).trim()
+      continue
+    }
+    const ids = nonEmpty.map(row => String(row.externalId).trim())
+    // 最长公共前缀长度
+    let pre = 0
+    while (pre < ids[0].length && ids.every(id => id[pre] === ids[0][pre])) pre++
+    // 最长公共后缀长度（从尾部比较，与前缀不重叠）
+    let suf = 0
+    while (
+      suf < ids[0].length - pre &&
+      ids.every(id => id[id.length - 1 - suf] === ids[0][ids[0].length - 1 - suf])
+    ) {
+      suf++
+    }
+    // 尝试 [pre, suf]：简写后每行至少保留 3 字符且同组内不冲突
+    let usePre = pre
+    let useSuf = suf
+    const isUsable = (p: number, s: number) => {
+      const shorts = ids.map(id => id.slice(p, id.length - s))
+      return shorts.every(short => short.length >= 3) && new Set(shorts).size === shorts.length
+    }
+    if (!isUsable(usePre, useSuf)) {
+      // 先去掉公共后缀的影响，只去公共前缀
+      useSuf = 0
+      if (!isUsable(usePre, useSuf)) {
+        // 仍冲突则只保留完整 ID（不简写），保证可区分
+        usePre = 0
+      }
+    }
+    nonEmpty.forEach((row, index) => {
+      row._extShort = ids[index].slice(usePre, useSuf === 0 ? undefined : ids[index].length - useSuf)
+    })
+  }
+}
+
 export interface PrintGroup {
   customer: string
   rows: any[]
@@ -92,8 +147,8 @@ function measureAndPaginate(
 
   const probe = document.createElement('div')
   probe.className = 'print-probe'
-  // padding 必须与 .print-page（左 20mm 装订边 / 右 8mm）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 8mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
+  // padding 必须与 .print-page（左 20mm 装订边 / 右 5px）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 5px 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
@@ -238,8 +293,8 @@ function measureAndPaginateGrouped(
 
   const probe = document.createElement('div')
   probe.className = 'print-probe'
-  // padding 必须与 .print-page（左 20mm 装订边 / 右 8mm）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 8mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
+  // padding 必须与 .print-page（左 20mm 装订边 / 右 5px）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 5px 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
@@ -426,17 +481,22 @@ export function usePrint() {
     columns: PrintColumn[],
     opts: PrintOptions = {},
   ) {
-    rows.value = data
+    // 浅拷贝打印数据并在拷贝上做外部 ID 简写（按客户去公共前后缀），不污染调用方原始数据。
+    const printData = data.map(row => ({ ...row }))
+    const pageSettings = getPageSettings(pageKey)
+    if (pageSettings.shortenExternalId) {
+      shortenExternalIds(printData)
+    }
+    rows.value = printData
     title.value = opts.title || '数据明细表'
     printTime.value = formatNow()
     currentPageKey.value = pageKey
-    const pageSettings = getPageSettings(pageKey)
     const enabledFields = pageSettings.enabledFields
     enabledColumns.value = columns.filter(column => enabledFields.includes(column.field))
     await nextTick()
     paginatedPages.value = opts.groupBy
-      ? measureAndPaginateGrouped(data, enabledColumns.value, pageSettings, opts.groupBy)
-      : measureAndPaginate(data, enabledColumns.value, pageSettings)
+      ? measureAndPaginateGrouped(printData, enabledColumns.value, pageSettings, opts.groupBy)
+      : measureAndPaginate(printData, enabledColumns.value, pageSettings)
   }
 
   function print(pageKey: string, data: any[], columns: PrintColumn[], opts: PrintOptions = {}) {

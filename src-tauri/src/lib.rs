@@ -2071,10 +2071,12 @@ fn normalize_agent_change(file_path: &str, change: &Value) -> Result<Value, Stri
         .to_string();
     if !matches!(
         operation.as_str(),
-        "add" | "update" | "delete" | "set_setting" | "import"
+        "add" | "update" | "delete" | "set_setting" | "import" | "add_knowledge"
+            | "remove_knowledge"
     ) {
         return Err(
-            "AI 变更 operation 只能是 add、update、delete、set_setting 或 import".to_string(),
+            "AI 变更 operation 只能是 add、update、delete、set_setting、import、add_knowledge 或 remove_knowledge"
+                .to_string(),
         );
     }
     let fields = change
@@ -2082,6 +2084,44 @@ fn normalize_agent_change(file_path: &str, change: &Value) -> Result<Value, Stri
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    if operation == "add_knowledge" {
+        // 知识库条目：fields.entry 为要沉淀的业务规则/口径文本。
+        let entry = fields
+            .get("entry")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        if entry.is_empty() {
+            return Err("知识库条目 entry 不能为空".to_string());
+        }
+        return Ok(json!({
+            "operation": "add_knowledge",
+            "table": "agent_knowledge",
+            "id": "",
+            "fields": { "entry": entry },
+            "before": null,
+            "after": null,
+        }));
+    }
+    if operation == "remove_knowledge" {
+        // 删除知识库条目：fields.entry 为要删除的条目原文（精确匹配）。
+        let entry = fields
+            .get("entry")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        if entry.is_empty() {
+            return Err("知识库删除条目 entry 不能为空".to_string());
+        }
+        return Ok(json!({
+            "operation": "remove_knowledge",
+            "table": "agent_knowledge",
+            "id": "",
+            "fields": { "entry": entry },
+            "before": null,
+            "after": null,
+        }));
+    }
     if operation == "set_setting" {
         if fields.is_empty() {
             return Err("AI 系统设置变更缺少字段".to_string());
@@ -2771,6 +2811,25 @@ fn remove_agent_knowledge(state: State<AppState>, index: usize) -> Result<Value,
     Ok(json!({ "success": true, "removed": removed }))
 }
 
+/// 按条目原文删除一条 AI 知识库条目（精确匹配）。
+#[tauri::command]
+fn remove_agent_knowledge_entry(state: State<AppState>, entry: String) -> Result<Value, String> {
+    let entry = entry.trim().to_string();
+    if entry.is_empty() {
+        return Err("知识库删除条目 entry 不能为空".to_string());
+    }
+    let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let index = next
+        .agent_knowledge
+        .iter()
+        .position(|item| item == &entry)
+        .ok_or_else(|| format!("知识库中未找到与「{}」完全一致的条目，无法删除", entry))?;
+    let removed = next.agent_knowledge.remove(index);
+    let count = next.agent_knowledge.len();
+    persist_config(&state, next)?;
+    Ok(json!({ "success": true, "removed": removed, "count": count }))
+}
+
 /// 对比 Excel 文件与当前数据库，返回各业务表的差异（新增/修改/缺失/无变化）。
 #[tauri::command]
 fn compare_excel(state: State<AppState>, xlsx_path: String) -> Result<Value, String> {
@@ -3002,6 +3061,58 @@ fn apply_one_normalized_change(
     }
     if operation == "set_setting" {
         return apply_agent_setting(state, &fields);
+    }
+    if operation == "add_knowledge" {
+        // 知识库条目：复用 add_agent_knowledge 逻辑写入（去重、上限 100 条）。
+        let entry = fields
+            .get("entry")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+        if next.agent_knowledge.contains(&entry) {
+            return Err("该条目已存在，无需重复添加".to_string());
+        }
+        next.agent_knowledge.push(entry);
+        if next.agent_knowledge.len() > 100 {
+            next.agent_knowledge = next.agent_knowledge.split_off(next.agent_knowledge.len() - 100);
+        }
+        let count = next.agent_knowledge.len();
+        persist_config(state, next)?;
+        return Ok(json!({
+            "success": true,
+            "operation": "add_knowledge",
+            "table": "agent_knowledge",
+            "result": { "count": count },
+        }));
+    }
+    if operation == "remove_knowledge" {
+        // 删除知识库条目：fields.entry 精确匹配已有条目，未命中则报错。
+        let entry = fields
+            .get("entry")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+        let index = next
+            .agent_knowledge
+            .iter()
+            .position(|item| item == &entry)
+            .ok_or_else(|| {
+                format!(
+                    "知识库中未找到与「{}」完全一致的条目，无法删除",
+                    entry
+                )
+            })?;
+        let removed = next.agent_knowledge.remove(index);
+        let count = next.agent_knowledge.len();
+        persist_config(state, next)?;
+        return Ok(json!({
+            "success": true,
+            "operation": "remove_knowledge",
+            "table": "agent_knowledge",
+            "result": { "removed": removed, "count": count },
+        }));
     }
     if operation == "import" {
         return Err("AI 自动导入暂不支持，请确认后在界面手动导入该文件".to_string());
@@ -3273,6 +3384,7 @@ pub fn run() {
             get_agent_knowledge,
             add_agent_knowledge,
             remove_agent_knowledge,
+            remove_agent_knowledge_entry,
             list_screw_attachments,
             get_screw_attachment_counts,
             import_screw_attachment,

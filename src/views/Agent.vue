@@ -182,27 +182,21 @@
       <template #footer><el-button @click="editVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="knowledgeVisible" title="AI 知识库（跨电脑同步生效）" width="640px" :close-on-click-modal="false">
-      <el-alert
-        title="把主人确认过的业务规则、口径、纠正沉淀成条目。AI 每次回答都会参考；条目随 WebDAV 同步，这台电脑录入、所有电脑的 AI 都能用。"
-        type="info"
-        :closable="false"
-        show-icon
-        class="knowledge-alert"
-      />
+    <!-- 知识库弹窗：功能说明保留在源码注释（本段），界面只呈现简洁用户文案，不展示实现细节（同步/跨电脑等内部机制） -->
+    <el-dialog v-model="knowledgeVisible" title="AI 知识库" width="640px" :close-on-click-modal="false">
       <div class="knowledge-list">
         <div v-for="(item, index) in knowledgeItems" :key="index" class="knowledge-item">
           <span class="knowledge-idx">{{ index + 1 }}</span>
           <span class="knowledge-text">{{ item }}</span>
           <el-button size="small" text type="danger" @click="removeKnowledge(index)"><el-icon><Delete /></el-icon></el-button>
         </div>
-        <div v-if="knowledgeItems.length === 0" class="knowledge-empty">暂无知识条目。可以在下方添加，或在对话中说「记住：…」由 AI 引导沉淀。</div>
+        <div v-if="knowledgeItems.length === 0" class="knowledge-empty">暂无内容，点击下方添加。</div>
       </div>
       <div class="knowledge-add">
-        <el-input v-model="knowledgeInput" type="textarea" :rows="2" resize="none" maxlength="300" show-word-limit placeholder="输入要沉淀的规则/口径，如：ST2.0 不在 GB/T 5280 标准表，最接近 ST1.9 与 ST2.2，需按客户图纸确认" />
+        <el-input v-model="knowledgeInput" type="textarea" :rows="2" resize="none" maxlength="300" show-word-limit placeholder="输入要保存的内容，例如：ST2.0 不在 GB/T 5280 标准表中，最接近 ST1.9 与 ST2.2" />
         <div class="knowledge-add-footer">
           <span class="knowledge-hint">共 {{ knowledgeItems.length }} 条</span>
-          <el-button type="primary" :loading="knowledgeSaving" :disabled="!knowledgeInput.trim()" @click="addKnowledge"><el-icon><Plus /></el-icon> 添加到知识库</el-button>
+          <el-button type="primary" :loading="knowledgeSaving" :disabled="!knowledgeInput.trim()" @click="addKnowledge"><el-icon><Plus /></el-icon> 添加</el-button>
         </div>
       </div>
       <template #footer><el-button @click="knowledgeVisible = false">关闭</el-button></template>
@@ -518,13 +512,13 @@ const removeProfile = async (id: string) => {
   pendingKeys.delete(id)
   await saveConfig()
 }
-const operationLabel = (operation: AgentChange['operation']) => ({ add: '新增记录', update: '修改记录', delete: '删除记录', set_setting: '系统设置', import: '导入数据' }[operation])
+const operationLabel = (operation: AgentChange['operation']) => ({ add: '新增记录', update: '修改记录', delete: '删除记录', set_setting: '系统设置', import: '导入数据', add_knowledge: '知识库', remove_knowledge: '知识库' }[operation])
 const riskyKeys = ['file_path', 'backup_path', 'path', 'endpoint', 'url']
 const needsConfirm = (change: AgentChange) => {
   if (change.operation === 'delete' || change.operation === 'import') return true
   return Object.keys(change.fields).some(key => riskyKeys.includes(key))
 }
-const tableLabel = (change: AgentChange) => change.operation === 'set_setting' ? '系统设置' : change.operation === 'import' ? '导入' : change.table
+const tableLabel = (change: AgentChange) => change.operation === 'set_setting' ? '系统设置' : change.operation === 'import' ? '导入' : (change.operation === 'add_knowledge' || change.operation === 'remove_knowledge') ? '知识库' : change.table
 const themeLabel = (mode: string) => ({ light: '浅色', dark: '深色', system: '跟随系统' }[mode] ?? mode)
 const { setTheme } = useTheme()
 const executeChange = async (change: AgentChange): Promise<string> => {
@@ -538,6 +532,20 @@ const executeChange = async (change: AgentChange): Promise<string> => {
     if (result && result.success === false) throw new Error('配置变更执行失败')
     const applied = Array.isArray(result?.result) ? (result.result as string[]).join('、') : ''
     return applied ? `系统配置已更新：${applied}` : '系统配置已更新'
+  }
+  if (change.operation === 'add_knowledge') {
+    const entry = String(change.fields.entry ?? '').trim()
+    if (!entry) throw new Error('知识库条目为空')
+    const result = await agentApi.addKnowledge(entry)
+    await loadKnowledge()
+    return `已添加到知识库（共 ${result.count ?? knowledgeItems.value.length} 条）：「${entry}」`
+  }
+  if (change.operation === 'remove_knowledge') {
+    const entry = String(change.fields.entry ?? '').trim()
+    if (!entry) throw new Error('知识库条目为空')
+    const result = await agentApi.removeKnowledgeByEntry(entry)
+    await loadKnowledge()
+    return `已从知识库删除：「${result.removed ?? entry}」`
   }
   if (change.operation === 'import') {
     const filePath = change.fields.file_path
@@ -559,6 +567,14 @@ const summaryOfApplied = (change: AgentChange, _applied: { operation: string; ta
     const fields = change.fields as Record<string, unknown>
     const applied = Object.entries(fields).map(([key, value]) => `${key} = ${String(value)}`).join('、')
     return `系统配置已更新：${applied}`
+  }
+  if (change.operation === 'add_knowledge') {
+    const entry = String(change.fields?.entry ?? '').trim()
+    return entry ? `已添加到知识库：「${entry}」` : '已添加到知识库'
+  }
+  if (change.operation === 'remove_knowledge') {
+    const entry = String(change.fields?.entry ?? '').trim()
+    return entry ? `已从知识库删除：「${entry}」` : '已从知识库删除条目'
   }
   const fields = change.fields as Record<string, unknown>
   const idLabel = change.id ? ` ${change.id}` : ''
@@ -649,6 +665,10 @@ const sendWith = async (
           for (const failed of result.failed ?? []) {
             last.content += `\n\n自动执行失败：${failed.error}。如需执行请点击下方确认。`
             if (failed.change) pending.push(failed.change)
+          }
+          // 知识库条目变更后刷新弹窗（若打开）
+          if (knowledgeVisible.value && auto.some(c => c.operation === 'add_knowledge')) {
+            await loadKnowledge()
           }
         } catch (error) {
           last.content += `\n\n批量自动执行失败：${error instanceof Error ? error.message : String(error)}。如需执行请点击下方确认。`

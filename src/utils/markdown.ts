@@ -20,7 +20,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 
 export function renderMarkdown(text: string): string {
   if (!text) return ''
-  const html = marked.parse(text, { async: false }) as string
+  // 转义 ~ 为 \~，避免 marked 把 AI 文本中的 ~...~ 当作 GFM 删除线（~ 在 AI 螺丝数据中表示范围，如 Φ2.24~2.10mm）。
+  const escaped = text.replace(/~/g, '\\~')
+  const html = marked.parse(escaped, { async: false }) as string
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     // 保留表格/代码块/列表等 AI 常用结构

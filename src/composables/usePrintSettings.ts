@@ -19,6 +19,8 @@ export interface PrintPageSettings {
   stripeColor: string
   /** 分组方式：none=普通分页；customer=按客户分组（同客户尽量同页） */
   groupMode: PrintGroupMode
+  /** 外部 ID 打印简写：按客户去掉公共前后缀（false=完整显示） */
+  shortenExternalId: boolean
 }
 
 export interface PrintSettings {
@@ -55,6 +57,7 @@ export const DEFAULT_PAGE_PRINT_SETTINGS: PrintPageSettings = {
   striped: false,
   stripeColor: '#eef6ff',
   groupMode: 'none',
+  shortenExternalId: true,
 }
 
 /** 默认启用按客户分组的页面（打印设置里可随时切回普通分页） */
@@ -124,6 +127,9 @@ function normalizePageSettings(pageKey: string, value: unknown, fallback?: Parti
   result.groupMode = source.groupMode === 'none' || source.groupMode === 'customer'
     ? source.groupMode
     : fallback?.groupMode ?? result.groupMode
+  result.shortenExternalId = typeof source.shortenExternalId === 'boolean'
+    ? source.shortenExternalId
+    : fallback?.shortenExternalId ?? result.shortenExternalId
   return result
 }
 

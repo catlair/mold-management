@@ -33,7 +33,7 @@
             <template v-if="page.groups && page.groups.length">
               <template v-for="(group, gIndex) in page.groups" :key="`group-${index}-${gIndex}`">
                 <tr class="print-group-header">
-                  <td :colspan="enabledColumns.length" class="align-left">
+                  <td :colspan="enabledColumns.length" class="align-center">
                     <span class="pg-customer">客户：{{ group.customer }}</span>
                     <span class="pg-count">共 {{ group.rows.length }} 条</span>
                   </td>

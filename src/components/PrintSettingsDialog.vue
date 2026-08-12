@@ -46,6 +46,12 @@
           <span class="option-hint">按客户分组：同客户尽量同页，组头显示客户名与条数</span>
         </div>
 
+        <div v-if="hasExternalIdColumn" class="option-row">
+          <span class="option-label">外部ID简写</span>
+          <el-switch v-model="draft.shortenExternalId" inline-prompt active-text="简写" inactive-text="完整" />
+          <span class="option-hint">按客户去掉外部ID的公共前缀/后缀，保留可区分部分</span>
+        </div>
+
         <div class="option-row">
           <span class="option-label">字体</span>
           <el-select v-model="draft.fontFamily" size="small" style="width: 132px">
@@ -116,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import type { PrintColumn } from '../config/printColumns'
 import {
   usePrintSettings,
@@ -152,6 +158,7 @@ interface DraftSettings {
   striped: boolean
   stripeColor: string
   groupMode: PrintGroupMode
+  shortenExternalId: boolean
 }
 
 function buildDraft(): DraftSettings {
@@ -164,8 +171,12 @@ function buildDraft(): DraftSettings {
     striped: getPageSettings(props.pageKey).striped,
     stripeColor: getPageSettings(props.pageKey).stripeColor,
     groupMode: getPageSettings(props.pageKey).groupMode,
+    shortenExternalId: getPageSettings(props.pageKey).shortenExternalId,
   }
 }
+
+/** 当前页面是否有「外部ID/备注」列（仅螺丝规格），决定是否显示外部ID简写开关 */
+const hasExternalIdColumn = computed(() => props.columns.some(column => column.field === 'externalIdRemark'))
 
 const draft = reactive<DraftSettings>(buildDraft())
 
@@ -200,6 +211,7 @@ function confirmSettings() {
     striped: draft.striped,
     stripeColor: draft.stripeColor,
     groupMode: draft.groupMode,
+    shortenExternalId: draft.shortenExternalId,
   })
   emit('update:modelValue', false)
   emit('confirm')

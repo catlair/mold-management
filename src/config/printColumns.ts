@@ -70,10 +70,16 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     field: 'externalIdRemark',
     label: '外部ID/备注',
     shortLabel: '外部ID/备注',
-    align: 'left',
+    align: 'center',
     width: '16mm',
     format: row => {
-      const externalId = row?.externalId == null ? '' : String(row.externalId)
+      // 优先使用打印预处理的外部 ID 简写（_extShort：按客户去公共前后缀），否则完整显示
+      const hasShort = row?._extShort != null && row._extShort !== ''
+      const externalId = hasShort
+        ? String(row._extShort)
+        : row?.externalId == null
+          ? ''
+          : String(row.externalId)
       const remark = row?.remark == null ? '' : String(row.remark)
       if (externalId && remark) return `${externalId} / ${remark}`
       return externalId || remark

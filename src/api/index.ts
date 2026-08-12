@@ -642,7 +642,7 @@ export interface AgentProfileInput {
 }
 
 export interface AgentChange {
-  operation: 'add' | 'update' | 'delete' | 'set_setting' | 'import'
+  operation: 'add' | 'update' | 'delete' | 'set_setting' | 'import' | 'add_knowledge' | 'remove_knowledge'
   table: string
   id?: string
   fields: Record<string, unknown>
@@ -692,6 +692,7 @@ export const agentApi = isTauri()
       getKnowledge: () => invoke<{ items: string[] }>('get_agent_knowledge'),
       addKnowledge: (entry: string) => invoke<{ success: boolean; count: number }>('add_agent_knowledge', { entry }),
       removeKnowledge: (index: number) => invoke<{ success: boolean; removed: string }>('remove_agent_knowledge', { index }),
+      removeKnowledgeByEntry: (entry: string) => invoke<{ success: boolean; removed: string; count: number }>('remove_agent_knowledge_entry', { entry }),
     }
   : {
       getConfig: async (): Promise<AgentConfigView> => ({
@@ -735,6 +736,7 @@ export const agentApi = isTauri()
       getKnowledge: async () => ({ items: [] }),
       addKnowledge: async () => ({ success: true, count: 0 }),
       removeKnowledge: async () => ({ success: true, removed: '' }),
+      removeKnowledgeByEntry: async () => ({ success: true, removed: '', count: 0 }),
     }
 
 // ========== 操作日志 ==========
