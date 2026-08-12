@@ -689,6 +689,9 @@ export const agentApi = isTauri()
         invoke<AgentExcelCompareResult>('compare_excel', { xlsxPath }),
       analyzeExcel: (xlsxPath: string, history: { role: string; content: string }[], pageContext = '') =>
         invoke<AgentChatResult>('agent_analyze_excel', { xlsxPath, history, pageContext }),
+      getKnowledge: () => invoke<{ items: string[] }>('get_agent_knowledge'),
+      addKnowledge: (entry: string) => invoke<{ success: boolean; count: number }>('add_agent_knowledge', { entry }),
+      removeKnowledge: (index: number) => invoke<{ success: boolean; removed: string }>('remove_agent_knowledge', { index }),
     }
   : {
       getConfig: async (): Promise<AgentConfigView> => ({
@@ -729,6 +732,9 @@ export const agentApi = isTauri()
       applyChanges: async () => ({ success: true, applied: [], failed: [] }),
       compareExcel: async () => [],
       analyzeExcel: async (): Promise<AgentChatResult> => ({ answer: '浏览器预览模式不支持文件分析', changes: null }),
+      getKnowledge: async () => ({ items: [] }),
+      addKnowledge: async () => ({ success: true, count: 0 }),
+      removeKnowledge: async () => ({ success: true, removed: '' }),
     }
 
 // ========== 操作日志 ==========

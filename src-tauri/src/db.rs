@@ -411,6 +411,58 @@ pub fn migrate_from_xlsx(conn: &Connection, xlsx_path: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// 迁移旧时间戳 ID（前缀+14位数字，如 CT260809070410474）为序号 ID（前缀+4位，如 CT0001）。
+/// 新序号从表内现有最大序号之后连续分配；无 id 列的表（库存汇总等）自动跳过。
+pub fn migrate_legacy_ids(conn: &Connection) -> Result<usize, String> {
+    let mut migrated = 0usize;
+    for &(sheet_name, _) in excel::SHEETS {
+        let prefix = excel::get_sheet_prefix(sheet_name);
+        if prefix == "ID" {
+            continue;
+        }
+        let Ok(rows) = get_all(conn, sheet_name) else {
+            continue; // 无 id 列的表（库存汇总）get_all 失败，跳过
+        };
+        // 旧格式：前缀 + 5 位及以上纯数字（时间戳）
+        let mut old_ids: Vec<String> = rows
+            .iter()
+            .filter_map(|row| row.get("id").cloned())
+            .filter(|id| {
+                let Some(rest) = id.strip_prefix(prefix) else {
+                    return false;
+                };
+                rest.len() >= 5 && rest.chars().all(|c| c.is_ascii_digit())
+            })
+            .collect();
+        if old_ids.is_empty() {
+            continue;
+        }
+        old_ids.sort();
+        // 表内现有最大序号（前缀 + 1~4 位数字）
+        let max_seq = rows
+            .iter()
+            .filter_map(|row| row.get("id").cloned())
+            .filter_map(|id| id.strip_prefix(prefix).map(|rest| rest.to_string()))
+            .filter(|rest| !rest.is_empty() && rest.len() <= 4 && rest.chars().all(|c| c.is_ascii_digit()))
+            .filter_map(|rest| rest.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0);
+        for (index, old_id) in old_ids.iter().enumerate() {
+            let new_id = format!("{}{:04}", prefix, max_seq + 1 + index as u32);
+            let sql = format!(
+                "UPDATE {} SET {} = ?1 WHERE {} = ?2",
+                sheet_table(sheet_name),
+                column_name("id"),
+                column_name("id")
+            );
+            conn.execute(&sql, params![new_id, old_id])
+                .map_err(|e| format!("迁移「{}」ID 失败: {}", sheet_name, e))?;
+            migrated += 1;
+        }
+    }
+    Ok(migrated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

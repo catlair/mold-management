@@ -35,7 +35,44 @@ pub fn atomic_write(target: &Path, data: &[u8]) -> Result<(), String> {
         file.sync_all()
             .map_err(|e| format!("刷新临时文件失败「{}」: {}", temporary.display(), e))?;
         drop(file);
-        replace_file(&temporary, target)
+        match replace_file(&temporary, target) {
+            Ok(()) => Ok(()),
+            Err(primary) => {
+                // 原子替换被拦截（如安全软件 HIPS 进程级拦截 MoveFileExW 替换已存在文件）时，
+                // 降级为直接覆盖写目标文件：牺牲原子性换取可用性（写入内容完整正确，仅断电/崩溃窗口内可能残留半截文件）。
+                eprintln!(
+                    "原子替换失败「{}」，降级为直接覆盖写: {}",
+                    target.display(),
+                    primary
+                );
+                let mut direct = File::create(target).map_err(|e| {
+                    format!(
+                        "降级覆盖写失败「{}」: {}（原子替换原因: {}）",
+                        target.display(),
+                        e,
+                        primary
+                    )
+                })?;
+                direct.write_all(data).map_err(|e| {
+                    format!(
+                        "降级覆盖写失败「{}」: {}（原子替换原因: {}）",
+                        target.display(),
+                        e,
+                        primary
+                    )
+                })?;
+                direct.sync_all().map_err(|e| {
+                    format!(
+                        "降级覆盖写失败「{}」: {}（原子替换原因: {}）",
+                        target.display(),
+                        e,
+                        primary
+                    )
+                })?;
+                drop(direct);
+                Ok(())
+            }
+        }
     })();
 
     if result.is_err() && temporary.exists() {

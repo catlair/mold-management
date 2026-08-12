@@ -1,5 +1,6 @@
 use crate::db;
 use crate::log;
+use rusqlite::Connection;
 use calamine::{open_workbook_auto, Data, Reader};
 use chrono::Local;
 use rust_xlsxwriter::Workbook;
@@ -379,7 +380,7 @@ fn cell_to_string(cell: &Data) -> String {
     }
 }
 
-fn get_sheet_prefix(sheet_name: &str) -> &'static str {
+pub fn get_sheet_prefix(sheet_name: &str) -> &'static str {
     match sheet_name {
         "螺丝规格表" => "LS",
         "冲头信息表" => "CT",
@@ -409,12 +410,21 @@ fn get_sheet_prefix(sheet_name: &str) -> &'static str {
     }
 }
 
-fn generate_id(prefix: &str) -> String {
-    let now = Local::now();
-    let date_part = now.format("%y%m%d").to_string();
-    let time_part = now.format("%H%M%S").to_string();
-    let seq = (now.timestamp_millis() % 1000) as u32;
-    format!("{}{}{}{:03}", prefix, date_part, time_part, seq)
+/// 生成序号型 ID：前缀 + 4 位序号（如 CT0001）。序号 = 表内「前缀+1~4位数字」最大值 + 1。
+fn generate_id(conn: &Connection, sheet_name: &str) -> String {
+    let prefix = get_sheet_prefix(sheet_name);
+    let max_seq = db::get_all(conn, sheet_name)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.get("id").cloned())
+                .filter_map(|id| id.strip_prefix(prefix).map(|rest| rest.to_string()))
+                .filter(|rest| !rest.is_empty() && rest.len() <= 4 && rest.chars().all(|c| c.is_ascii_digit()))
+                .filter_map(|rest| rest.parse::<u32>().ok())
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0);
+    format!("{}{:04}", prefix, max_seq + 1)
 }
 
 /// 校验数据文件（现为 SQLite 数据库）：可打开且业务表齐全。
@@ -860,8 +870,7 @@ fn add_row_inner(
     let conn = db::connect(file_path)?;
     let mut result = item.clone();
     if result.get("id").map(|v| v.is_empty()).unwrap_or(true) || !result.contains_key("id") {
-        let prefix = get_sheet_prefix(sheet_name);
-        result.insert("id".to_string(), generate_id(prefix));
+        result.insert("id".to_string(), generate_id(&conn, sheet_name));
     }
     let all_rows = db::get_all(&conn, sheet_name)?;
     ensure_unique_record(sheet_name, &result, &all_rows, None)?;

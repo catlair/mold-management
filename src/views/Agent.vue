@@ -8,6 +8,7 @@
       </div>
       <div class="agent-header-actions">
         <el-button plain :disabled="loading" @click="uploadExcel"><el-icon><Upload /></el-icon> 上传 Excel 分析</el-button>
+        <el-button plain @click="openKnowledge"><el-icon><Collection /></el-icon> 知识库</el-button>
         <el-button plain @click="configVisible = true"><el-icon><Setting /></el-icon> API 配置</el-button>
       </div>
     </div>
@@ -62,7 +63,7 @@
                 <summary><el-icon><MagicStick /></el-icon> 思考过程</summary>
                 <div class="reasoning-text">{{ message.reasoning }}</div>
               </details>
-              <div class="message-text">{{ message.content }}</div>
+              <div class="message-text" v-html="renderMarkdown(message.content)"></div>
               <div v-for="(change, index) in message.changes" :key="`${message.id}-${index}`" class="change-card">
                 <div class="change-title"><el-icon><EditPen /></el-icon> 检测到待确认变更</div>
                 <el-descriptions :column="1" size="small" border>
@@ -93,7 +94,7 @@
                 <div class="reasoning-live-title"><el-icon><MagicStick /></el-icon> 思考过程</div>
                 <div class="reasoning-text">{{ streamReasoning }}</div>
               </div>
-              <div v-if="streamText" class="stream-text">{{ streamText }}</div>
+              <div v-if="streamText" class="stream-text" v-html="renderMarkdown(streamText)"></div>
               <div v-else-if="!streamReasoning" class="loading-bubble">正在思考…</div>
             </div>
           </div>
@@ -180,18 +181,45 @@
       </el-form>
       <template #footer><el-button @click="editVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button></template>
     </el-dialog>
+
+    <el-dialog v-model="knowledgeVisible" title="AI 知识库（跨电脑同步生效）" width="640px" :close-on-click-modal="false">
+      <el-alert
+        title="把主人确认过的业务规则、口径、纠正沉淀成条目。AI 每次回答都会参考；条目随 WebDAV 同步，这台电脑录入、所有电脑的 AI 都能用。"
+        type="info"
+        :closable="false"
+        show-icon
+        class="knowledge-alert"
+      />
+      <div class="knowledge-list">
+        <div v-for="(item, index) in knowledgeItems" :key="index" class="knowledge-item">
+          <span class="knowledge-idx">{{ index + 1 }}</span>
+          <span class="knowledge-text">{{ item }}</span>
+          <el-button size="small" text type="danger" @click="removeKnowledge(index)"><el-icon><Delete /></el-icon></el-button>
+        </div>
+        <div v-if="knowledgeItems.length === 0" class="knowledge-empty">暂无知识条目。可以在下方添加，或在对话中说「记住：…」由 AI 引导沉淀。</div>
+      </div>
+      <div class="knowledge-add">
+        <el-input v-model="knowledgeInput" type="textarea" :rows="2" resize="none" maxlength="300" show-word-limit placeholder="输入要沉淀的规则/口径，如：ST2.0 不在 GB/T 5280 标准表，最接近 ST1.9 与 ST2.2，需按客户图纸确认" />
+        <div class="knowledge-add-footer">
+          <span class="knowledge-hint">共 {{ knowledgeItems.length }} 条</span>
+          <el-button type="primary" :loading="knowledgeSaving" :disabled="!knowledgeInput.trim()" @click="addKnowledge"><el-icon><Plus /></el-icon> 添加到知识库</el-button>
+        </div>
+      </div>
+      <template #footer><el-button @click="knowledgeVisible = false">关闭</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 defineOptions({ name: 'Agent' })
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { agentApi, type AgentBuiltinView, type AgentChange, type AgentChatResult, type AgentProfileInput, type AgentProfileView, type ZenModelView } from '../api'
 import { ZEN_FREE_MODEL_PRESETS, ZEN_MODEL_PRESETS, normalizeZenModels } from '../config/zenModels'
+import { renderMarkdown } from '../utils/markdown'
 import { useTheme } from '../composables/useTheme'
 
 interface Message {
@@ -703,6 +731,48 @@ const clearChat = async () => {
   messages.value = []
   await scrollBottom()
 }
+// ===== AI 知识库（跨电脑同步、注入 AI 上下文） =====
+const knowledgeVisible = ref(false)
+const knowledgeItems = ref<string[]>([])
+const knowledgeInput = ref('')
+const knowledgeSaving = ref(false)
+const openKnowledge = async () => {
+  knowledgeVisible.value = true
+  await loadKnowledge()
+}
+const loadKnowledge = async () => {
+  try {
+    const result = await agentApi.getKnowledge()
+    knowledgeItems.value = result.items ?? []
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error))
+  }
+}
+const addKnowledge = async () => {
+  const entry = knowledgeInput.value.trim()
+  if (!entry || knowledgeSaving.value) return
+  knowledgeSaving.value = true
+  try {
+    const result = await agentApi.addKnowledge(entry)
+    ElMessage.success(`已添加到知识库（共 ${result.count ?? knowledgeItems.value.length + 1} 条），之后每次回答都会参考`)
+    knowledgeInput.value = ''
+    await loadKnowledge()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error))
+  } finally { knowledgeSaving.value = false }
+}
+const removeKnowledge = async (index: number) => {
+  try {
+    await ElMessageBox.confirm('删除这条知识条目？删除后 AI 将不再参考它。', '删除知识条目', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+  } catch { return }
+  try {
+    await agentApi.removeKnowledge(index)
+    ElMessage.success('已删除')
+    await loadKnowledge()
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error))
+  }
+}
 const loadConfig = async () => {
   const result = await agentApi.getConfig()
   profiles.value = result.profiles ?? []
@@ -737,6 +807,13 @@ onMounted(() => {
     }
     scrollBottom()
   }).then((unlisten) => { unlistenStream = unlisten }).catch(() => { /* 非 Tauri 环境忽略 */ })
+})
+// keep-alive 缓存下从其它路由切回：不会重新触发 onMounted，须在 onActivated 中滚动到最新，
+// 并延迟一次等 Markdown/图片渲染完成后再滚，避免停在最旧位置。
+onActivated(() => {
+  scrollBottom()
+  setTimeout(() => scrollBottom(), 80)
+  setTimeout(() => scrollBottom(), 400)
 })
 onUnmounted(() => { if (unlistenStream) { unlistenStream(); unlistenStream = null } })
 </script>
@@ -794,6 +871,24 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .message-bubble { max-width:min(78%, 720px); padding:12px 15px; border-radius:12px; background:var(--surface-muted); color:var(--text-primary); line-height:1.65; white-space:pre-wrap; }
 .message-row.user .message-bubble { background:var(--primary); color:#fff; }
 .loading-bubble { color:var(--text-secondary); }
+/* Markdown 渲染内容（AI 消息正文） */
+.message-text { white-space:normal; word-break:break-word; }
+.message-text :deep(p) { margin:0.35em 0; }
+.message-text :deep(p:first-child) { margin-top:0; }
+.message-text :deep(p:last-child) { margin-bottom:0; }
+.message-text :deep(h1), .message-text :deep(h2), .message-text :deep(h3), .message-text :deep(h4) { margin:0.8em 0 0.4em; font-weight:650; line-height:1.4; }
+.message-text :deep(ul), .message-text :deep(ol) { margin:0.35em 0; padding-left:1.6em; }
+.message-text :deep(li) { margin:0.15em 0; }
+.message-text :deep(code) { background:var(--surface-muted); padding:0.12em 0.4em; border-radius:4px; font-size:0.92em; font-family:Consolas, Monaco, 'Courier New', monospace; }
+.message-text :deep(pre) { background:var(--card-bg); padding:10px 12px; border-radius:8px; overflow-x:auto; margin:0.5em 0; border:1px solid var(--border); }
+.message-text :deep(pre code) { background:transparent; padding:0; border-radius:0; }
+.message-text :deep(table) { border-collapse:collapse; margin:0.5em 0; width:100%; font-size:0.95em; }
+.message-text :deep(th), .message-text :deep(td) { border:1px solid var(--border); padding:5px 10px; text-align:left; }
+.message-text :deep(th) { background:var(--surface-muted); font-weight:600; }
+.message-text :deep(blockquote) { margin:0.5em 0; padding:0.2em 1em; border-left:3px solid var(--border-strong); color:var(--text-secondary); }
+.message-text :deep(a) { color:var(--primary); text-decoration:underline; }
+.message-text :deep(hr) { border:none; border-top:1px solid var(--border); margin:0.8em 0; }
+.message-text :deep(img) { max-width:100%; border-radius:8px; }
 .reasoning-block { margin-bottom:10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-muted); padding:8px 12px; }
 .reasoning-live { margin-bottom:10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-muted); padding:8px 12px; }
 .reasoning-live-title { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); margin-bottom:6px; }
@@ -825,4 +920,13 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .profile-actions { display:flex; gap:6px; flex-shrink:0; }
 .profile-empty { color:var(--text-muted); font-size:13px; text-align:center; padding:16px 0; }
 .add-profile-btn { align-self:flex-start; }
+.knowledge-alert { margin-bottom:12px; }
+.knowledge-list { display:flex; flex-direction:column; gap:8px; max-height:300px; overflow-y:auto; padding-right:4px; margin-bottom:14px; }
+.knowledge-item { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-muted); color:var(--text-primary); }
+.knowledge-idx { flex:0 0 auto; min-width:22px; height:22px; display:grid; place-items:center; border-radius:6px; background:var(--primary); color:#fff; font-size:12px; font-weight:600; }
+.knowledge-text { flex:1; min-width:0; font-size:13px; line-height:1.6; word-break:break-word; }
+.knowledge-empty { color:var(--text-muted); font-size:13px; text-align:center; padding:22px 0; }
+.knowledge-add { border-top:1px solid var(--border); padding-top:12px; }
+.knowledge-add-footer { display:flex; justify-content:space-between; align-items:center; margin-top:10px; }
+.knowledge-hint { color:var(--text-muted); font-size:12px; }
 </style>

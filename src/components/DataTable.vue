@@ -89,9 +89,9 @@ const { setColumnPreference } = useTablePreferences()
 // ─── 本地搜索 ────────────────────────────────────────
 const searchKeyword = defineModel<string>('search', { default: '' })
 
-/** 归一化：小写 + 乘号统一 */
+/** 归一化：小写 + 规格分隔符统一（*、×、x、X 互相匹配，如 M3-24*8 / M3-24x8 / M3-24×8） */
 function normalizeStr(s: string): string {
-  return s.toLowerCase().replace(/\s*[xX×]\s*/g, 'x')
+  return s.toLowerCase().replace(/\s*[xX×*]\s*/g, 'x')
 }
 
 /** 过滤后的数据：搜索所有非内部字段（_ 开头的字段跳过） */

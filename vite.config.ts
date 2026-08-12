@@ -4,6 +4,12 @@ import vue from '@vitejs/plugin-vue'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue()],
+  // 强制绑定 IPv4 127.0.0.1：node 26 下 vite 默认解析 localhost 可能只绑 IPv6 [::1]，
+  // 而 Tauri WebView2 访问 devUrl(http://localhost:5173) 走 IPv4 会被拒 → 无法加载 HTML。
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+  },
   // 使用独立可再生缓存，避开旧 `.vite-temp` 在桌面安全删除钩子下的权限/超时问题
   cacheDir: 'node_modules/.vite-runtime',
   build: {

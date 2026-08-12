@@ -899,6 +899,9 @@ struct Config {
     /// AI 跨会话记忆：最近若干轮问答摘要（注入后续请求上下文）
     #[serde(default)]
     agent_memory: Vec<String>,
+    /// AI 知识库：主人确认沉淀的业务知识条目（随 WebDAV 同步，注入 AI 上下文）
+    #[serde(default)]
+    agent_knowledge: Vec<String>,
     #[serde(default)]
     webdav: WebDavConfig,
 }
@@ -1009,6 +1012,7 @@ fn load_config(config_path: &Path) -> Config {
             punch_specs: default_punch_specs(),
             agent: AgentConfig::default(),
             agent_memory: Vec::new(),
+            agent_knowledge: Vec::new(),
             webdav: WebDavConfig::default(),
         });
         migrate_legacy_agent_config(&mut config, &content);
@@ -1023,6 +1027,7 @@ fn load_config(config_path: &Path) -> Config {
             punch_specs: default_punch_specs(),
             agent: AgentConfig::default(),
             agent_memory: Vec::new(),
+            agent_knowledge: Vec::new(),
             webdav: WebDavConfig::default(),
         }
     }
@@ -1304,12 +1309,29 @@ fn upload_webdav_snapshot(app_state: &AppState, force_overwrite: bool) -> Result
         .clone();
     let config = app_state.config.lock().map_err(|e| e.to_string())?.clone();
     let credentials = resolved_webdav_credentials(&config)?;
+    // 注意：AI 配置档案不含 API Key（Key 存于系统凭据库，按 profile.id 读取），可安全随 config 同步；
+    // API Key 永不进入 WebDAV 远端，各电脑需自行配置各自 Key。
+    let agent_profiles: Vec<Value> = config
+        .agent
+        .profiles
+        .iter()
+        .map(|profile| serde_json::to_value(profile).unwrap_or(Value::Null))
+        .collect();
     let config_component = serde_json::to_vec_pretty(&json!({
         "format": "mold-management-portable-config",
-        "version": 1,
+        "version": 2,
         "allowDelete": config.allow_delete,
         "dieMachineTypes": config.die_machine_types,
         "punchSpecs": config.punch_specs,
+        // v2：AI 跨会话记忆（最近 30 条问答摘要），随 WebDAV 同步实现"一台电脑学会、多台电脑都会"
+        "agentMemory": config.agent_memory,
+        // v2：AI 服务配置档案（不含 API Key），跨电脑保持一致的服务商/模型/端点选择
+        "agentConfig": {
+            "profiles": agent_profiles,
+            "active": config.agent.active,
+        },
+        // v2：AI 知识库条目（主人确认沉淀的业务知识），跨电脑生效
+        "agentKnowledge": config.agent_knowledge,
     }))
     .map_err(|e| format!("生成 WebDAV 配置组件失败: {}", e))?;
     let document_content_id = db::content_sha256(&file_path)?;
@@ -1381,9 +1403,14 @@ async fn download_webdav_now(app: tauri::AppHandle) -> Result<Value, String> {
         cleanup_old_backups(&backup_dir, config.backup_count)?;
         let portable_config: Value = serde_json::from_slice(&downloaded.config)
             .map_err(|e| format!("解析 WebDAV 配置组件失败: {}", e))?;
-        if portable_config.get("format").and_then(Value::as_str)
-            != Some("mold-management-portable-config")
-            || portable_config.get("version").and_then(Value::as_u64) != Some(1)
+        let is_v1 = portable_config.get("format").and_then(Value::as_str)
+            == Some("mold-management-portable-config");
+        if !is_v1
+            || portable_config
+                .get("version")
+                .and_then(Value::as_u64)
+                .map(|v| v != 1 && v != 2)
+                .unwrap_or(false)
         {
             return Err("WebDAV 配置组件格式无效".to_string());
         }
@@ -1407,6 +1434,74 @@ async fn download_webdav_now(app: tauri::AppHandle) -> Result<Value, String> {
                 .filter_map(Value::as_str)
                 .map(ToString::to_string)
                 .collect();
+        }
+        // v2：合并还原 AI 跨会话记忆（远端为空时保留本机记忆，避免新部署电脑覆盖远端空白）。
+        if let Some(memory) = portable_config
+            .get("agentMemory")
+            .and_then(Value::as_array)
+            .filter(|arr| !arr.is_empty())
+        {
+            let remote: Vec<String> = memory
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+            // 合并去重：保留远端全部 + 本机独有的（按内容去重），上限 30 条（与 append_agent_memory 一致）。
+            let mut merged = remote.clone();
+            for item in &next.agent_memory {
+                if !merged.contains(item) {
+                    merged.push(item.clone());
+                }
+            }
+            if merged.len() > 30 {
+                merged = merged.split_off(merged.len() - 30);
+            }
+            next.agent_memory = merged;
+        }
+        // v2：合并还原 AI 服务配置档案（不含 API Key；Key 存系统凭据库，需各电脑自行配置）。
+        if let Some(agent_config) = portable_config.get("agentConfig") {
+            if let Some(profiles) = agent_config.get("profiles").and_then(Value::as_array) {
+                let remote_profiles: Vec<AgentProfile> = profiles
+                    .iter()
+                    .filter_map(|value| serde_json::from_value::<AgentProfile>(value.clone()).ok())
+                    .collect();
+                if !remote_profiles.is_empty() {
+                    // 以远端档案为准，保留本机档案作为补充（按 id 去重），避免覆盖本机独有配置。
+                    let mut merged_profiles: Vec<AgentProfile> = remote_profiles.clone();
+                    for profile in &next.agent.profiles {
+                        if !merged_profiles.iter().any(|p| p.id == profile.id) {
+                            merged_profiles.push(profile.clone());
+                        }
+                    }
+                    next.agent.profiles = merged_profiles;
+                }
+            }
+            if let Some(active) = agent_config.get("active").and_then(Value::as_str) {
+                if !active.is_empty()
+                    && next.agent.profiles.iter().any(|p| p.id == active)
+                {
+                    next.agent.active = active.to_string();
+                }
+            }
+        }
+        // v2：合并还原 AI 知识库条目（远端为空时保留本机）。
+        if let Some(knowledge) = portable_config
+            .get("agentKnowledge")
+            .and_then(Value::as_array)
+            .filter(|arr| !arr.is_empty())
+        {
+            let remote: Vec<String> = knowledge
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+            let mut merged = remote.clone();
+            for item in &next.agent_knowledge {
+                if !merged.contains(item) {
+                    merged.push(item.clone());
+                }
+            }
+            next.agent_knowledge = merged;
         }
         next.webdav.last_etag = Some(
             downloaded
@@ -2082,7 +2177,11 @@ fn normalize_agent_change(file_path: &str, change: &Value) -> Result<Value, Stri
     }))
 }
 
-fn build_agent_context(file_path: &str, memory: &[String]) -> Result<String, String> {
+fn build_agent_context(
+    file_path: &str,
+    memory: &[String],
+    knowledge: &[String],
+) -> Result<String, String> {
     let schema: Vec<Value> = excel::SHEETS
         .iter()
         .map(|(name, columns)| json!({
@@ -2233,12 +2332,14 @@ fn build_agent_context(file_path: &str, memory: &[String]) -> Result<String, Str
     }
     // 跨会话记忆：最近 8 条问答摘要。
     let recent_memory: Vec<&String> = memory.iter().rev().take(8).collect();
+    // 知识库：主人确认沉淀的业务知识条目（跨会话、跨电脑生效，随 WebDAV 同步）。
     serde_json::to_string(&json!({
         "schema": schema,
         "data": data,
         "totals": totals,
         "attachments": attachments_map,
         "memory": recent_memory,
+        "knowledge": knowledge,
         "toolingRecommendation": tooling_recommendation,
         "formatRules": SPEC_FORMAT_RULES
     }))
@@ -2562,7 +2663,8 @@ async fn agent_chat(
         String::new() // 免费服务（opencode Zen 等）无需 API Key
     };
     let memory = config.agent_memory.clone();
-    let context = build_agent_context(&file_path, &memory)?;
+    let knowledge = config.agent_knowledge.clone();
+    let context = build_agent_context(&file_path, &memory, &knowledge)?;
     let page_context = page_context.unwrap_or_default();
     let question_for_memory = question.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -2628,6 +2730,45 @@ fn append_agent_memory(
     }
     persist_config(state, next)?;
     Ok(())
+}
+
+/// 获取 AI 知识库条目（主人确认沉淀的业务知识，随 WebDAV 同步、跨电脑生效）。
+#[tauri::command]
+fn get_agent_knowledge(state: State<AppState>) -> Result<Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    Ok(json!({ "items": config.agent_knowledge }))
+}
+
+/// 添加一条 AI 知识库条目（去重；最多保留 100 条）。
+#[tauri::command]
+fn add_agent_knowledge(state: State<AppState>, entry: String) -> Result<Value, String> {
+    let entry = entry.trim().to_string();
+    if entry.is_empty() {
+        return Err("知识条目不能为空".to_string());
+    }
+    let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+    if next.agent_knowledge.contains(&entry) {
+        return Err("该条目已存在，无需重复添加".to_string());
+    }
+    next.agent_knowledge.push(entry);
+    if next.agent_knowledge.len() > 100 {
+        next.agent_knowledge = next.agent_knowledge.split_off(next.agent_knowledge.len() - 100);
+    }
+    let count = next.agent_knowledge.len();
+    persist_config(&state, next)?;
+    Ok(json!({ "success": true, "count": count }))
+}
+
+/// 删除一条 AI 知识库条目（按索引）。
+#[tauri::command]
+fn remove_agent_knowledge(state: State<AppState>, index: usize) -> Result<Value, String> {
+    let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+    if index >= next.agent_knowledge.len() {
+        return Err(format!("索引 {} 越界（当前共 {} 条）", index, next.agent_knowledge.len()));
+    }
+    let removed = next.agent_knowledge.remove(index);
+    persist_config(&state, next)?;
+    Ok(json!({ "success": true, "removed": removed }))
 }
 
 /// 对比 Excel 文件与当前数据库，返回各业务表的差异（新增/修改/缺失/无变化）。
@@ -2706,7 +2847,8 @@ async fn agent_analyze_excel(
         String::new() // 免费服务（opencode Zen 等）无需 API Key
     };
     let memory = config.agent_memory.clone();
-    let system_context_text = build_agent_context(&file_path, &memory)?;
+    let knowledge = config.agent_knowledge.clone();
+    let system_context_text = build_agent_context(&file_path, &memory, &knowledge)?;
     let excel_context_text = build_excel_context(&xlsx_path)?;
     // 合并为单个合法 JSON 对象。不能把两个 JSON 字符串直接换行拼接——模型可能只解析第一段而忽略 Excel。
     let mut system_value: Value = serde_json::from_str(&system_context_text)
@@ -3030,6 +3172,9 @@ pub fn run() {
                 if let Err(error) = db::migrate_from_xlsx(&conn, &legacy_xlsx) {
                     eprintln!("迁移旧 Excel 数据失败: {}", error);
                 }
+                if let Err(error) = db::migrate_legacy_ids(&conn) {
+                    eprintln!("迁移旧 ID 格式失败: {}", error);
+                }
                 drop(conn);
             }
             Err(error) => eprintln!("打开数据库失败: {}", error),
@@ -3053,6 +3198,9 @@ pub fn run() {
                     if let Err(error) = db::migrate_from_xlsx(&conn, &legacy_xlsx) {
                         eprintln!("迁移旧 Excel 数据失败: {}", error);
                     }
+                }
+                if let Err(error) = db::migrate_legacy_ids(&conn) {
+                    eprintln!("迁移旧 ID 格式失败: {}", error);
                 }
                 drop(conn);
             }
@@ -3122,6 +3270,9 @@ pub fn run() {
             agent_chat,
             apply_agent_change,
             apply_agent_changes,
+            get_agent_knowledge,
+            add_agent_knowledge,
+            remove_agent_knowledge,
             list_screw_attachments,
             get_screw_attachment_counts,
             import_screw_attachment,
