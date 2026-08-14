@@ -269,13 +269,17 @@ class _HomePageState extends State<HomePage> {
           borderRadius: BorderRadius.circular(12),
           onTap: () {
             final table = _tableByName(name);
-            // 底部 Tab 已有独立页面（螺丝=1、牙板=2）：直接切换，避免重复页面
+            // 底部 Tab 已有独立页面（螺丝=1、牙板=2、冲头=3）：直接切换，避免重复页面
             if (table == Tables.screwSpec && widget.onSwitchTab != null) {
               widget.onSwitchTab!(1);
               return;
             }
             if (table == Tables.dieInfo && widget.onSwitchTab != null) {
               widget.onSwitchTab!(2);
+              return;
+            }
+            if (table == Tables.punchInfo && widget.onSwitchTab != null) {
+              widget.onSwitchTab!(3);
               return;
             }
             Navigator.of(context).push(MaterialPageRoute(
@@ -339,9 +343,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _moduleList() {
-    // 螺丝/牙板/库存走专用页（shell 中），这里列其余模块
+    // 螺丝/牙板/冲头走专用页（shell 中），这里列其余模块
     final items = [
-      ('冲头管理', Tables.punchInfo, Icons.gesture),
       ('皮带管理', Tables.beltInfo, Icons.linear_scale),
       ('主模具管理', Tables.mainMoldInfo, Icons.precision_manufacturing),
       ('剪刀管理', Tables.scissorInfo, Icons.content_cut),

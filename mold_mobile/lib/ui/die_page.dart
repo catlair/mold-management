@@ -1,0 +1,297 @@
+/// 牙板页：搜索 + 牙板卡片列表（信息 + 当前库存 + 安全库存 + 状态），对齐桌面端 Die 页。
+library;
+
+import 'package:flutter/material.dart';
+
+import '../core/constants.dart';
+import '../data/db_service.dart';
+import 'detail_sheet.dart';
+import 'theme.dart';
+
+class DiePage extends StatefulWidget {
+  const DiePage({super.key});
+
+  @override
+  State<DiePage> createState() => _DiePageState();
+}
+
+class _DiePageState extends State<DiePage> {
+  List<Map<String, Object?>> _rows = [];
+  bool _loading = true;
+  String _error = '';
+  String _kw = '';
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final rows = await DbService.instance.dieWithStock();
+      if (!mounted) return;
+      setState(() {
+        _rows = rows;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  List<Map<String, Object?>> get _filtered {
+    if (_kw.isEmpty) return _rows;
+    return _rows.where((r) {
+      for (final key in ['name', 'machineType', 'wireDiameter', 'id']) {
+        if ('${r[key] ?? ''}'.contains(_kw)) return true;
+      }
+      return false;
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _filtered;
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: AppBar(title: const Text('牙板')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: TextField(
+              controller: _search,
+              style: const TextStyle(color: kText),
+              decoration: InputDecoration(
+                hintText: '搜索名称 / 机型 / 线径',
+                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                suffixIcon: _kw.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear, color: kTextDim),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _kw = '');
+                        },
+                      ),
+              ),
+              onChanged: (v) => setState(() => _kw = v.trim()),
+            ),
+          ),
+          Expanded(child: _body(rows)),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(List<Map<String, Object?>> rows) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: kPrimary));
+    }
+    if (_error.isNotEmpty) {
+      return _errorView();
+    }
+    if (rows.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
+            SizedBox(height: 12),
+            Text('暂无数据', style: TextStyle(color: kTextDim)),
+          ],
+        ),
+      );
+    }
+    return RefreshIndicator(
+      color: kPrimary,
+      onRefresh: _load,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 4, bottom: 20),
+        itemCount: rows.length,
+        itemBuilder: (context, i) {
+          final r = rows[i];
+          return _DieCard(row: r, onTap: () {
+            showDetailSheet(context, Tables.dieInfo, r);
+          });
+        },
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: kWarn, size: 40),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Text(_error,
+                style: const TextStyle(color: kTextDim),
+                textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh),
+            label: const Text('重试'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 牙板卡片：名称 + 信息 + 库存（突出）+ 状态。
+class _DieCard extends StatelessWidget {
+  final Map<String, Object?> row;
+  final VoidCallback onTap;
+  const _DieCard({required this.row, required this.onTap});
+
+  String _s(String key) => '${row[key] ?? ''}'.trim();
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _s('name').isEmpty ? '#${_s('id')}' : _s('name');
+    final machine = _s('machineType');
+    final wire = _s('wireDiameter');
+    final current = _s('currentStock');
+    final safety = _s('safetyStock');
+    final statusRaw = _s('stockStatus');
+
+    final (Color color, String status) = _stockStatus(current, safety, statusRaw);
+
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(name,
+                        style: const TextStyle(
+                            color: kText,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const Icon(Icons.chevron_right, color: kTextDim, size: 22),
+                ],
+              ),
+              if (machine.isNotEmpty || wire.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (machine.isNotEmpty) _chip('机型 $machine'),
+                    if (wire.isNotEmpty) _chip('线径 $wire'),
+                  ],
+                ),
+              ],
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Divider(color: kBorder, height: 1),
+              ),
+              Row(
+                children: [
+                  _kv('当前库存', current.isEmpty ? '—' : current,
+                      color: color, bold: true),
+                  const SizedBox(width: 20),
+                  _kv('安全库存', safety.isEmpty ? '—' : safety),
+                  const Spacer(),
+                  _statusBadge(status, color),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  (Color, String) _stockStatus(String current, String safety, String statusRaw) {
+    if (statusRaw.isNotEmpty) {
+      final low = statusRaw.contains('需入库') ||
+          statusRaw.contains('需订购') ||
+          statusRaw.contains('缺') ||
+          statusRaw.contains('低');
+      return (low ? kDanger : kOk, low ? '需入库' : '安全');
+    }
+    if (current.isNotEmpty &&
+        safety.isNotEmpty &&
+        double.tryParse(current) != null &&
+        double.tryParse(safety) != null) {
+      final low = double.parse(current) < double.parse(safety);
+      return (low ? kDanger : kOk, low ? '需入库' : '安全');
+    }
+    return (kTextDim, '—');
+  }
+
+  Widget _chip(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kPrimary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
+      ),
+      child: Text(text,
+          style: const TextStyle(
+              color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
+    );
+  }
+
+  Widget _kv(String label, String value, {Color? color, bool bold = false}) {
+    return RichText(
+      text: TextSpan(
+        children: [
+          TextSpan(
+              text: '$label ',
+              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+          TextSpan(
+              text: value,
+              style: TextStyle(
+                  color: color ?? kText,
+                  fontSize: bold ? 15 : 13.5,
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusBadge(String status, Color color) {
+    if (status.isEmpty || status == '—') return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(status,
+          style: TextStyle(
+              color: color, fontSize: 11.5, fontWeight: FontWeight.w600)),
+    );
+  }
+}

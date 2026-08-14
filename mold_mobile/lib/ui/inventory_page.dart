@@ -28,8 +28,20 @@ class _InventoryPageState extends State<InventoryPage> {
   List<Map<String, Object?>> _rows = [];
   bool _loading = true;
   String _error = '';
+  String _kw = '';
+  final _search = TextEditingController();
 
   TableDef get _table => _tables[_tab];
+
+  List<Map<String, Object?>> get _filtered {
+    if (_kw.isEmpty) return _rows;
+    return _rows.where((r) {
+      for (final key in ['name', 'currentStock', 'safetyStock', 'status']) {
+        if ('${r[key] ?? ''}'.contains(_kw)) return true;
+      }
+      return false;
+    }).toList();
+  }
 
   @override
   void initState() {
@@ -60,8 +72,10 @@ class _InventoryPageState extends State<InventoryPage> {
 
   void _switch(int i) {
     if (i == _tab) return;
+    _search.clear();
     setState(() {
       _tab = i;
+      _kw = '';
       _rows = [];
       _loading = true;
     });
@@ -104,13 +118,34 @@ class _InventoryPageState extends State<InventoryPage> {
               },
             ),
           ),
-          Expanded(child: _body()),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+            child: TextField(
+              controller: _search,
+              style: const TextStyle(color: kText),
+              decoration: InputDecoration(
+                hintText: '搜索名称 / 库存数量 / 状态',
+                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                suffixIcon: _kw.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear, color: kTextDim),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _kw = '');
+                        },
+                      ),
+              ),
+              onChanged: (v) => setState(() => _kw = v.trim()),
+            ),
+          ),
+          Expanded(child: _body(_filtered)),
         ],
       ),
     );
   }
 
-  Widget _body() {
+  Widget _body(List<Map<String, Object?>> rows) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator(color: kPrimary));
     }
@@ -137,7 +172,7 @@ class _InventoryPageState extends State<InventoryPage> {
         ),
       );
     }
-    if (_rows.isEmpty) {
+    if (rows.isEmpty) {
       return const Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -152,13 +187,13 @@ class _InventoryPageState extends State<InventoryPage> {
     return RefreshIndicator(
       color: kPrimary,
       onRefresh: _load,
-      child: ListView.separated(
+      child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: _rows.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
+        padding: const EdgeInsets.only(top: 4, bottom: 20),
+        itemCount: rows.length,
         itemBuilder: (context, i) {
-          final r = _rows[i];
-          return _StockTile(row: r, table: _table, onTap: () {
+          final r = rows[i];
+          return _StockCard(row: r, table: _table, onTap: () {
             showDetailSheet(context, _table, r);
           });
         },
@@ -167,11 +202,12 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 }
 
-class _StockTile extends StatelessWidget {
+/// 库存卡片：名称 + 当前库存（突出）+ 安全库存/状态标签。
+class _StockCard extends StatelessWidget {
   final Map<String, Object?> row;
   final TableDef table;
   final VoidCallback onTap;
-  const _StockTile({
+  const _StockCard({
     required this.row,
     required this.table,
     required this.onTap,
@@ -182,6 +218,8 @@ class _StockTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = _s('name');
+    final id = _s(table.columns.first.key);
+    final displayName = name.isEmpty ? '#$id' : name;
     final stock = _s('currentStock');
     final safety = _s('safetyStock');
     final status = _s('status');
@@ -192,46 +230,84 @@ class _StockTile extends StatelessWidget {
         double.tryParse(safety) != null &&
         double.parse(stock) < double.parse(safety);
 
-    final Color stockColor;
-    if (status.isNotEmpty && (status.contains('缺') || status.contains('低'))) {
-      stockColor = kWarn;
-    } else if (low) {
-      stockColor = kWarn;
-    } else {
-      stockColor = kOk;
-    }
+    final isLow = status.isNotEmpty && (status.contains('缺') || status.contains('低'));
+    final stockColor = isLow || low ? kWarn : kOk;
+    final statusText = isLow ? '库存偏低' : (low ? '低于安全值' : '');
 
-    return ListTile(
-      onTap: onTap,
-      title: Text(
-        name.isEmpty ? '#${_s(table.columns.first.key)}' : name,
-        style: const TextStyle(
-            color: kText, fontWeight: FontWeight.w500, fontSize: 15),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 2),
-        child: Text(
-          safety.isEmpty ? '安全库存：—' : '安全库存：$safety',
-          style: const TextStyle(color: kTextDim, fontSize: 12),
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Row(
+            children: [
+              // 库存数量徽章
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: stockColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: stockColor.withValues(alpha: 0.3)),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  stock.isEmpty ? '—' : stock,
+                  style: TextStyle(
+                    color: stockColor,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      style: const TextStyle(
+                          color: kText,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (safety.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text('安全库存：$safety',
+                          style: const TextStyle(
+                              color: kTextDim, fontSize: 12.5)),
+                    ],
+                    if (statusText.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      _statusChip(statusText, stockColor),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: kTextDim, size: 22),
+            ],
+          ),
         ),
       ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            stock.isEmpty ? '—' : stock,
-            style: TextStyle(
-              color: stockColor,
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(width: 10),
-          const Icon(Icons.chevron_right, color: kTextDim, size: 20),
-        ],
+    );
+  }
+
+  Widget _statusChip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
+      child: Text(text,
+          style: TextStyle(
+              color: color, fontSize: 11.5, fontWeight: FontWeight.w600)),
     );
   }
 }

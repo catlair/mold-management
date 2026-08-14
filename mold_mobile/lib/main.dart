@@ -1,16 +1,15 @@
 /// 模具管理 · 移动版入口。
-/// 底部导航 5 Tab：首页 / 螺丝 / 牙板 / 库存 / 更多。
+/// 底部导航 5 Tab：首页 / 螺丝 / 牙板 / 冲头 / 更多。
 library;
 
 import 'package:flutter/material.dart';
 
 import 'data/db_service.dart';
 import 'services/sync_service.dart';
-import 'core/constants.dart';
-import 'ui/business_list_page.dart';
+import 'ui/die_page.dart';
 import 'ui/home_page.dart';
-import 'ui/inventory_page.dart';
 import 'ui/more_page.dart';
+import 'ui/punch_page.dart';
 import 'ui/screw_spec_page.dart';
 import 'ui/theme.dart';
 
@@ -63,8 +62,8 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       HomePage(onSwitchTab: (i) => setState(() => _index = i)),
       const ScrewSpecPage(),
-      const BusinessListPage(table: Tables.dieInfo, searchKey: 'name'),
-      const InventoryPage(),
+      const DiePage(),
+      const PunchPage(),
       const MorePage(),
     ];
     return Scaffold(
@@ -91,9 +90,9 @@ class _HomeShellState extends State<HomeShell> {
             label: '牙板',
           ),
           NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            selectedIcon: Icon(Icons.inventory_2),
-            label: '库存',
+            icon: Icon(Icons.gesture_outlined),
+            selectedIcon: Icon(Icons.gesture),
+            label: '冲头',
           ),
           NavigationDestination(
             icon: Icon(Icons.more_horiz),

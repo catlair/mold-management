@@ -110,25 +110,53 @@ class DbService {
     return out;
   }
 
-  /// 螺丝关联的冲头列表（通过 冲头-螺丝规格关联 表 JOIN 冲头信息表）。
+  /// 螺丝关联的冲头列表（通过 冲头-螺丝规格关联 表 JOIN 冲头信息表，
+  /// 并 LEFT JOIN 冲头库存汇总 取当前库存与状态，对齐桌面端）。
   Future<List<Map<String, Object?>>> screwPunches(String screwId) async {
     final db = _require();
     return db.rawQuery(
-      'SELECT p.* FROM "冲头-螺丝规格关联" r '
+      'SELECT p.*, s.currentStock AS currentStock, s.status AS stockStatus '
+      'FROM "冲头-螺丝规格关联" r '
       'JOIN "冲头信息表" p ON p.id = r.punchId '
+      'LEFT JOIN "冲头库存汇总" s ON s.punchId = p.id '
       'WHERE r.screwSpecId = ?',
       [screwId],
     );
   }
 
-  /// 螺丝关联的牙板列表（通过 牙板-螺丝规格关联 表 JOIN 牙板信息表）。
+  /// 螺丝关联的牙板列表（通过 牙板-螺丝规格关联 表 JOIN 牙板信息表，
+  /// 并 LEFT JOIN 牙板库存汇总 取当前库存与状态，对齐桌面端）。
   Future<List<Map<String, Object?>>> screwDies(String screwId) async {
     final db = _require();
     return db.rawQuery(
-      'SELECT p.* FROM "牙板-螺丝规格关联" r '
+      'SELECT p.*, s.currentStock AS currentStock, s.status AS stockStatus '
+      'FROM "牙板-螺丝规格关联" r '
       'JOIN "牙板信息表" p ON p.id = r.dieId '
+      'LEFT JOIN "牙板库存汇总" s ON s.dieId = p.id '
       'WHERE r.screwSpecId = ?',
       [screwId],
+    );
+  }
+
+  /// 冲头信息 + 当前库存/状态（JOIN 冲头库存汇总）。
+  Future<List<Map<String, Object?>>> punchWithStock() async {
+    final db = _require();
+    return db.rawQuery(
+      'SELECT p.*, s.currentStock AS currentStock, s.status AS stockStatus '
+      'FROM "冲头信息表" p '
+      'LEFT JOIN "冲头库存汇总" s ON s.punchId = p.id '
+      'ORDER BY p.id',
+    );
+  }
+
+  /// 牙板信息 + 当前库存/状态（JOIN 牙板库存汇总）。
+  Future<List<Map<String, Object?>>> dieWithStock() async {
+    final db = _require();
+    return db.rawQuery(
+      'SELECT p.*, s.currentStock AS currentStock, s.status AS stockStatus '
+      'FROM "牙板信息表" p '
+      'LEFT JOIN "牙板库存汇总" s ON s.dieId = p.id '
+      'ORDER BY p.id',
     );
   }
 

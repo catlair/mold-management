@@ -19,6 +19,14 @@ data/*.md
 *.log
 scripts/probe_webdav*.py*
 scripts/normalize_probe.py
+# 数据修复/探测脚本的临时输出
+scripts/*_out.txt
+scripts/*_run.txt
+scripts/*_dryrun.txt
+scripts/db_check.txt
+scripts/sha256_out.txt
+scripts/webdav_test.txt
+scripts/inspect_links.py
 .DS_Store
 data/*.db*
 outputs/

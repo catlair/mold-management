@@ -157,32 +157,32 @@ class _BusinessListPageState extends State<BusinessListPage> {
     return RefreshIndicator(
       color: kPrimary,
       onRefresh: _load,
-      child: ListView.separated(
+      child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 4, bottom: 20),
         itemCount: rows.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
         itemBuilder: (context, i) {
           final row = rows[i];
-          return ListTile(
+          return _BusinessCard(
+            title: _primaryText(row),
+            fields: _fields(row),
             onTap: () => showDetailSheet(context, widget.table, row),
-            title: Text(
-              _primaryText(row),
-              style: const TextStyle(
-                  color: kText, fontWeight: FontWeight.w500, fontSize: 15),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              _subtitle(row),
-              style: const TextStyle(color: kTextDim, fontSize: 12.5),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: const Icon(Icons.chevron_right, color: kTextDim, size: 20),
           );
         },
       ),
     );
+  }
+
+  List<(String, String)> _fields(Map<String, Object?> row) {
+    final fields = <(String, String)>[];
+    for (final c in widget.table.columns) {
+      if (c.key == 'id' || c.key == 'name') continue;
+      final v = row[c.key];
+      if (v == null || '$v'.trim().isEmpty) continue;
+      fields.add((c.header, '$v'));
+      if (fields.length >= 4) break;
+    }
+    return fields;
   }
 
   String _primaryText(Map<String, Object?> row) {
@@ -196,16 +196,95 @@ class _BusinessListPageState extends State<BusinessListPage> {
     final first = widget.table.columns.first.key;
     return '${row[first] ?? ''}';
   }
+}
 
-  String _subtitle(Map<String, Object?> row) {
-    final parts = <String>[];
-    for (final c in widget.table.columns) {
-      if (c.key == 'id' || c.key == 'name') continue;
-      final v = row[c.key];
-      if (v == null || '$v'.trim().isEmpty) continue;
-      parts.add('${c.header}: $v');
-      if (parts.length >= 3) break;
+/// 通用业务卡片：名称 + 字段摘要（与螺丝规格页卡片风格一致）。
+class _BusinessCard extends StatelessWidget {
+  final String title;
+  final List<(String, String)> fields;
+  final VoidCallback onTap;
+  const _BusinessCard({
+    required this.title,
+    required this.fields,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(title,
+                        style: const TextStyle(
+                            color: kText,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const Icon(Icons.chevron_right,
+                      color: kTextDim, size: 22),
+                ],
+              ),
+              if (fields.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(color: kBorder, height: 1),
+                ),
+                _fieldGrid(fields),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _fieldGrid(List<(String, String)> fields) {
+    final rows = <Widget>[];
+    for (var i = 0; i < fields.length; i += 2) {
+      rows.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _kv(fields[i].$1, fields[i].$2)),
+          if (i + 1 < fields.length)
+            Expanded(child: _kv(fields[i + 1].$1, fields[i + 1].$2)),
+        ],
+      ));
     }
-    return parts.join('  ·  ');
+    return Column(
+      children: List.generate(rows.length * 2 - 1, (i) {
+        if (i.isOdd) return const SizedBox(height: 7);
+        return rows[i ~/ 2];
+      }),
+    );
+  }
+
+  Widget _kv(String label, String value) {
+    return RichText(
+      text: TextSpan(
+        children: [
+          TextSpan(
+              text: '$label ',
+              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+          TextSpan(
+              text: value,
+              style: const TextStyle(
+                  color: kText, fontSize: 13, fontWeight: FontWeight.w500)),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }

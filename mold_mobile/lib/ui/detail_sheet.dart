@@ -367,15 +367,15 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     final name = f('name').isEmpty ? '#${f('id')}' : f('name');
     final spec = f('spec');
     final material = f('material');
-    final stock = f('safetyStock');
     return _relatedItem(
       title: name,
       lines: [
         if (spec.isNotEmpty && spec != '*') '规格 $spec',
         if (material.isNotEmpty) '材质 $material',
-        if (stock.isNotEmpty) '安全库存 $stock',
       ],
+      stock: _stockInfo(r),
       color: kPunch,
+      onTap: () => showDetailSheet(context, Tables.punchInfo, r),
     );
   }
 
@@ -384,67 +384,168 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     final name = f('name').isEmpty ? '#${f('id')}' : f('name');
     final machine = f('machineType');
     final wire = f('wireDiameter');
-    final stock = f('safetyStock');
     return _relatedItem(
       title: name,
       lines: [
         if (machine.isNotEmpty) '机型 $machine',
         if (wire.isNotEmpty) '线径 $wire',
-        if (stock.isNotEmpty) '安全库存 $stock',
       ],
+      stock: _stockInfo(r),
       color: kDie,
+      onTap: () => showDetailSheet(context, Tables.dieInfo, r),
     );
+  }
+
+  /// 解析关联项库存：返回 (当前库存, 安全库存, 状态文案, 状态颜色)。
+  /// 对齐桌面端：currentStock < safetyStock 时「需入库」(红)，否则「安全」(绿)。
+  ({String current, String safety, String status, Color color})? _stockInfo(
+      Map<String, Object?> r) {
+    String f(String k) => '${r[k] ?? ''}'.trim();
+    final current = f('currentStock');
+    final safety = f('safetyStock');
+    if (current.isEmpty && safety.isEmpty) return null;
+    final statusRaw = f('stockStatus');
+
+    Color color;
+    String status;
+    if (statusRaw.isNotEmpty) {
+      final low = statusRaw.contains('需入库') ||
+          statusRaw.contains('需订购') ||
+          statusRaw.contains('缺') ||
+          statusRaw.contains('低');
+      status = low ? '需入库' : '安全';
+      color = low ? kDanger : kOk;
+    } else if (current.isNotEmpty &&
+        safety.isNotEmpty &&
+        double.tryParse(current) != null &&
+        double.tryParse(safety) != null) {
+      final low = double.parse(current) < double.parse(safety);
+      status = low ? '需入库' : '安全';
+      color = low ? kDanger : kOk;
+    } else {
+      status = '—';
+      color = kTextDim;
+    }
+    return (current: current, safety: safety, status: status, color: color);
   }
 
   Widget _relatedItem({
     required String title,
     required List<String> lines,
+    required ({String current, String safety, String status, Color color})? stock,
     required Color color,
+    VoidCallback? onTap,
   }) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(title,
+                  style: const TextStyle(
+                      color: kText,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600)),
+            ),
+            Icon(Icons.chevron_right,
+                color: onTap != null ? color.withValues(alpha: 0.8) : kTextDim,
+                size: 18),
+          ],
+        ),
+        if (lines.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(lines.join('  ·  '),
+              style: const TextStyle(color: kTextDim, fontSize: 12.5),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
+        ],
+        if (stock != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              // 当前库存
+              const Text('当前库存',
+                  style: TextStyle(color: kTextDim, fontSize: 12)),
+              const SizedBox(width: 6),
+              Text(stock.current.isEmpty ? '—' : stock.current,
+                  style: TextStyle(
+                      color: stock.color,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(width: 12),
+              const Text('安全库存',
+                  style: TextStyle(color: kTextDim, fontSize: 12)),
+              const SizedBox(width: 6),
+              Text(stock.safety.isEmpty ? '—' : stock.safety,
+                  style: const TextStyle(
+                      color: kText, fontSize: 13.5,
+                      fontWeight: FontWeight.w500)),
+              const Spacer(),
+              _stockBadge(stock),
+            ],
+          ),
+        ],
+      ],
+    );
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: const TextStyle(
-                        color: kText,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600)),
-                if (lines.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(lines.join('  ·  '),
-                      style: const TextStyle(
-                          color: kTextDim, fontSize: 12.5),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis),
-                ],
-              ],
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: content,
+            )
+          : InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: content,
+              ),
             ),
-          ),
-          Icon(Icons.chevron_right, color: color.withValues(alpha: 0.6)),
-        ],
+    );
+  }
+
+  Widget _stockBadge(
+      ({String current, String safety, String status, Color color}) stock) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: stock.color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: stock.color.withValues(alpha: 0.35)),
       ),
+      child: Text(stock.status,
+          style: TextStyle(
+              color: stock.color, fontSize: 11.5, fontWeight: FontWeight.w600)),
     );
   }
 
   Widget _fallbackTile(String text) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(text,
-              style: const TextStyle(color: kText, fontSize: 13.5)),
-        ),
-      ],
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: kBorder),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, color: kTextDim, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text,
+                style: const TextStyle(color: kText, fontSize: 13.5)),
+          ),
+        ],
+      ),
     );
   }
 
