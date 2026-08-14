@@ -9,10 +9,23 @@
 """
 import json
 import sys
+import os
 import urllib.request
 import urllib.error
 
-TOKEN = ""
+# Management API token 经环境变量 SUPABASE_ACCESS_TOKEN 注入（不入源码）。
+# 用法：set SUPABASE_ACCESS_TOKEN=sbp_xxx  后运行本脚本。
+TOKEN = os.environ.get("SUPABASE_ACCESS_TOKEN", "")
+if not TOKEN:
+    # 回退读取 .dev（gitignore，不入库）
+    dev = r"C:\Users\Administrator\mold-management\.dev"
+    if os.path.exists(dev):
+        for line in open(dev, encoding="utf-8", errors="ignore"):
+            line = line.strip()
+            if line.startswith("SUPABASE_ACCESS_TOKEN="):
+                TOKEN = line.split("=", 1)[1]
+if not TOKEN:
+    raise SystemExit("缺少 SUPABASE_ACCESS_TOKEN，请通过环境变量或 .dev 提供")
 REF = "xdujtbamwdvayishwzqi"
 BASE = "https://api.supabase.com"
 

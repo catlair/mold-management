@@ -56,6 +56,10 @@
               <el-icon><List /></el-icon>
               <template #title>操作日志</template>
             </el-menu-item>
+            <el-menu-item index="/box-label">
+              <el-icon><Ticket /></el-icon>
+              <template #title>包装箱标签</template>
+            </el-menu-item>
             <el-menu-item index="/agent">
               <el-icon><MagicStick /></el-icon>
               <template #title>AI 助手</template>

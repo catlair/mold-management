@@ -226,8 +226,29 @@
       title="冲头关联"
       description="查看当前螺丝规格关联的冲头与库存状态"
     >
-      <ConfigurableVxeTable table-id="screw-spec.punch-dialog" :data="punchDialogItems" border round stripe size="small">
-        <ConfigurableTable title="冲头名称" width="120">
+      <template #summary>
+        <div class="related-dialog-summary">
+          <span class="summary-item">
+            <span class="summary-label">关联数：</span>
+            <span class="summary-value">{{ punchDialogItems.length }} 个</span>
+          </span>
+          <span class="summary-item">
+            <span class="summary-label">当前库存合计：</span>
+            <span class="summary-value">{{ punchDialogTotalStock }} 件</span>
+          </span>
+          <span class="summary-item">
+            <span class="summary-label">安全库存合计：</span>
+            <span class="summary-value">{{ punchDialogTotalSafety }} 件</span>
+          </span>
+        </div>
+      </template>
+      <div v-if="punchDialogItems.length === 0" class="related-dialog-empty">
+        <div class="empty-icon"><el-icon><Box /></el-icon></div>
+        <div class="empty-title">暂无关联冲头</div>
+        <div>该螺丝规格尚未关联任何冲头，可到冲头管理页面添加</div>
+      </div>
+      <ConfigurableVxeTable v-else table-id="screw-spec.punch-dialog" :data="punchDialogItems" border round stripe size="small">
+        <ConfigurableTable title="冲头名称" min-width="140">
           <template #default="{ row: r }">{{ r.name }}</template>
         </ConfigurableTable>
         <ConfigurableTable field="spec" title="规格" width="100" />
@@ -260,8 +281,29 @@
       title="牙板关联"
       description="查看当前螺丝规格关联的牙板与库存状态"
     >
-      <ConfigurableVxeTable table-id="screw-spec.die-dialog" :data="dieDialogItems" border round stripe size="small">
-        <ConfigurableTable field="name" title="牙板名称" width="100" />
+      <template #summary>
+        <div class="related-dialog-summary">
+          <span class="summary-item">
+            <span class="summary-label">关联数：</span>
+            <span class="summary-value">{{ dieDialogItems.length }} 个</span>
+          </span>
+          <span class="summary-item">
+            <span class="summary-label">当前库存合计：</span>
+            <span class="summary-value">{{ dieDialogTotalStock }} 件</span>
+          </span>
+          <span class="summary-item">
+            <span class="summary-label">安全库存合计：</span>
+            <span class="summary-value">{{ dieDialogTotalSafety }} 件</span>
+          </span>
+        </div>
+      </template>
+      <div v-if="dieDialogItems.length === 0" class="related-dialog-empty">
+        <div class="empty-icon"><el-icon><Box /></el-icon></div>
+        <div class="empty-title">暂无关联牙板</div>
+        <div>该螺丝规格尚未关联任何牙板，可到牙板管理页面添加</div>
+      </div>
+      <ConfigurableVxeTable v-else table-id="screw-spec.die-dialog" :data="dieDialogItems" border round stripe size="small">
+        <ConfigurableTable field="name" title="牙板名称" min-width="140" />
         <ConfigurableTable field="machineType" title="机型" width="100" />
         <ConfigurableTable field="wireDiameter" title="线径" width="80" />
         <ConfigurableTable title="当前库存" width="90" align="center">
@@ -368,12 +410,24 @@ const punchDialogVisible = ref(false)
 const punchDialogItems = ref<any[]>([])
 const punchDialogPrimary = ref('')
 const punchDialogRow = ref<any>({})
+const punchDialogTotalStock = computed(() =>
+  punchDialogItems.value.reduce((sum, r) => sum + Number(r?.currentStock ?? 0), 0)
+)
+const punchDialogTotalSafety = computed(() =>
+  punchDialogItems.value.reduce((sum, r) => sum + Number(r?.safetyStock ?? 0), 0)
+)
 
 // 牙板关联弹窗
 const dieDialogVisible = ref(false)
 const dieDialogItems = ref<any[]>([])
 const dieDialogPrimary = ref('')
 const dieDialogRow = ref<any>({})
+const dieDialogTotalStock = computed(() =>
+  dieDialogItems.value.reduce((sum, r) => sum + Number(r?.currentStock ?? 0), 0)
+)
+const dieDialogTotalSafety = computed(() =>
+  dieDialogItems.value.reduce((sum, r) => sum + Number(r?.safetyStock ?? 0), 0)
+)
 
 // 打印与导出
 const {

@@ -22,6 +22,7 @@
 
     <div class="related-dialog-body">
       <div class="related-dialog-surface">
+        <slot name="summary" />
         <slot />
       </div>
     </div>
@@ -49,13 +50,16 @@ const emit = defineEmits<{
 <style>
 .related-data-dialog.el-dialog {
   max-width: calc(100vw - 32px);
-  margin: 16px auto;
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--card-bg);
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.2), 0 6px 18px rgba(15, 23, 42, 0.08);
+  /* 弹窗整体高度上限：数据多时 body 内部滚动，数据少时高度自适应紧凑 */
+  max-height: min(72vh, 640px);
+  display: flex;
+  flex-direction: column;
 }
 
 .dark .related-data-dialog.el-dialog {
@@ -64,17 +68,17 @@ const emit = defineEmits<{
 
 .related-data-dialog .el-dialog__header {
   margin: 0;
-  padding: 22px 24px 18px;
+  padding: 14px 20px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--card-bg);
 }
 
 .related-data-dialog .el-dialog__headerbtn {
-  top: 18px;
-  right: 18px;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  top: 14px;
+  right: 14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
@@ -89,6 +93,9 @@ const emit = defineEmits<{
 .related-data-dialog .el-dialog__body {
   padding: 0;
   background: var(--surface-muted);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .related-dialog-header {
@@ -99,16 +106,16 @@ const emit = defineEmits<{
 }
 
 .related-dialog-icon {
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   display: grid;
   place-items: center;
   color: var(--primary);
   background: var(--sidebar-active);
   border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
-  border-radius: 11px;
-  font-size: 18px;
+  border-radius: 9px;
+  font-size: 16px;
 }
 
 .related-dialog-heading {
@@ -118,26 +125,28 @@ const emit = defineEmits<{
 .related-dialog-heading h2 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 18px;
-  line-height: 1.35;
+  font-size: 16px;
+  line-height: 1.3;
   font-weight: 650;
   letter-spacing: 0.01em;
 }
 
 .related-dialog-heading p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .related-dialog-body {
-  padding: 22px 24px 24px;
+  padding: 12px 16px 16px;
+  min-height: 100%;
+  box-sizing: border-box;
 }
 
 .related-dialog-surface {
   min-width: 0;
-  padding: 12px;
+  padding: 10px 12px;
   overflow: auto;
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -152,7 +161,114 @@ const emit = defineEmits<{
 }
 
 .related-dialog-surface .vxe-table--render-default {
-  min-width: max-content;
+  min-width: 100%;
+}
+
+/* 弹窗内表格字号调大 */
+.related-data-dialog .related-dialog-surface .vxe-table {
+  font-size: 14px;
+}
+
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column,
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--column {
+  font-size: 14px;
+}
+
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column .vxe-cell {
+  padding: 0 8px;
+}
+
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--row > td {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* 表格表头：深蓝底白字粗体（与 Excel 导出配色一致） */
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column,
+.related-data-dialog .related-dialog-surface .vxe-table thead th.vxe-header-column {
+  background-color: #2F5B9E !important;
+  color: #FFFFFF !important;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column .vxe-cell--title,
+.related-data-dialog .related-dialog-surface .vxe-table thead th .vxe-cell-title {
+  color: #FFFFFF !important;
+}
+
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column:hover,
+.related-data-dialog .related-dialog-surface .vxe-table thead th.vxe-header-column:hover {
+  background-color: #234A86 !important;
+}
+
+/* 数据行交替色（浅蓝） */
+.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--row.row--stripe > td,
+.related-data-dialog .related-dialog-surface .vxe-table tbody tr.vxe-body-row.row--stripe > td {
+  background-color: #F3F7FC !important;
+}
+
+/* 汇总条 */
+.related-dialog-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 4px 8px 14px;
+  margin-bottom: 12px;
+  border-bottom: 1px dashed var(--border);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.related-dialog-summary .summary-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.related-dialog-summary .summary-item .summary-label {
+  color: var(--text-muted);
+}
+
+.related-dialog-summary .summary-item .summary-value {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.related-dialog-summary .summary-item .summary-value.is-empty {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-style: italic;
+}
+
+/* 空状态 */
+.related-dialog-empty {
+  padding: 36px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.related-dialog-empty .empty-icon {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font-size: 22px;
+  margin-bottom: 4px;
+}
+
+.related-dialog-empty .empty-title {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 14px;
 }
 
 .related-dialog-surface::-webkit-scrollbar {
@@ -182,15 +298,15 @@ const emit = defineEmits<{
 
 @media (max-width: 720px) {
   .related-data-dialog .el-dialog__header {
-    padding: 18px 18px 15px;
+    padding: 12px 14px 11px;
   }
 
   .related-dialog-body {
-    padding: 16px 18px 18px;
+    padding: 10px 12px 14px;
   }
 
   .related-dialog-surface {
-    padding: 10px;
+    padding: 8px 10px;
   }
 }
 

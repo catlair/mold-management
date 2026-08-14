@@ -65,6 +65,11 @@ const router = createRouter({
       path: '/operation-log',
       name: 'OperationLog',
       component: () => import('../views/OperationLog.vue')
+    },
+    {
+      path: '/box-label',
+      name: 'BoxLabel',
+      component: () => import('../views/BoxLabel.vue')
     }
   ]
 })
