@@ -1,0 +1,107 @@
+/// 模具管理 · 移动版入口。
+/// 底部导航 5 Tab：首页 / 螺丝 / 牙板 / 库存 / 更多。
+library;
+
+import 'package:flutter/material.dart';
+
+import 'data/db_service.dart';
+import 'services/sync_service.dart';
+import 'core/constants.dart';
+import 'ui/business_list_page.dart';
+import 'ui/home_page.dart';
+import 'ui/inventory_page.dart';
+import 'ui/more_page.dart';
+import 'ui/screw_spec_page.dart';
+import 'ui/theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 启动时打开本地数据库（存在则读，不存在则待同步）
+  try {
+    await DbService.instance.open();
+  } catch (_) {
+    // 打开失败不阻塞启动，页面会显示错误态
+  }
+  runApp(const MoldMobileApp());
+}
+
+class MoldMobileApp extends StatelessWidget {
+  const MoldMobileApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '模具管理',
+      debugShowCheckedModeBanner: false,
+      theme: buildDarkTheme(),
+      darkTheme: buildDarkTheme(),
+      themeMode: ThemeMode.dark,
+      home: const HomeShell(),
+    );
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // 预取同步状态（供首页展示）
+    SyncService.instance.lastSyncAt();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      HomePage(onSwitchTab: (i) => setState(() => _index = i)),
+      const ScrewSpecPage(),
+      const BusinessListPage(table: Tables.dieInfo, searchKey: 'name'),
+      const InventoryPage(),
+      const MorePage(),
+    ];
+    return Scaffold(
+      backgroundColor: kBg,
+      body: IndexedStack(index: _index, children: pages),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: (i) => setState(() => _index = i),
+        height: 62,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: '首页',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_suggest_outlined),
+            selectedIcon: Icon(Icons.settings_suggest),
+            label: '螺丝',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.grid_on_outlined),
+            selectedIcon: Icon(Icons.grid_on),
+            label: '牙板',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: '库存',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.more_horiz),
+            selectedIcon: Icon(Icons.more_horiz),
+            label: '更多',
+          ),
+        ],
+      ),
+    );
+  }
+}

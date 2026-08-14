@@ -1,0 +1,326 @@
+/// 螺丝规格页：搜索 + 列表（突出头型/牙型/牙径/长度）。
+library;
+
+import 'package:flutter/material.dart';
+
+import '../core/constants.dart';
+import '../data/db_service.dart';
+import 'detail_sheet.dart';
+import 'theme.dart';
+
+class ScrewSpecPage extends StatefulWidget {
+  const ScrewSpecPage({super.key});
+
+  @override
+  State<ScrewSpecPage> createState() => _ScrewSpecPageState();
+}
+
+class _ScrewSpecPageState extends State<ScrewSpecPage> {
+  List<Map<String, Object?>> _rows = [];
+  bool _loading = true;
+  String _error = '';
+  String _kw = '';
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final rows = await DbService.instance.queryAll(Tables.screwSpec);
+      if (!mounted) return;
+      setState(() {
+        _rows = rows;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  List<Map<String, Object?>> get _filtered {
+    if (_kw.isEmpty) return _rows;
+    return _rows.where((r) {
+      for (final key in ['name', 'customer', 'externalId', 'id']) {
+        if ('${r[key] ?? ''}'.contains(_kw)) return true;
+      }
+      return false;
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _filtered;
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: AppBar(title: const Text('螺丝规格')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: TextField(
+              controller: _search,
+              style: const TextStyle(color: kText),
+              decoration: InputDecoration(
+                hintText: '搜索名称 / 客户 / 外部ID',
+                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                suffixIcon: _kw.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.clear, color: kTextDim),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _kw = '');
+                        },
+                      ),
+              ),
+              onChanged: (v) => setState(() => _kw = v.trim()),
+            ),
+          ),
+          Expanded(child: _body(rows)),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(List<Map<String, Object?>> rows) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: kPrimary));
+    }
+    if (_error.isNotEmpty) {
+      return _errorView();
+    }
+    if (rows.isEmpty) {
+      return const _EmptyView();
+    }
+    return RefreshIndicator(
+      color: kPrimary,
+      onRefresh: _load,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 4, bottom: 20),
+        itemCount: rows.length,
+        itemBuilder: (context, i) {
+          final r = rows[i];
+          return _ScrewCard(row: r, onTap: () {
+            showScrewDetail(context, r);
+          });
+        },
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: kWarn, size: 40),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Text(_error,
+                style: const TextStyle(color: kTextDim),
+                textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh),
+            label: const Text('重试'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 螺丝卡片：名称 + 规格摘要 + 全部非空字段（2 列网格）。
+class _ScrewCard extends StatelessWidget {
+  final Map<String, Object?> row;
+  final VoidCallback onTap;
+  const _ScrewCard({required this.row, required this.onTap});
+
+  String _s(String key) => '${row[key] ?? ''}'.trim();
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _s('name').isEmpty ? '#${_s('id')}' : _s('name');
+    final headType = _s('headType');
+    final threadType = _s('threadType');
+
+    // 卡片网格字段（业务顺序，非空才显示）
+    final fields = <(String, String)>[
+      if (_s('customer').isNotEmpty) ('客户', _s('customer')),
+      if (_s('externalId').isNotEmpty) ('外部ID', _s('externalId')),
+      if (_s('punch').isNotEmpty) ('冲头', _s('punch')),
+      if (_s('die').isNotEmpty) ('牙板', _s('die')),
+      if (_s('headSize').isNotEmpty) ('头/垫片', _s('headSize')),
+      if (_s('headHeight').isNotEmpty) ('头高', _s('headHeight')),
+      if (_s('shankLength').isNotEmpty) ('光钉长度', _s('shankLength')),
+      if (_s('wireMaterial').isNotEmpty) ('线材', _s('wireMaterial')),
+      if (_s('plating').isNotEmpty) ('电镀', _s('plating')),
+    ];
+    final remark = _s('remark');
+
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 头部：名称 + 规格摘要 + 箭头
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(name,
+                            style: const TextStyle(
+                                color: kText,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w600),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right,
+                      color: kTextDim, size: 22),
+                ],
+              ),
+              // 头型/牙型标签
+              if (headType.isNotEmpty || threadType.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (headType.isNotEmpty) _chip('头型 $headType'),
+                      if (threadType.isNotEmpty) _chip('牙型 $threadType'),
+                    ],
+                  ),
+                ),
+              if (fields.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(color: kBorder, height: 1),
+                ),
+                // 2 列字段网格
+                _fieldGrid(fields),
+              ],
+              if (remark.isNotEmpty) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Divider(color: kBorder, height: 1),
+                ),
+                Text('备注：$remark',
+                    style: const TextStyle(
+                        color: kTextDim, fontSize: 12.5, height: 1.4)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: kPrimary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
+      ),
+      child: Text(text,
+          style: const TextStyle(
+              color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
+    );
+  }
+
+  Widget _fieldGrid(List<(String, String)> fields) {
+    final rows = <Widget>[];
+    for (var i = 0; i < fields.length; i += 2) {
+      rows.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _kv(fields[i].$1, fields[i].$2)),
+          if (i + 1 < fields.length)
+            Expanded(child: _kv(fields[i + 1].$1, fields[i + 1].$2)),
+        ],
+      ));
+    }
+    return Column(
+      children: List.generate(rows.length * 2 - 1, (i) {
+        if (i.isOdd) return const SizedBox(height: 7);
+        return rows[i ~/ 2];
+      }),
+    );
+  }
+
+  Widget _kv(String label, String value) {
+    return RichText(
+      text: TextSpan(
+        children: [
+          TextSpan(
+              text: '$label ',
+              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+          TextSpan(
+              text: value,
+              style: const TextStyle(
+                  color: kText, fontSize: 13, fontWeight: FontWeight.w500)),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class _EmptyView extends StatelessWidget {
+  const _EmptyView();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
+          const SizedBox(height: 12),
+          const Text('暂无数据', style: TextStyle(color: kTextDim)),
+          const SizedBox(height: 8),
+          const Text('请在首页点击「同步」从坚果云拉取数据',
+              style: TextStyle(color: kTextDim, fontSize: 12)),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(context).popUntil((r) => r.isFirst);
+            },
+            icon: const Icon(Icons.home, size: 18),
+            label: const Text('返回首页'),
+          ),
+        ],
+      ),
+    );
+  }
+}

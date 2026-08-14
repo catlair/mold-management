@@ -1,0 +1,201 @@
+/// 更多页：业务模块入口 + WebDAV 设置 + 关于。
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/constants.dart';
+import '../data/db_service.dart';
+import '../services/error_log.dart';
+import '../services/sync_service.dart';
+import 'business_list_page.dart';
+import 'theme.dart';
+import 'webdav_settings_page.dart';
+
+class MorePage extends StatefulWidget {
+  const MorePage({super.key});
+
+  @override
+  State<MorePage> createState() => _MorePageState();
+}
+
+class _MorePageState extends State<MorePage> {
+  Map<String, int> _counts = {};
+  bool _configured = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final c = await SyncService.instance.loadCredential();
+    Map<String, int> counts = {};
+    if (DbService.instance.hasDatabase) {
+      try {
+        counts = await DbService.instance.overviewCounts();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _counts = counts;
+      _configured = c != null && c.isValid;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: AppBar(title: const Text('更多')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+        children: [
+          _section('业务模块'),
+          Card(
+            child: Column(
+              children: [
+                _moduleTile('冲头管理', Tables.punchInfo, Icons.gesture),
+                _divider(),
+                _moduleTile('皮带管理', Tables.beltInfo, Icons.linear_scale),
+                _divider(),
+                _moduleTile(
+                    '主模具管理', Tables.mainMoldInfo, Icons.precision_manufacturing),
+                _divider(),
+                _moduleTile('剪刀管理', Tables.scissorInfo, Icons.content_cut),
+                _divider(),
+                _moduleTile('上冲管理', Tables.upperPunchInfo, Icons.vertical_align_top),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _section('设置'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.cloud_sync_outlined, color: kPrimary),
+                  title: const Text('WebDAV 同步设置',
+                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    _configured ? '已配置坚果云账号' : '未配置，点此设置同步账号',
+                    style: const TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right,
+                      color: kTextDim, size: 20),
+                  onTap: () async {
+                    await Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => const WebDavSettingsPage(),
+                    ));
+                    _refresh();
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _section('诊断'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.bug_report_outlined, color: kWarn),
+              title: const Text('查看错误日志',
+                  style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+              subtitle: const Text('同步失败等错误记录，可查看和复制',
+                  style: TextStyle(color: kTextDim, fontSize: 12)),
+              trailing:
+                  const Icon(Icons.chevron_right, color: kTextDim, size: 20),
+              onTap: () async {
+                final content = await ErrorLog.instance.readAll();
+                if (!context.mounted) return;
+                showDialog(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('错误日志'),
+                    content: SizedBox(
+                      width: double.maxFinite,
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          content,
+                          style: const TextStyle(
+                              color: kText, fontSize: 12.5, height: 1.4),
+                        ),
+                      ),
+                    ),
+                    actions: [
+                      TextButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: content));
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('日志已复制')),
+                          );
+                        },
+                        icon: const Icon(Icons.copy, size: 16),
+                        label: const Text('复制日志'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('关闭'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          _section('关于'),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('模具管理 · 移动版',
+                      style: TextStyle(
+                          color: kText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600)),
+                  SizedBox(height: 4),
+                  Text('v0.1.0 · Flutter 重写版',
+                      style: TextStyle(color: kTextDim, fontSize: 12.5)),
+                  SizedBox(height: 4),
+                  Text('数据与桌面版通过坚果云 WebDAV 同步互通。'
+                      '移动端只读浏览，编辑请使用桌面版。',
+                      style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+      child: Text(title,
+          style: const TextStyle(
+              color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _divider() => const Divider(height: 1, indent: 52);
+
+  Widget _moduleTile(String label, TableDef table, IconData icon) {
+    final count = _counts[table.name] ?? 0;
+    return ListTile(
+      leading: Icon(icon, color: kPrimary),
+      title: Text(label,
+          style: const TextStyle(color: kText, fontWeight: FontWeight.w500)),
+      subtitle: Text('共 $count 条', style: const TextStyle(color: kTextDim, fontSize: 12)),
+      trailing: const Icon(Icons.chevron_right, color: kTextDim, size: 20),
+      onTap: () {
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => BusinessListPage(table: table, searchKey: 'name'),
+        ));
+      },
+    );
+  }
+}

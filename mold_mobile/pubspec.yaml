@@ -1,0 +1,41 @@
+# 模具管理 - Flutter 安卓版
+# 数据通过 WebDAV（坚果云）与桌面版互通，协议与桌面版 SplitManifest 完全兼容。
+name: mold_mobile
+description: 螺丝生产工厂模具出入库管理（移动端）
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # 本地 SQLite（直接打开从 WebDAV 下载的桌面版 mold-data.db）
+  sqflite: ^2.3.0
+  path: ^1.9.0
+  # WebDAV 客户端
+  dio: ^5.4.0
+  # 应用目录
+  path_provider: ^2.1.0
+  # 附件 zip 解压
+  archive: ^3.6.0
+  # SHA-256 校验
+  crypto: ^3.0.0
+  # 日期/数字格式化
+  intl: ^0.19.0
+  # 设置与同步凭据持久化（不用 flutter_secure_storage——其 native 依赖需 CMake 编译，本机构建环境不可用）
+  shared_preferences: ^2.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+# 本机覆盖：path_provider_android 2.3.x 依赖 jni/jni_flutter（native 编译需 CMake，
+# 本机构建环境不可用），锁定 2.2.x 绕开。升级环境后可移除。
+dependency_overrides:
+  path_provider_android: 2.2.16
+
+flutter:
+  uses-material-design: true
