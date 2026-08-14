@@ -1,0 +1,519 @@
+//! Supabase（PostgREST）双写同步客户端。
+//!
+//! 架构：云端 Supabase Postgres 为真源，本地 SQLite 为副本。
+//! 桌面端写本地 SQLite 后，通过本模块把变更推送到云端；启动时增量拉取合并。
+//! 云端不可用时本地写入照常，待恢复后补推（outbox 由调用方/后台任务累积）。
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde_json::json;
+use serde::{Deserialize, Serialize};
+
+/// 全局客户端单例（供 excel.rs 等写路径无侵入调用）。
+static GLOBAL: Mutex<Option<SupabaseClient>> = Mutex::new(None);
+
+/// 初始化全局客户端（应用启动时调用一次）。
+pub fn init_global(client: SupabaseClient) {
+    *GLOBAL.lock().unwrap() = Some(client);
+}
+
+/// 更新全局客户端配置（配置变更时调用）。
+pub fn update_global_config(config: SupabaseConfig) {
+    if let Some(c) = GLOBAL.lock().unwrap().as_ref() {
+        c.update_config(config);
+    }
+}
+
+fn global() -> Option<SupabaseClient> {
+    GLOBAL.lock().unwrap().clone()
+}
+
+/// 写本地成功后推送变更到云端（尽力推送；云端不可用时返回 Err，调用方可忽略或记 outbox）。
+pub fn push_change(
+    sheet_name: &str,
+    operation: &str,
+    row: &HashMap<String, String>,
+    id: &str,
+) -> Result<(), String> {
+    let Some(client) = global() else {
+        return Ok(());
+    };
+    if !client.cfg().is_configured() {
+        return Ok(());
+    }
+    match operation {
+        "add" | "update" => client.push_row(sheet_name, row),
+        "delete" => client.delete_row(sheet_name, id),
+        _ => Ok(()),
+    }
+}
+
+/// 附件同步：上传二进制到 Storage + 推送元数据到 attachments_meta。
+/// 返回 Err 表示云端不可用（本地已保存，待恢复补传）。
+pub fn sync_attachment(
+    meta: &crate::attachments::ScrewAttachment,
+    bytes: &[u8],
+) -> Result<(), String> {
+    let Some(client) = global() else {
+        return Ok(());
+    };
+    if !client.cfg().is_configured() {
+        return Ok(());
+    }
+    client.upload_attachment(&meta.screw_spec_id, &meta.id, bytes)?;
+    client.push_attachment_meta(meta)
+}
+
+/// 附件元数据变更同步（重命名/标注/排序时，不重传二进制）。
+pub fn push_meta_change(meta: &crate::attachments::ScrewAttachment) -> Result<(), String> {
+    let Some(client) = global() else {
+        return Ok(());
+    };
+    if !client.cfg().is_configured() {
+        return Ok(());
+    }
+    client.push_attachment_meta(meta)
+}
+
+/// 附件删除同步：删除 Storage 对象 + 元数据。
+pub fn remove_attachment(
+    screw_spec_id: &str,
+    attachment_id: &str,
+) -> Result<(), String> {
+    let Some(client) = global() else {
+        return Ok(());
+    };
+    if !client.cfg().is_configured() {
+        return Ok(());
+    }
+    client.delete_attachment(screw_spec_id, attachment_id)?;
+    client.delete_attachment_meta(attachment_id)
+}
+
+/// 中文表名 -> 英文表名（与 supabase/schema.sql 一致）
+pub fn table_name_en(sheet_name: &str) -> Option<&'static str> {
+    Some(match sheet_name {
+        "螺丝规格表" => "screw_spec",
+        "冲头信息表" => "punch_info",
+        "冲头入库记录" => "punch_in",
+        "冲头领用记录" => "punch_out",
+        "冲头-螺丝规格关联" => "punch_screw_rel",
+        "冲头库存汇总" => "punch_stock",
+        "牙板信息表" => "die_info",
+        "牙板入库记录" => "die_in",
+        "牙板领用记录" => "die_out",
+        "牙板-螺丝规格关联" => "die_screw_rel",
+        "牙板库存汇总" => "die_stock",
+        "皮带信息表" => "belt_info",
+        "皮带入库记录" => "belt_in",
+        "皮带使用记录" => "belt_usage",
+        "皮带库存汇总" => "belt_stock",
+        "主模具信息表" => "main_mold_info",
+        "主模具入库记录" => "main_mold_in",
+        "主模具使用记录" => "main_mold_usage",
+        "主模具-线材关联" => "main_mold_wire_rel",
+        "主模具库存汇总" => "main_mold_stock",
+        "剪刀信息表" => "scissor_info",
+        "剪刀入库记录" => "scissor_in",
+        "剪刀使用记录" => "scissor_usage",
+        "剪刀-线材关联" => "scissor_wire_rel",
+        "剪刀库存汇总" => "scissor_stock",
+        "上冲信息表" => "upper_punch_info",
+        "上冲入库记录" => "upper_punch_in",
+        "上冲使用记录" => "upper_punch_usage",
+        "上冲-线材关联" => "upper_punch_wire_rel",
+        "上冲库存汇总" => "upper_punch_stock",
+        _ => return None,
+    })
+}
+
+/// Supabase 配置（保存在 config，密钥存 keyring/开发用 .dev）。
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct SupabaseConfig {
+    pub url: String,
+    pub service_key: String,
+}
+
+impl SupabaseConfig {
+    pub fn is_configured(&self) -> bool {
+        !self.url.is_empty() && !self.service_key.is_empty()
+    }
+}
+
+/// Supabase REST 客户端。
+#[derive(Clone)]
+pub struct SupabaseClient {
+    inner: std::sync::Arc<Inner>,
+}
+
+struct Inner {
+    config: Mutex<SupabaseConfig>,
+    client: reqwest::blocking::Client,
+}
+
+impl SupabaseClient {
+    pub fn new(config: SupabaseConfig) -> Self {
+        Self {
+            inner: std::sync::Arc::new(Inner {
+                config: Mutex::new(config),
+                client: reqwest::blocking::Client::builder()
+                    .timeout(std::time::Duration::from_secs(20))
+                    .build()
+                    .unwrap_or_default(),
+            }),
+        }
+    }
+
+    /// 更新配置（配置变更后调用）。
+    pub fn update_config(&self, config: SupabaseConfig) {
+        *self.inner.config.lock().unwrap() = config;
+    }
+
+    fn cfg(&self) -> SupabaseConfig {
+        self.inner.config.lock().unwrap().clone()
+    }
+
+    fn endpoint(&self, table_en: &str) -> String {
+        let cfg = self.cfg();
+        format!("{}/rest/v1/{}", cfg.url.trim_end_matches('/'), table_en)
+    }
+
+    fn headers(&self) -> reqwest::header::HeaderMap {
+        use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+        let cfg = self.cfg();
+        let mut h = HeaderMap::new();
+        if let (Ok(k), Ok(auth)) = (
+            HeaderValue::from_str(cfg.service_key.trim()),
+            HeaderValue::from_str(&format!("Bearer {}", cfg.service_key.trim())),
+        ) {
+            h.insert("apikey", k.clone());
+            h.insert(AUTHORIZATION, auth);
+        }
+        h.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        h
+    }
+
+    /// 推送单条 upsert（按主键合并，last-write-wins 由 updated_at 保证）。
+    /// 返回 Err 表示推送失败（云端不可用等），调用方可将变更留在 outbox 待重试。
+    pub fn push_row(
+        &self,
+        sheet_name: &str,
+        row: &HashMap<String, String>,
+    ) -> Result<(), String> {
+        let Some(table_en) = table_name_en(sheet_name) else {
+            return Ok(()); // 非业务表不推送
+        };
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let mut obj = serde_json::Map::new();
+        for (k, v) in row {
+            obj.insert(k.clone(), serde_json::Value::String(v.clone()));
+        }
+        let body = json!([obj]);
+        let resp = self
+            .inner
+            .client
+            .post(self.endpoint(table_en))
+            .headers(self.headers())
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("推送「{}」失败: {}", sheet_name, e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("推送「{}」失败: HTTP {} {}", sheet_name, status, text));
+        }
+        Ok(())
+    }
+
+    /// 云端删除单条记录。
+    pub fn delete_row(&self, sheet_name: &str, id: &str) -> Result<(), String> {
+        let Some(table_en) = table_name_en(sheet_name) else {
+            return Ok(());
+        };
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let filter = format!("id=eq.\"{}\"", id.replace('"', "\"\""));
+        let url = format!("{}?{}", self.endpoint(table_en), filter);
+        let resp = self
+            .inner
+            .client
+            .delete(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("删除「{}」云端记录失败: {}", sheet_name, e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!(
+                "删除「{}」云端记录失败: HTTP {} {}",
+                sheet_name, status, text
+            ));
+        }
+        Ok(())
+    }
+
+    /// 从云端增量拉取某表数据（默认全部；可传 updated_after）。
+    /// 返回 (表格英文名, 行列表)，行内键为 camelCase 列名。
+    pub fn pull_table(
+        &self,
+        sheet_name: &str,
+        updated_after: Option<&str>,
+    ) -> Result<Vec<HashMap<String, String>>, String> {
+        let Some(table_en) = table_name_en(sheet_name) else {
+            return Ok(Vec::new());
+        };
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(Vec::new());
+        }
+        let mut url = self.endpoint(table_en);
+        if let Some(after) = updated_after {
+            let sep = if url.contains('?') { "&" } else { "?" };
+            url = format!("{}{}updated_at=gt.{}", url, sep, after);
+        }
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .header("Prefer", "count=exact")
+            .send()
+            .map_err(|e| format!("拉取「{}」失败: {}", sheet_name, e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("拉取「{}」失败: HTTP {} {}", sheet_name, status, text));
+        }
+        let arr: Vec<serde_json::Value> = resp
+            .json()
+            .map_err(|e| format!("解析「{}」响应失败: {}", sheet_name, e))?;
+        let mut out = Vec::new();
+        for item in arr {
+            let mut map = HashMap::new();
+            if let Some(obj) = item.as_object() {
+                for (k, v) in obj {
+                    match v {
+                        serde_json::Value::String(s) => {
+                            map.insert(k.clone(), s.clone());
+                        }
+                        serde_json::Value::Number(n) => {
+                            map.insert(k.clone(), n.to_string());
+                        }
+                        serde_json::Value::Bool(b) => {
+                            map.insert(k.clone(), b.to_string());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            map.remove("updated_at");
+            out.push(map);
+        }
+        Ok(out)
+    }
+
+    /// 测试连接：对 screw_spec 发起 count 查询。
+    pub fn test_connection(&self) -> Result<u64, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let url = format!("{}?select=id", self.endpoint("screw_spec"));
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .header("Prefer", "count=exact")
+            .send()
+            .map_err(|e| format!("连接失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("连接失败: HTTP {} {}", status, text));
+        }
+        let count = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split('/').nth(1))
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        Ok(count)
+    }
+}
+
+const STORAGE_BUCKET: &str = "mold-attachments";
+
+/// 附件在 Storage 中的对象路径：{screwSpecId}/{attachmentId}
+fn storage_path(screw_spec_id: &str, attachment_id: &str) -> String {
+    format!("{}/{}", screw_spec_id, attachment_id)
+}
+
+impl SupabaseClient {
+    /// 上传附件二进制到 Storage（覆盖同名对象）。
+    pub fn upload_attachment(
+        &self,
+        screw_spec_id: &str,
+        attachment_id: &str,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let url = format!(
+            "{}/storage/v1/object/{}/{}",
+            cfg.url.trim_end_matches('/'),
+            STORAGE_BUCKET,
+            storage_path(screw_spec_id, attachment_id)
+        );
+        let resp = self
+            .inner
+            .client
+            .post(url)
+            .headers(self.headers())
+            .header("x-upsert", "true")
+            .body(bytes.to_vec())
+            .send()
+            .map_err(|e| format!("上传附件失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("上传附件失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
+    /// 从 Storage 下载附件二进制。
+    pub fn download_attachment(
+        &self,
+        screw_spec_id: &str,
+        attachment_id: &str,
+    ) -> Result<Vec<u8>, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let url = format!(
+            "{}/storage/v1/object/{}/{}",
+            cfg.url.trim_end_matches('/'),
+            STORAGE_BUCKET,
+            storage_path(screw_spec_id, attachment_id)
+        );
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("下载附件失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("下载附件失败: HTTP {} {}", status, text));
+        }
+        resp.bytes()
+            .map(|b| b.to_vec())
+            .map_err(|e| format!("读取附件响应失败: {}", e))
+    }
+
+    /// 从 Storage 删除附件对象（不存在时视为成功）。
+    pub fn delete_attachment(
+        &self,
+        screw_spec_id: &str,
+        attachment_id: &str,
+    ) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let url = format!(
+            "{}/storage/v1/object/{}/{}",
+            cfg.url.trim_end_matches('/'),
+            STORAGE_BUCKET,
+            storage_path(screw_spec_id, attachment_id)
+        );
+        let resp = self
+            .inner
+            .client
+            .delete(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("删除附件失败: {}", e))?;
+        if !resp.status().is_success() && resp.status() != reqwest::StatusCode::NOT_FOUND {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("删除附件失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
+    /// 推送附件元数据到 attachments_meta（upsert）。
+    pub fn push_attachment_meta(
+        &self,
+        meta: &crate::attachments::ScrewAttachment,
+    ) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let obj = json!([{
+            "id": meta.id,
+            "screwSpecId": meta.screw_spec_id,
+            "displayName": meta.display_name,
+            "fileName": meta.file_name,
+            "mimeType": meta.mime_type,
+            "size": meta.size,
+            "relativePath": meta.relative_path,
+            "annotations": meta.annotations,
+            "sortOrder": meta.sort_order,
+            "createdAt": meta.created_at,
+        }]);
+        let resp = self
+            .inner
+            .client
+            .post(self.endpoint("attachments_meta"))
+            .headers(self.headers())
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .body(obj.to_string())
+            .send()
+            .map_err(|e| format!("推送附件元数据失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("推送附件元数据失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
+    /// 删除附件元数据。
+    pub fn delete_attachment_meta(&self, attachment_id: &str) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let filter = format!("id=eq.\"{}\"", attachment_id.replace('"', "\"\""));
+        let url = format!("{}?{}", self.endpoint("attachments_meta"), filter);
+        let resp = self
+            .inner
+            .client
+            .delete(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("删除附件元数据失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("删除附件元数据失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+}

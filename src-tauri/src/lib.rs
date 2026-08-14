@@ -7,6 +7,7 @@ mod excel;
 mod log;
 mod secret_store;
 mod storage;
+mod supabase;
 mod webdav_sync;
 
 use chrono::{Local, NaiveDateTime};
@@ -904,6 +905,9 @@ struct Config {
     agent_knowledge: Vec<String>,
     #[serde(default)]
     webdav: WebDavConfig,
+    /// Supabase 双写同步配置（云端真源，本地为副本）。
+    #[serde(default)]
+    supabase: supabase::SupabaseConfig,
 }
 
 fn default_backup_count() -> usize {
@@ -929,6 +933,8 @@ struct AppState {
     config: Mutex<Config>,
     config_path: Mutex<PathBuf>,
     webdav_operation: Mutex<()>,
+    /// Supabase 双写同步客户端（云端真源）。
+    supabase_client: supabase::SupabaseClient,
 }
 
 fn get_config_path() -> PathBuf {
@@ -1014,6 +1020,7 @@ fn load_config(config_path: &Path) -> Config {
             agent_memory: Vec::new(),
             agent_knowledge: Vec::new(),
             webdav: WebDavConfig::default(),
+            supabase: supabase::SupabaseConfig::default(),
         });
         migrate_legacy_agent_config(&mut config, &content);
         config
@@ -1029,6 +1036,7 @@ fn load_config(config_path: &Path) -> Config {
             agent_memory: Vec::new(),
             agent_knowledge: Vec::new(),
             webdav: WebDavConfig::default(),
+            supabase: supabase::SupabaseConfig::default(),
         }
     }
 }
@@ -1524,6 +1532,75 @@ async fn download_webdav_now(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
+fn get_supabase_config(state: State<AppState>) -> Result<Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    Ok(json!({
+        "url": config.supabase.url,
+        "configured": config.supabase.is_configured(),
+    }))
+}
+
+#[tauri::command]
+fn set_supabase_config(
+    state: State<AppState>,
+    url: String,
+    service_key: String,
+) -> Result<Value, String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    config.supabase = supabase::SupabaseConfig {
+        url: url.trim().to_string(),
+        service_key: service_key.trim().to_string(),
+    };
+    let supabase_cfg = config.supabase.clone();
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?.clone();
+    save_config(&config_path, &config)?;
+    // 更新运行中的客户端配置（全局单例 + AppState 实例）
+    supabase::update_global_config(supabase_cfg.clone());
+    state.supabase_client.update_config(supabase_cfg);
+    Ok(json!({ "success": true }))
+}
+
+#[tauri::command]
+async fn test_supabase_connection(state: State<'_, AppState>) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let count = client.test_connection()?;
+        Ok::<Value, String>(json!({ "success": true, "screwCount": count }))
+    })
+    .await
+    .map_err(|e| format!("执行 Supabase 连接测试失败: {}", e))?
+}
+
+/// 从云端拉取全部业务表并合并到本地 SQLite（云端为真源）。
+#[tauri::command]
+async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let all = excel::SHEETS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>();
+        let mut result = json!({ "success": true, "tables": {}, "total": 0 });
+        let mut total = 0u64;
+        let mut obj = serde_json::Map::new();
+        for sheet_name in &all {
+            let rows = client.pull_table(sheet_name, None)?;
+            // 云端为真源：整表替换本地
+            let mut conn = db::connect(&file_path)?;
+            db::replace_all(&mut conn, sheet_name, &rows)?;
+            total += rows.len() as u64;
+            obj.insert(sheet_name.to_string(), json!(rows.len()));
+        }
+        result["tables"] = Value::Object(obj);
+        result["total"] = json!(total);
+        Ok::<Value, String>(result)
+    })
+    .await
+    .map_err(|e| format!("执行 Supabase 拉取失败: {}", e))?
+}
+
+#[tauri::command]
 fn get_all_records(state: State<AppState>, sheet_name: String) -> Result<Vec<Value>, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     let items = excel::get_all(&path, &sheet_name)?;
@@ -1784,6 +1861,29 @@ fn export_data_package(state: State<AppState>, destination_path: String) -> Resu
     storage::atomic_write(destination, &bytes)
         .map_err(|e| format!("写出完整数据包失败「{}」: {}", destination.display(), e))?;
     Ok(json!({ "success": true, "filePath": destination_path }))
+}
+
+/// 导出包装箱标签（每个 row 一个 sheet，A4 竖向 2 个标签并排，含二维码）
+#[tauri::command]
+fn export_box_label(
+    destination_path: String,
+    input: excel::BoxLabelInput,
+) -> Result<Value, String> {
+    let destination = Path::new(&destination_path);
+    if !destination
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("xlsx"))
+    {
+        return Err("包装箱标签文件必须使用 .xlsx 扩展名".to_string());
+    }
+    if input.rows.is_empty() {
+        return Err("请至少添加一条标签数据".to_string());
+    }
+    let bytes = excel::export_box_labels(&input)?;
+    storage::atomic_write(destination, &bytes)
+        .map_err(|e| format!("写出包装箱标签失败「{}」: {}", destination.display(), e))?;
+    Ok(json!({ "success": true, "filePath": destination_path, "count": input.rows.len() }))
 }
 
 #[tauri::command]
@@ -3333,11 +3433,16 @@ pub fn run() {
     }
 
     let auto_upload_on_start = config.webdav.auto_upload_on_start;
+    // Supabase 双写：用配置初始化客户端（云端真源）。
+    let supabase_cfg = config.supabase.clone();
+    let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone());
+    supabase::init_global(supabase_client.clone());
     let app_state = AppState {
         file_path: Mutex::new(data_path),
         config: Mutex::new(config),
         config_path: Mutex::new(config_path),
         webdav_operation: Mutex::new(()),
+        supabase_client,
     };
 
     tauri::Builder::default()
@@ -3359,6 +3464,7 @@ pub fn run() {
             import_excel_sheets,
             export_data_package,
             import_data_package,
+            export_box_label,
             get_file_path_cmd,
             set_file_path,
             calculate_stock,
@@ -3397,6 +3503,10 @@ pub fn run() {
             get_webdav_status,
             upload_webdav_now,
             download_webdav_now,
+            get_supabase_config,
+            set_supabase_config,
+            test_supabase_connection,
+            pull_supabase_now,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

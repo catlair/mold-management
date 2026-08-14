@@ -305,6 +305,12 @@ pub fn import(
     };
     index.push(attachment.clone());
     save_index(&root, &index)?;
+    // Supabase Storage 云端化（保留本地副本）：上传二进制 + 推送元数据。
+    if let Ok(bytes) = fs::read(&target) {
+        if let Err(e) = crate::supabase::sync_attachment(&attachment, &bytes) {
+            eprintln!("Supabase 上传附件失败(「{}」): {}", attachment.file_name, e);
+        }
+    }
     Ok(attachment)
 }
 
@@ -417,6 +423,10 @@ pub fn update(
         }
         return Err(error);
     }
+    // 元数据变化时重推云端 attachments_meta（Storage 对象按 id 定位，无需重传二进制）。
+    if let Err(e) = crate::supabase::push_meta_change(&result) {
+        eprintln!("Supabase 更新附件元数据失败: {}", e);
+    }
     Ok(result)
 }
 
@@ -427,10 +437,16 @@ pub fn delete(data_file_path: &str, attachment_id: &str) -> Result<bool, String>
         return Ok(false);
     };
     let item = index.remove(position);
+    let screw_id = item.screw_spec_id.clone();
+    let att_id = item.id.clone();
     if let Ok(path) = resolve_stored_path(&root, &item.relative_path) {
         fs::remove_file(path).map_err(|e| format!("删除附件失败: {e}"))?;
     }
     save_index(&root, &index)?;
+    // 云端删除 Storage 对象 + 元数据（保留本地已删，云端尽力同步）。
+    if let Err(e) = crate::supabase::remove_attachment(&screw_id, &att_id) {
+        eprintln!("Supabase 删除附件失败: {}", e);
+    }
     Ok(true)
 }
 
@@ -443,12 +459,19 @@ pub fn delete_for_screw(data_file_path: &str, screw_spec_id: &str) -> Result<(),
         .cloned()
         .collect();
     index.retain(|item| item.screw_spec_id != screw_spec_id);
-    for item in removed {
+    for item in &removed {
         if let Ok(path) = resolve_stored_path(&root, &item.relative_path) {
             let _ = fs::remove_file(path);
         }
     }
-    save_index(&root, &index)
+    save_index(&root, &index)?;
+    // 云端批量删除该螺丝的附件对象 + 元数据。
+    for item in &removed {
+        if let Err(e) = crate::supabase::remove_attachment(screw_spec_id, &item.id) {
+            eprintln!("Supabase 删除附件失败(「{}」): {}", item.file_name, e);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

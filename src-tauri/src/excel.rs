@@ -3,11 +3,42 @@ use crate::log;
 use rusqlite::Connection;
 use calamine::{open_workbook_auto, Data, Reader};
 use chrono::Local;
-use rust_xlsxwriter::Workbook;
+use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Image, Workbook};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
+
+/// 包装箱标签输入（一行 = 一组标签数据，每组在 A4 上排 2 个）
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct BoxLabelInput {
+    pub company_code: String,
+    pub company_name: String,
+    pub rows: Vec<BoxLabelRow>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct BoxLabelRow {
+    /// 仓库号/品号（也用于二维码）
+    pub repo_no: String,
+    /// 名称及规格
+    pub name_spec: String,
+    /// 生产批号 / 出货时间（YYYYMMDD）
+    pub batch_no: String,
+    /// 最小包装数量
+    pub min_pack_qty: u32,
+    /// 内包装数
+    pub inner_pack_qty: u32,
+    /// 内包装单位（袋/盒，默认袋）
+    #[serde(default = "default_inner_pack_unit")]
+    pub inner_pack_unit: String,
+    /// 包装数量（每箱）
+    pub pack_qty: u32,
+}
+
+fn default_inner_pack_unit() -> String {
+    "袋".to_string()
+}
 
 /// 全局 Excel 文件访问锁：桌面命令并发执行时，同一时刻只允许一个命令持有
 /// mold-data.xlsx 的文件句柄，避免“读取句柄未释放时原子替换”被自身阻塞。
@@ -883,6 +914,10 @@ fn add_row_inner(
         &record_id,
         &format!("新增 {}：{}", sheet_name, record_display_name(&result)),
     );
+    // Supabase 双写：云端不可用时忽略（记录见 stderr），本地已写入成功。
+    if let Err(e) = crate::supabase::push_change(sheet_name, "add", &result, &record_id) {
+        eprintln!("Supabase 推送新增失败(「{}」): {}", sheet_name, e);
+    }
     Ok(result)
 }
 
@@ -946,6 +981,10 @@ fn update_row_inner(
         )
     };
     let _ = log::log_operation(&conn, sheet_name, "update", id, &summary);
+    // Supabase 双写推送更新。
+    if let Err(e) = crate::supabase::push_change(sheet_name, "update", &candidate, id) {
+        eprintln!("Supabase 推送更新失败(「{}」): {}", sheet_name, e);
+    }
     Ok(candidate)
 }
 
@@ -966,6 +1005,10 @@ pub fn delete_row(file_path: &str, sheet_name: &str, id: &str) -> Result<bool, S
             id,
             &format!("删除 {}：{}", sheet_name, name),
         );
+        // Supabase 双写推送删除。
+        if let Err(e) = crate::supabase::push_change(sheet_name, "delete", &HashMap::new(), id) {
+            eprintln!("Supabase 推送删除失败(「{}」): {}", sheet_name, e);
+        }
     }
     Ok(deleted)
 }
@@ -1034,6 +1077,30 @@ pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u
     let _guard = lock_excel()?;
     let conn = db::connect(file_path)?;
     let mut workbook = Workbook::new();
+    // 表头样式：深蓝底 + 白色加粗 + 居中 + 细边框
+    let header_format = Format::new()
+        .set_bold()
+        .set_font_color(rust_xlsxwriter::Color::White)
+        .set_background_color(rust_xlsxwriter::Color::RGB(0x2F5B9E))
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xB8C7E0));
+    // 数据样式：居中 + 垂直居中 + 细边框；长文本自动换行
+    let data_format = Format::new()
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_text_wrap()
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xD0D8E8));
+    // 交替行样式：浅蓝底色（比白色明显一些，肉眼可辨）
+    let alt_format = Format::new()
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_text_wrap()
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xD0D8E8))
+        .set_background_color(rust_xlsxwriter::Color::RGB(0xDEEBF7));
     for &sheet_name in group_sheets {
         let Some((_, cols)) = SHEETS.iter().find(|(name, _)| *name == sheet_name) else {
             continue;
@@ -1042,21 +1109,44 @@ pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u
             .add_worksheet()
             .set_name(sheet_name)
             .map_err(|e| e.to_string())?;
+        // 写入表头
         for (i, &(header, _)) in cols.iter().enumerate() {
             sheet
-                .write_string(0, i as u16, header)
+                .write_string_with_format(0, i as u16, header, &header_format)
                 .map_err(|e| e.to_string())?;
         }
+        // 表头行高
+        sheet.set_row_height(0, 22).map_err(|e| e.to_string())?;
         let rows = db::get_all(&conn, sheet_name)?;
+        // 先写数据，再按内容自适应列宽
+        let mut col_widths: Vec<u16> = cols
+            .iter()
+            .map(|(header, _)| header.chars().count() as u16 + 2)
+            .collect();
         for (row_idx, row) in rows.iter().enumerate() {
+            let fmt = if row_idx % 2 == 1 { &alt_format } else { &data_format };
             for (col_idx, &(_, key)) in cols.iter().enumerate() {
-                if let Some(value) = row.get(key) {
-                    sheet
-                        .write_string((row_idx + 1) as u32, col_idx as u16, value)
-                        .map_err(|e| e.to_string())?;
+                let value = row.get(key).map(String::as_str).unwrap_or("");
+                sheet
+                    .write_string_with_format((row_idx + 1) as u32, col_idx as u16, value, fmt)
+                    .map_err(|e| e.to_string())?;
+                // 按字符数（中文按 2 计）估算列宽，限制在 8~40
+                let width = (value.chars().count() as u16)
+                    .saturating_add(value.chars().filter(|c| !c.is_ascii()).count() as u16)
+                    .min(40)
+                    .max(8);
+                if width > col_widths[col_idx] {
+                    col_widths[col_idx] = width;
                 }
             }
         }
+        for (i, width) in col_widths.iter().enumerate() {
+            sheet
+                .set_column_width(i as u16, *width)
+                .map_err(|e| e.to_string())?;
+        }
+        // 冻结首行
+        sheet.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;
     }
     let buffer = workbook
         .save_to_buffer()
@@ -1447,4 +1537,166 @@ fn truncate_value(value: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// 生成二维码 PNG（300x300，白底黑块），返回字节流
+fn make_qr_png(content: &str) -> Result<Vec<u8>, String> {
+    use image::Luma;
+    use qrcode::QrCode;
+    let code = QrCode::new(content.as_bytes()).map_err(|e| format!("二维码生成失败: {}", e))?;
+    let image = code
+        .render::<Luma<u8>>()
+        .min_dimensions(300, 300)
+        .build();
+    let mut buf = std::io::Cursor::new(Vec::<u8>::new());
+    image
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .map_err(|e| format!("二维码 PNG 编码失败: {}", e))?;
+    Ok(buf.into_inner())
+}
+
+/// 生成包装箱标签 Excel（A4 竖向，每页 2 个标签并排，按 sheet20 布局复刻）
+pub fn export_box_labels(input: &BoxLabelInput) -> Result<Vec<u8>, String> {
+    let mut workbook = Workbook::new();
+    // 边框样式：四周细线
+    let border_fmt = Format::new()
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_align(FormatAlign::Left)
+        .set_align(FormatAlign::VerticalCenter);
+    let label_name_fmt = Format::new()
+        .set_bold()
+        .set_font_size(11)
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_align(FormatAlign::Left)
+        .set_align(FormatAlign::VerticalCenter);
+    let field_label_fmt = Format::new()
+        .set_background_color(rust_xlsxwriter::Color::RGB(0xF2F2F2))
+        .set_bold()
+        .set_font_size(10)
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_align(FormatAlign::Left)
+        .set_align(FormatAlign::VerticalCenter);
+    let field_value_fmt = Format::new()
+        .set_font_size(10)
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_align(FormatAlign::Left)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_text_wrap();
+    let company_fmt = Format::new()
+        .set_bold()
+        .set_font_size(11)
+        .set_background_color(rust_xlsxwriter::Color::RGB(0xE7E6E6))
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter);
+
+    for (group_idx, row_data) in input.rows.iter().enumerate() {
+        let sheet = workbook
+            .add_worksheet()
+            .set_name(format!("标签{}", group_idx + 1))
+            .map_err(|e| e.to_string())?;
+        // A4 竖向，scale 95%，边距与 sheet20 一致
+        sheet
+            .set_paper_size(9)
+            .set_portrait()
+            .set_margins(0.197, 0.118, 0.197, 0.118, 0.157, 0.078)
+            .set_print_scale(95);
+
+        // 列宽（两组标签 + 间隙 = 11 列）
+        // 标签1: A=10.28 字段名 / B=6.17 名称(合并BC) / C=3.68 / D=18.08 数据 / E=4
+        // 间隙 F=4
+        // 标签2: G=10.43(镜像A) / H=6.17 / I=12.5 / J=6.28 / K=6.28
+        const COL_WIDTHS: [f64; 11] = [
+            10.28, 6.17, 3.68, 18.08, 4.0, 4.0, 10.43, 6.17, 12.5, 6.28, 6.28,
+        ];
+        for (i, w) in COL_WIDTHS.iter().enumerate() {
+            sheet.set_column_width(i as u16, *w).map_err(|e| e.to_string())?;
+        }
+
+        // 二维码内容：{公司代码}-{仓库号}-{出货时间}-{包装数量}
+        // 出货时间标准化为 YYYYMMDD
+        let batch_compact = row_data.batch_no.replace('-', "").replace('/', "");
+        let qr_content = format!(
+            "{}-{}-{}-{}",
+            input.company_code, row_data.repo_no, batch_compact, row_data.pack_qty
+        );
+        let qr_png = make_qr_png(&qr_content)?;
+
+        // 写入 2 个标签（每页左右各一，内容相同）
+        for column_offset in [0u16, 6] {
+            // 0=左标签 A1:E7; 6=右标签 G1:K7
+            let base = 0u32;
+            let c = |col: u16| -> u16 { column_offset + col };
+
+            // 行 1（32pt）：品号 + 标签名（合并到下一列）
+            sheet.set_row_height(base, 32.0).map_err(|e| e.to_string())?;
+            sheet
+                .write_string_with_format(base, c(0), "标签", &label_name_fmt)
+                .map_err(|e| e.to_string())?;
+            sheet
+                .write_string_with_format(base, c(1), &row_data.name_spec, &label_name_fmt)
+                .map_err(|e| e.to_string())?;
+            sheet.merge_range(base, c(1), base, c(2), &row_data.name_spec, &label_name_fmt)
+                .map_err(|e| e.to_string())?;
+
+            // 行 2-5（21-22pt）：4 行字段+值
+            let fields: [(&str, String); 4] = [
+                ("品号", row_data.repo_no.clone()),
+                ("生产批号", row_data.batch_no.clone()),
+                ("最小包装数量", format!("{}PCS", row_data.min_pack_qty)),
+                ("内包装数", format!("{}（{}）", row_data.inner_pack_qty, row_data.inner_pack_unit)),
+            ];
+            for (i, (label, value)) in fields.iter().enumerate() {
+                let r = base + 1 + i as u32;
+                sheet.set_row_height(r, 22.0).map_err(|e| e.to_string())?;
+                sheet
+                    .write_string_with_format(r, c(0), *label, &field_label_fmt)
+                    .map_err(|e| e.to_string())?;
+                sheet
+                    .write_string_with_format(r, c(1), value.as_str(), &field_value_fmt)
+                    .map_err(|e| e.to_string())?;
+                sheet
+                    .merge_range(r, c(1), r, c(3), value.as_str(), &field_value_fmt)
+                    .map_err(|e| e.to_string())?;
+            }
+
+            // 行 6（22pt）：包装数量（合并值到 E）
+            let r6 = base + 5;
+            let pack_str = format!("{}PCS", row_data.pack_qty);
+            sheet.set_row_height(r6, 22.0).map_err(|e| e.to_string())?;
+            sheet
+                .write_string_with_format(r6, c(0), "包装数量", &field_label_fmt)
+                .map_err(|e| e.to_string())?;
+            sheet
+                .write_string_with_format(r6, c(1), pack_str.as_str(), &field_value_fmt)
+                .map_err(|e| e.to_string())?;
+            sheet
+                .merge_range(r6, c(1), r6, c(3), pack_str.as_str(), &field_value_fmt)
+                .map_err(|e| e.to_string())?;
+
+            // 行 7（含边框）：公司名（合并 A:E）
+            let r7 = base + 6;
+            sheet.set_row_height(r7, 28.0).map_err(|e| e.to_string())?;
+            sheet
+                .write_string_with_format(r7, c(0), &input.company_name, &company_fmt)
+                .map_err(|e| e.to_string())?;
+            sheet.merge_range(r7, c(0), r7, c(4), &input.company_name, &company_fmt)
+                .map_err(|e| e.to_string())?;
+
+            // 二维码（300x300 PNG，定位 col3->col4, row0->row5，约 3.8×3.8cm）
+            let qr_image = Image::new_from_buffer(&qr_png).map_err(|e| e.to_string())?;
+            sheet
+                .insert_image_with_offset(base, c(3), &qr_image, 0, 0)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    let buffer = workbook
+        .save_to_buffer()
+        .map_err(|e| format!("生成 Excel 失败: {}", e))?;
+    Ok(buffer)
 }

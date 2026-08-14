@@ -1,0 +1,444 @@
+-- ============================================================================
+-- mold-management · Supabase Postgres Schema
+-- 真源 = 云端 Postgres（英文表名），本地 SQLite 为副本，多端最终一致。
+--
+-- 设计要点：
+--   * 表名全部英文（如 screw_spec / punch_info），与桌面端 SHEETS 一一映射
+--   * 列名与本地 SQLite 完全一致（camelCase，如 screwSpecId / currentStock），
+--     迁移零列重命名，仅换表名。Postgres 中 camelCase 列用双引号引用。
+--   * 每表带 updated_at timestamptz，用于 last-write-wins 冲突解决
+--   * id 保留前缀语义（LS/CT/...），序号通过 id_sequences 全局唯一分配，
+--     保证桌面端/移动端并发新增不冲突
+--
+-- 在 Supabase SQL Editor 中执行本文件即可建库。
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1. 全局唯一 ID 分配
+-- ---------------------------------------------------------------------------
+create table if not exists public.id_sequences (
+    seq_name text primary key,   -- 业务序列名，如 'screw' / 'punch'
+    prefix   text not null,      -- ID 前缀，如 'LS' / 'CT'
+    next_num bigint not null default 1
+);
+
+-- 获取下一个全局唯一 ID（原子操作，跨端唯一）
+create or replace function public.next_id(p_seq text, p_prefix text default 'LS')
+returns text
+language plpgsql
+security definer
+as $$
+declare
+    n bigint;
+begin
+    insert into public.id_sequences (seq_name, prefix, next_num)
+    values (p_seq, p_prefix, 1)
+    on conflict (seq_name) do update set prefix = excluded.prefix;
+    update public.id_sequences
+       set next_num = next_num + 1
+     where seq_name = p_seq
+    returning next_num - 1 into n;
+    return p_prefix || lpad(n::text, 4, '0');
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 2. 螺丝规格表
+-- ---------------------------------------------------------------------------
+create table if not exists public.screw_spec (
+    "id"              text primary key,
+    "customer"        text,
+    "externalId"      text,
+    "name"            text,
+    "headType"        text,
+    "punch"           text,
+    "threadType"      text,
+    "die"             text,
+    "headSize"        text,
+    "headHeight"      text,
+    "length"          text,
+    "threadDiameter"  text,
+    "shankLength"     text,
+    "wireMaterial"    text,
+    "plating"         text,
+    "remark"          text,
+    "updated_at"      timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 3. 冲头组
+-- ---------------------------------------------------------------------------
+create table if not exists public.punch_info (
+    "id"           text primary key,
+    "name"         text,
+    "spec"         text,
+    "material"     text,
+    "safetyStock"  text,
+    "remark"       text,
+    "updated_at"   timestamptz not null default now()
+);
+
+create table if not exists public.punch_in (
+    "id"         text primary key,
+    "punchId"    text,
+    "quantity"   text,
+    "orderDate"  text,
+    "status"     text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.punch_out (
+    "id"         text primary key,
+    "punchId"    text,
+    "user"       text,
+    "quantity"   text,
+    "useDate"    text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.punch_screw_rel (
+    "id"            text primary key,
+    "punchId"       text,
+    "screwSpecId"   text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.punch_stock (
+    "punchId"       text primary key,
+    "name"          text,
+    "currentStock"  text,
+    "safetyStock"   text,
+    "status"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 4. 牙板组
+-- ---------------------------------------------------------------------------
+create table if not exists public.die_info (
+    "id"            text primary key,
+    "name"          text,
+    "machineType"   text,
+    "wireDiameter"  text,
+    "safetyStock"   text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.die_in (
+    "id"         text primary key,
+    "dieId"      text,
+    "quantity"   text,
+    "orderDate"  text,
+    "status"     text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.die_out (
+    "id"         text primary key,
+    "dieId"      text,
+    "user"       text,
+    "quantity"   text,
+    "useDate"    text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.die_screw_rel (
+    "id"            text primary key,
+    "dieId"         text,
+    "screwSpecId"   text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.die_stock (
+    "dieId"         text primary key,
+    "name"          text,
+    "currentStock"  text,
+    "safetyStock"   text,
+    "status"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 5. 皮带组
+-- ---------------------------------------------------------------------------
+create table if not exists public.belt_info (
+    "id"           text primary key,
+    "name"         text,
+    "machine"      text,
+    "safetyStock"  text,
+    "remark"       text,
+    "updated_at"   timestamptz not null default now()
+);
+
+create table if not exists public.belt_in (
+    "id"         text primary key,
+    "beltId"     text,
+    "quantity"   text,
+    "orderDate"  text,
+    "status"     text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.belt_usage (
+    "id"         text primary key,
+    "beltId"     text,
+    "user"       text,
+    "quantity"   text,
+    "useDate"    text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.belt_stock (
+    "beltId"        text primary key,
+    "name"          text,
+    "currentStock"  text,
+    "safetyStock"   text,
+    "status"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 6. 主模具组
+-- ---------------------------------------------------------------------------
+create table if not exists public.main_mold_info (
+    "id"            text primary key,
+    "name"          text,
+    "holeDiameter"  text,
+    "wireMaterial"  text,
+    "safetyStock"   text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.main_mold_in (
+    "id"           text primary key,
+    "mainMoldId"   text,
+    "quantity"     text,
+    "orderDate"    text,
+    "status"       text,
+    "remark"       text,
+    "updated_at"   timestamptz not null default now()
+);
+
+create table if not exists public.main_mold_usage (
+    "id"           text primary key,
+    "mainMoldId"   text,
+    "user"         text,
+    "quantity"     text,
+    "useDate"      text,
+    "remark"       text,
+    "updated_at"   timestamptz not null default now()
+);
+
+create table if not exists public.main_mold_wire_rel (
+    "id"            text primary key,
+    "mainMoldId"    text,
+    "wireMaterial"  text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.main_mold_stock (
+    "mainMoldId"    text primary key,
+    "name"          text,
+    "currentStock"  text,
+    "safetyStock"   text,
+    "status"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 7. 剪刀组
+-- ---------------------------------------------------------------------------
+create table if not exists public.scissor_info (
+    "id"            text primary key,
+    "name"          text,
+    "diameter"      text,
+    "wireMaterial"  text,
+    "safetyStock"   text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.scissor_in (
+    "id"         text primary key,
+    "scissorId"  text,
+    "quantity"   text,
+    "orderDate"  text,
+    "status"     text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.scissor_usage (
+    "id"         text primary key,
+    "scissorId"  text,
+    "user"       text,
+    "quantity"   text,
+    "useDate"    text,
+    "remark"     text,
+    "updated_at" timestamptz not null default now()
+);
+
+create table if not exists public.scissor_wire_rel (
+    "id"            text primary key,
+    "scissorId"     text,
+    "wireMaterial"  text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.scissor_stock (
+    "scissorId"     text primary key,
+    "name"          text,
+    "currentStock"  text,
+    "safetyStock"   text,
+    "status"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 8. 上冲组
+-- ---------------------------------------------------------------------------
+create table if not exists public.upper_punch_info (
+    "id"            text primary key,
+    "name"          text,
+    "diameter"      text,
+    "wireMaterial"  text,
+    "safetyStock"   text,
+    "remark"        text,
+    "updated_at"    timestamptz not null default now()
+);
+
+create table if not exists public.upper_punch_in (
+    "id"             text primary key,
+    "upperPunchId"   text,
+    "quantity"       text,
+    "orderDate"      text,
+    "status"         text,
+    "remark"         text,
+    "updated_at"     timestamptz not null default now()
+);
+
+create table if not exists public.upper_punch_usage (
+    "id"             text primary key,
+    "upperPunchId"   text,
+    "user"           text,
+    "quantity"       text,
+    "useDate"        text,
+    "remark"         text,
+    "updated_at"     timestamptz not null default now()
+);
+
+create table if not exists public.upper_punch_wire_rel (
+    "id"             text primary key,
+    "upperPunchId"   text,
+    "wireMaterial"   text,
+    "remark"         text,
+    "updated_at"     timestamptz not null default now()
+);
+
+create table if not exists public.upper_punch_stock (
+    "upperPunchId"   text primary key,
+    "name"           text,
+    "currentStock"   text,
+    "safetyStock"    text,
+    "status"         text,
+    "updated_at"     timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 9. 索引（提升查询与增量同步性能）
+-- ---------------------------------------------------------------------------
+create index if not exists idx_screw_spec_name  on public.screw_spec("name");
+create index if not exists idx_punch_in_punch   on public.punch_in("punchId");
+create index if not exists idx_punch_out_punch  on public.punch_out("punchId");
+create index if not exists idx_punch_rel_punch  on public.punch_screw_rel("punchId");
+create index if not exists idx_punch_rel_screw  on public.punch_screw_rel("screwSpecId");
+create index if not exists idx_die_in_die       on public.die_in("dieId");
+create index if not exists idx_die_out_die      on public.die_out("dieId");
+create index if not exists idx_die_rel_die      on public.die_screw_rel("dieId");
+create index if not exists idx_die_rel_screw    on public.die_screw_rel("screwSpecId");
+create index if not exists idx_belt_in_belt     on public.belt_in("beltId");
+create index if not exists idx_main_mold_in     on public.main_mold_in("mainMoldId");
+create index if not exists idx_scissor_in_scis  on public.scissor_in("scissorId");
+create index if not exists idx_upper_punch_in   on public.upper_punch_in("upperPunchId");
+-- 所有表按 updated_at 建索引，供增量拉取
+create index if not exists idx_screw_updated    on public.screw_spec("updated_at");
+create index if not exists idx_punch_info_upd   on public.punch_info("updated_at");
+create index if not exists idx_die_info_upd     on public.die_info("updated_at");
+create index if not exists idx_belt_info_upd    on public.belt_info("updated_at");
+create index if not exists idx_main_mold_upd    on public.main_mold_info("updated_at");
+create index if not exists idx_scissor_upd      on public.scissor_info("updated_at");
+create index if not exists idx_upper_punch_upd  on public.upper_punch_info("updated_at");
+
+-- ---------------------------------------------------------------------------
+-- 10. RLS：内部同步使用 service_role key（旁路 RLS）。
+--     后续若开放匿名客户端访问，可在此基础上细化按用户隔离策略。
+-- ---------------------------------------------------------------------------
+alter table public.id_sequences         enable row level security;
+alter table public.screw_spec           enable row level security;
+alter table public.punch_info           enable row level security;
+alter table public.punch_in             enable row level security;
+alter table public.punch_out            enable row level security;
+alter table public.punch_screw_rel      enable row level security;
+alter table public.punch_stock          enable row level security;
+alter table public.die_info             enable row level security;
+alter table public.die_in               enable row level security;
+alter table public.die_out              enable row level security;
+alter table public.die_screw_rel        enable row level security;
+alter table public.die_stock            enable row level security;
+alter table public.belt_info            enable row level security;
+alter table public.belt_in              enable row level security;
+alter table public.belt_usage           enable row level security;
+alter table public.belt_stock           enable row level security;
+alter table public.main_mold_info       enable row level security;
+alter table public.main_mold_in         enable row level security;
+alter table public.main_mold_usage      enable row level security;
+alter table public.main_mold_wire_rel   enable row level security;
+alter table public.main_mold_stock      enable row level security;
+alter table public.scissor_info         enable row level security;
+alter table public.scissor_in           enable row level security;
+alter table public.scissor_usage        enable row level security;
+alter table public.scissor_wire_rel     enable row level security;
+alter table public.scissor_stock        enable row level security;
+alter table public.upper_punch_info     enable row level security;
+alter table public.upper_punch_in       enable row level security;
+alter table public.upper_punch_usage    enable row level security;
+alter table public.upper_punch_wire_rel enable row level security;
+alter table public.upper_punch_stock    enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- 11. 附件元数据表（对应本地 attachments/index.json）
+--     二进制存 Supabase Storage（bucket: mold-attachments），元数据存本表。
+-- ---------------------------------------------------------------------------
+create table if not exists public.attachments_meta (
+    "id"             text primary key,
+    "screwSpecId"    text not null,
+    "displayName"    text,
+    "fileName"       text,
+    "mimeType"       text,
+    "size"           bigint,
+    "relativePath"   text,
+    "annotations"    jsonb default '[]'::jsonb,
+    "sortOrder"      integer default 0,
+    "createdAt"      text,
+    "updated_at"     timestamptz not null default now()
+);
+create index if not exists idx_att_meta_screw on public.attachments_meta("screwSpecId");
+
+alter table public.attachments_meta enable row level security;
+
+-- 附件 Storage bucket（对象存储，存图片/PDF 二进制）
+insert into storage.buckets (id, name, public)
+values ('mold-attachments', 'mold-attachments', true)
+on conflict (id) do nothing;
