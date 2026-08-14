@@ -137,7 +137,7 @@ class _PunchPageState extends State<PunchPage> {
         itemBuilder: (context, i) {
           final r = rows[i];
           return _PunchCard(row: r, onTap: () {
-            showDetailSheet(context, Tables.punchInfo, r);
+            showToolDetail(context, Tables.punchInfo, r);
           });
         },
       ),

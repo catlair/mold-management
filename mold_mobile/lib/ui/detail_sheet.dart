@@ -30,6 +30,225 @@ Future<void> showScrewDetail(
   );
 }
 
+/// 冲头/牙板全屏详情页（含关联螺丝列表，可点击进入螺丝详情）。
+Future<void> showToolDetail(
+  BuildContext context,
+  TableDef table,
+  Map<String, Object?> row,
+) {
+  return Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => _ToolDetailPage(table: table, row: row),
+    ),
+  );
+}
+
+/// 冲头/牙板详情页：记录字段 + 关联螺丝列表。
+class _ToolDetailPage extends StatefulWidget {
+  final TableDef table;
+  final Map<String, Object?> row;
+  const _ToolDetailPage({required this.table, required this.row});
+
+  @override
+  State<_ToolDetailPage> createState() => _ToolDetailPageState();
+}
+
+class _ToolDetailPageState extends State<_ToolDetailPage> {
+  List<Map<String, Object?>> _screws = [];
+  String _err = '';
+
+  bool get _isPunch => widget.table == Tables.punchInfo;
+
+  String _s(String key) => '${widget.row[key] ?? ''}'.trim();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final id = _s('id');
+    try {
+      final screws = _isPunch
+          ? await DbService.instance.punchesScrews(id)
+          : await DbService.instance.diesScrews(id);
+      if (!mounted) return;
+      setState(() => _screws = screws);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _err = '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _s('name').isEmpty ? '#${_s('id')}' : _s('name');
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: AppBar(
+        title: Text(_isPunch ? '冲头详情' : '牙板详情'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        children: [
+          // 记录字段卡片
+          _toolFieldsCard(name),
+          const SizedBox(height: 10),
+          // 关联螺丝卡片
+          _screwsCard(),
+          if (_err.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text('关联螺丝读取失败：$_err',
+                  style: const TextStyle(color: kWarn, fontSize: 13)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 记录字段卡片（复用字段展示）。
+  Widget _toolFieldsCard(String name) {
+    final fields = <Widget>[
+      _fieldRow('名称', name),
+    ];
+    for (final c in widget.table.columns) {
+      if (c.key == 'id' || c.key == 'name') continue;
+      final v = widget.row[c.key];
+      final text = v == null || '$v'.trim().isEmpty ? '—' : '$v';
+      fields.add(_fieldRow(c.header, text));
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(children: fields),
+      ),
+    );
+  }
+
+  Widget _fieldRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(label,
+                style: const TextStyle(color: kTextDim, fontSize: 13)),
+          ),
+          Expanded(
+            child: SelectableText(value,
+                style: const TextStyle(color: kText, fontSize: 14)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 关联螺丝卡片。
+  Widget _screwsCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.settings_suggest, color: kPrimary, size: 18),
+                const SizedBox(width: 6),
+                const Text('关联螺丝规格',
+                    style: TextStyle(
+                        color: kText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(width: 8),
+                if (_screws.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: kPrimary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text('${_screws.length} 个',
+                        style: TextStyle(
+                            color: kPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (_screws.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Text('无关联螺丝',
+                    style: TextStyle(color: kTextDim, fontSize: 13)),
+              )
+            else
+              ..._screws.map((r) => _screwTile(r)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 关联螺丝条目：名称 + 头型/螺纹类型，点击进入螺丝详情。
+  Widget _screwTile(Map<String, Object?> r) {
+    String f(String k) => '${r[k] ?? ''}'.trim();
+    final name = f('name').isEmpty ? '#${f('id')}' : f('name');
+    final headType = f('headType');
+    final threadType = f('threadType');
+    final lines = <String>[
+      if (headType.isNotEmpty) '头型 $headType',
+      if (threadType.isNotEmpty) '牙型 $threadType',
+    ];
+    // 关联螺丝条目（简单卡片）
+    return InkWell(
+      onTap: () => showScrewDetail(context, r),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: kPrimary.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: kPrimary.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name,
+                      style: const TextStyle(
+                          color: kText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
+                  if (lines.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(lines.join('  ·  '),
+                        style: const TextStyle(
+                            color: kTextDim, fontSize: 12.5),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                  ],
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: kTextDim, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DetailSheet extends StatelessWidget {
   final TableDef table;
   final Map<String, Object?> row;
@@ -375,7 +594,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       ],
       stock: _stockInfo(r),
       color: kPunch,
-      onTap: () => showDetailSheet(context, Tables.punchInfo, r),
+      onTap: () => showToolDetail(context, Tables.punchInfo, r),
     );
   }
 
@@ -392,7 +611,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       ],
       stock: _stockInfo(r),
       color: kDie,
-      onTap: () => showDetailSheet(context, Tables.dieInfo, r),
+      onTap: () => showToolDetail(context, Tables.dieInfo, r),
     );
   }
 

@@ -137,7 +137,7 @@ class _DiePageState extends State<DiePage> {
         itemBuilder: (context, i) {
           final r = rows[i];
           return _DieCard(row: r, onTap: () {
-            showDetailSheet(context, Tables.dieInfo, r);
+            showToolDetail(context, Tables.dieInfo, r);
           });
         },
       ),

@@ -121,6 +121,30 @@ class DbService {
     );
   }
 
+  /// 指定冲头关联的螺丝规格列表（反向关联，冲头 → 螺丝）。
+  Future<List<Map<String, Object?>>> punchesScrews(String punchId) async {
+    final db = _require();
+    return db.rawQuery(
+      'SELECT s.* FROM "冲头-螺丝规格关联" r '
+      'JOIN "螺丝规格表" s ON s.id = r.screwSpecId '
+      'WHERE r.punchId = ? '
+      'ORDER BY s.id',
+      [punchId],
+    );
+  }
+
+  /// 指定牙板关联的螺丝规格列表（反向关联，牙板 → 螺丝）。
+  Future<List<Map<String, Object?>>> diesScrews(String dieId) async {
+    final db = _require();
+    return db.rawQuery(
+      'SELECT s.* FROM "牙板-螺丝规格关联" r '
+      'JOIN "螺丝规格表" s ON s.id = r.screwSpecId '
+      'WHERE r.dieId = ? '
+      'ORDER BY s.id',
+      [dieId],
+    );
+  }
+
   /// 冲头信息 + 当前库存/状态（JOIN 冲头库存汇总）。
   Future<List<Map<String, Object?>>> punchWithStock() async {
     final db = _require();
