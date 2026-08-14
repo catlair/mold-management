@@ -1,75 +1,28 @@
-/// 同步编排服务：下载 SplitManifest 三组件 → 校验 → 落盘 → 重开数据库。
-/// 凭据与同步状态均存 shared_preferences（应用私有目录；不用 flutter_secure_storage，
-/// 其 native 依赖需 CMake 编译，本机构建环境不可用）。
+/// 同步编排服务：从 Supabase 云端真源拉取数据到本地 SQLite。
+/// 同步状态存 shared_preferences。
 library;
 
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db_service.dart';
-import 'manifest.dart';
-import 'webdav_client.dart';
+import 'supabase_client.dart';
+import 'supabase_config.dart';
 
-class SyncResult {
-  final SplitManifest manifest;
-  final String? etag;
-  final DateTime syncedAt;
-  const SyncResult({
-    required this.manifest,
-    required this.etag,
-    required this.syncedAt,
-  });
-}
-
-class SyncService {
+class SyncService extends ChangeNotifier {
   SyncService._();
   static final SyncService instance = SyncService._();
 
-  static const _kUrl = 'webdav_url';
-  static const _kRemotePath = 'webdav_remote_path';
-  static const _kUsername = 'webdav_username';
-  static const _kPassword = 'webdav_password';
   static const _kLastSync = 'last_sync_at';
-  static const _kLastEtag = 'last_etag';
+
+  /// 数据版本号：每次从云端成功同步后自增，供各页面监听并刷新数据。
+  int dataVersion = 0;
 
   Future<SharedPreferences> get _sp => SharedPreferences.getInstance();
-
-  /// 读取已保存凭据；无则返回 null。
-  Future<WebDavCredential?> loadCredential() async {
-    final sp = await _sp;
-    final url = sp.getString(_kUrl);
-    final remotePath = sp.getString(_kRemotePath);
-    final username = sp.getString(_kUsername);
-    final password = sp.getString(_kPassword);
-    if (url == null || username == null || password == null) return null;
-    return WebDavCredential(
-      url: url,
-      remotePath: remotePath ?? 'mold-management.moldpkg',
-      username: username,
-      password: password,
-    );
-  }
-
-  Future<void> saveCredential(WebDavCredential c) async {
-    final sp = await _sp;
-    await sp.setString(_kUrl, c.url.trim());
-    await sp.setString(_kRemotePath, c.remotePath.trim());
-    await sp.setString(_kUsername, c.username.trim());
-    await sp.setString(_kPassword, c.password);
-  }
-
-  Future<void> clearCredential() async {
-    final sp = await _sp;
-    await sp.remove(_kUrl);
-    await sp.remove(_kRemotePath);
-    await sp.remove(_kUsername);
-    await sp.remove(_kPassword);
-  }
 
   Future<DateTime?> lastSyncAt() async {
     final sp = await _sp;
@@ -77,86 +30,78 @@ class SyncService {
     return v == null ? null : DateTime.tryParse(v);
   }
 
-  Future<String?> lastEtag() async {
+  static const _kSupabaseUrl = 'supabase_url';
+  static const _kSupabaseKey = 'supabase_key';
+
+  /// 读取已保存的 Supabase 凭据；无则返回 null。
+  Future<SupabaseCredential?> loadSupabaseCredential() async {
     final sp = await _sp;
-    return sp.getString(_kLastEtag);
+    final url = sp.getString(_kSupabaseUrl);
+    final key = sp.getString(_kSupabaseKey);
+    if (url == null || key == null) return null;
+    return SupabaseCredential(url: url, secretKey: key);
   }
 
-  Future<void> _saveState(SyncResult r) async {
+  Future<void> saveSupabaseCredential(SupabaseCredential c) async {
     final sp = await _sp;
-    await sp.setString(
-        _kLastSync, r.syncedAt.toIso8601String());
-    if (r.etag != null) await sp.setString(_kLastEtag, r.etag!);
+    await sp.setString(_kSupabaseUrl, c.url.trim());
+    await sp.setString(_kSupabaseKey, c.secretKey.trim());
   }
 
-  /// 执行完整同步（下载 → 校验 → 落盘 → 重开数据库）。
-  /// [onProgress] 回调阶段信息（1..5）。
-  Future<SyncResult> syncNow(
-    WebDavCredential credential, {
+  Future<void> clearSupabaseCredential() async {
+    final sp = await _sp;
+    await sp.remove(_kSupabaseUrl);
+    await sp.remove(_kSupabaseKey);
+  }
+
+  /// 从 Supabase 云端真源拉取全部业务表并整表替换本地 SQLite。
+  /// 云端为真源，本地为副本。默认使用内置配置（内部员工 App）。
+  /// [credential] 可传入自定义凭据；[onProgress] 回调阶段信息。
+  Future<SupabasePullResult> syncFromSupabase({
+    SupabaseCredential? credential,
     void Function(String stage)? onProgress,
   }) async {
-    final client = WebDavClient(credential);
-    onProgress?.call('连接 WebDAV…');
-    final (manifest, etag) = await client.fetchManifest();
+    final cred = credential ?? builtInSupabaseCredential;
+    final progress = onProgress;
+    progress?.call('连接 Supabase…');
+    final client = SupabaseClient(cred);
 
-    onProgress?.call('下载数据组件…');
-    final configBytes = await client.downloadComponent(manifest.config);
-    onProgress?.call('下载数据库…');
-    final documentBytes = await client.downloadComponent(manifest.document);
-    onProgress?.call('下载附件…');
-    final attachmentsBytes =
-        await client.downloadComponent(manifest.attachments);
-
-    onProgress?.call('写入本地…');
-    final appDir = await getApplicationDocumentsDirectory();
-    final dataDir = Directory(p.join(appDir.path, 'sync-data'));
-    if (!dataDir.existsSync()) dataDir.createSync(recursive: true);
-
-    // 1) config
-    File(p.join(dataDir.path, 'config.json'))
-        .writeAsBytesSync(configBytes, flush: true);
-    // 2) document db（先写临时文件，校验后再原子替换）
-    final tmpDb = File(p.join(dataDir.path, 'mold-data.new.db'));
-    tmpDb.writeAsBytesSync(documentBytes, flush: true);
-    // 3) attachments zip 解压
-    await _extractAttachments(attachmentsBytes, dataDir);
-
-    // 替换数据库并重开（失败自动回退旧库由 replaceWith 的 .bak 兜底）
-    await DbService.instance.replaceWith(tmpDb);
-    if (tmpDb.existsSync()) tmpDb.deleteSync();
-
-    final result = SyncResult(
-        manifest: manifest, etag: etag, syncedAt: DateTime.now());
-    await _saveState(result);
-    return result;
-  }
-
-  Future<void> _extractAttachments(Uint8List zipBytes, Directory dataDir) async {
-    final attDir = Directory(p.join(dataDir.path, 'attachments'));
-    try {
-      final archive = ZipDecoder().decodeBytes(zipBytes);
-      if (archive.isEmpty) return;
-      if (!attDir.existsSync()) attDir.createSync(recursive: true);
-      for (final entry in archive) {
-        if (entry.isFile) {
-          // 仅解压 attachments/ 前缀条目 + index.json，跳过 manifest/workbook
-          final name = entry.name;
-          if (!name.startsWith('attachments/') && name != 'attachments/index.json') {
-            continue;
-          }
-          final rel = name.startsWith('attachments/')
-              ? name.substring('attachments/'.length)
-              : 'index.json';
-          if (rel.isEmpty) continue;
-          final target = File(p.join(attDir.path, rel));
-          target.parent.createSync(recursive: true);
-          target.writeAsBytesSync(entry.content as List<int>, flush: true);
-        }
-      }
-    } catch (e) {
-      // 附件解压失败不阻断主流程（数据已落盘）
-      // ignore: avoid_print
-      print('附件解压失败（可忽略）: $e');
+    progress?.call('拉取云端数据…');
+    final sheetNames = kTableEn.keys.toList();
+    // 一次性拉取并组装 中文表名 -> 行数据
+    final dataByCn = <String, List<Map<String, String>>>{};
+    var total = 0;
+    for (final name in sheetNames) {
+      final rows = await client.pullTable(name);
+      dataByCn[name] = rows;
+      total += rows.length;
     }
+
+    progress?.call('写入本地数据库…');
+
+    // 统一使用与 main() 一致的默认数据库路径（appDir/mold-data.db），
+    // 避免与启动时打开的库路径不一致导致「二次打开无内容」。
+    if (!DbService.instance.isOpen) {
+      final opened = await DbService.instance.open();
+      if (!opened) {
+        // 首次无本地库：先建空库以便写入
+        final appDir = await getApplicationDocumentsDirectory();
+        final dbFile = File(p.join(appDir.path, 'mold-data.db'));
+        dbFile.createSync(recursive: true);
+        await DbService.instance.open(path: dbFile.path);
+      }
+    }
+
+    await DbService.instance.importSupabaseData(dataByCn);
+
+    final sp = await _sp;
+    await sp.setString(_kLastSync, DateTime.now().toIso8601String());
+
+    // 通知各页面数据已更新，自动刷新内容。
+    dataVersion++;
+    notifyListeners();
+
+    progress?.call('完成');
+    return SupabasePullResult(total: total, tableCounts: {});
   }
 }

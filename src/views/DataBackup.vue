@@ -185,6 +185,76 @@
       </div>
     </el-card>
 
+    <el-card class="settings-card webdav-card">
+      <template #header>
+        <div class="card-header">
+          <el-icon><Platform /></el-icon>
+          <span>Supabase 云端同步</span>
+          <el-tag v-if="supabaseConfig.configured" size="small" type="success" class="header-status-tag">
+            已配置
+          </el-tag>
+          <el-tag v-else size="small" type="info" class="header-status-tag">
+            未配置
+          </el-tag>
+        </div>
+      </template>
+      <el-alert
+        title="Supabase Postgres 为云端真源；本地 SQLite 始终保留完整副本（云端不可用时本地数据仍可用）。附件存 Storage，本地同步保留。"
+        type="success"
+        :closable="false"
+        show-icon
+        class="webdav-alert"
+      />
+      <el-form label-width="118px" class="webdav-form">
+        <el-form-item label="项目地址">
+          <el-input v-model="supabaseForm.url" placeholder="https://xxxx.supabase.co" clearable />
+        </el-form-item>
+        <el-form-item label="Service Key">
+          <el-input
+            v-model="supabaseForm.serviceKey"
+            type="password"
+            autocomplete="new-password"
+            placeholder="service_role / secret key（后端双写用，仅存本地配置）"
+            clearable
+          />
+        </el-form-item>
+      </el-form>
+      <div class="action-buttons webdav-actions">
+        <el-button type="primary" :loading="supabaseSaving" @click="handleSaveSupabase">
+          <el-icon><Check /></el-icon>
+          保存配置
+        </el-button>
+        <el-button :loading="supabaseTesting" @click="handleTestSupabase">
+          <el-icon><Link /></el-icon>
+          测试连接
+        </el-button>
+        <el-button
+          type="warning"
+          plain
+          :loading="supabasePulling"
+          @click="handlePullSupabase"
+        >
+          <el-icon><Download /></el-icon>
+          拉取云端到本地
+        </el-button>
+      </div>
+      <div v-if="supabaseTestResult" class="webdav-status" aria-live="polite">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="连接状态">
+            <el-tag :type="supabaseTestResult.success ? 'success' : 'danger'">
+              {{ supabaseTestResult.success ? '连接成功' : '连接失败' }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="云端螺丝数">
+            {{ supabaseTestResult.screwCount ?? '—' }}
+          </el-descriptions-item>
+        </el-descriptions>
+      </div>
+      <div class="action-desc">
+        <p>双写模式：桌面端每次保存数据同时写入本地 SQLite 与云端 Supabase；云端不可用时本地写入不中断，恢复后自动补推。Service Key 保存在本地配置（.dev / 配置目录），不会暴露到公开客户端。</p>
+      </div>
+    </el-card>
+
     <el-card class="settings-card">
       <template #header>
         <div class="card-header">
@@ -286,11 +356,14 @@ import {
   settingsApi,
   backupApi,
   webdavApi,
+  supabaseApi,
   EXPORT_GROUPS,
   type ExcelSheetInfo,
   type ExcelSheetSelection,
   type WebDavConfigView,
   type WebDavRemoteStatus,
+  type SupabaseConfigView,
+  type SupabaseTestResult,
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
@@ -337,6 +410,13 @@ const webdavForm = ref({
   autoUploadOnStart: false,
   autoUploadOnExit: false,
 })
+// Supabase 双写同步状态
+const supabaseSaving = ref(false)
+const supabaseTesting = ref(false)
+const supabasePulling = ref(false)
+const supabaseConfig = ref<SupabaseConfigView>({ url: '', configured: false })
+const supabaseForm = ref({ url: '', serviceKey: '' })
+const supabaseTestResult = ref<SupabaseTestResult | null>(null)
 
 onMounted(async () => {
   try {
@@ -348,7 +428,65 @@ onMounted(async () => {
   await loadBackupConfig()
   await loadBackups()
   await loadWebdavConfig()
+  await loadSupabaseConfig()
 })
+
+async function loadSupabaseConfig() {
+  try {
+    const config = await supabaseApi.getConfig()
+    supabaseConfig.value = config
+    supabaseForm.value = { url: config.url || '', serviceKey: '' }
+  } catch (error) {
+    showDetailedError('加载 Supabase 配置', error)
+  }
+}
+
+async function handleSaveSupabase() {
+  supabaseSaving.value = true
+  try {
+    if (!supabaseForm.value.url.trim()) {
+      ElMessage.warning('请输入 Supabase 项目地址')
+      return
+    }
+    await supabaseApi.setConfig(supabaseForm.value.url.trim(), supabaseForm.value.serviceKey.trim())
+    await loadSupabaseConfig()
+    ElMessage.success('Supabase 配置已保存')
+  } catch (error) {
+    showDetailedError('保存 Supabase 配置', error)
+  } finally {
+    supabaseSaving.value = false
+  }
+}
+
+async function handleTestSupabase() {
+  supabaseTesting.value = true
+  try {
+    supabaseTestResult.value = await supabaseApi.testConnection()
+    if (supabaseTestResult.value.success) {
+      ElMessage.success(`连接成功，云端螺丝 ${supabaseTestResult.value.screwCount ?? 0} 条`)
+    } else {
+      ElMessage.error('连接失败，请检查地址与 Service Key')
+    }
+  } catch (error) {
+    supabaseTestResult.value = { success: false }
+    showDetailedError('测试 Supabase 连接', error, '请检查项目地址与 Service Key 是否正确。')
+  } finally {
+    supabaseTesting.value = false
+  }
+}
+
+async function handlePullSupabase() {
+  supabasePulling.value = true
+  try {
+    const result = await supabaseApi.pull()
+    ElMessage.success(`已从云端拉取 ${result.total} 条记录到本地`)
+    supabaseTestResult.value = { success: true, screwCount: result.tables?.['螺丝规格表'] ?? 0 }
+  } catch (error) {
+    showDetailedError('拉取 Supabase 数据', error, '请确认云端已建表且连接正常。')
+  } finally {
+    supabasePulling.value = false
+  }
+}
 
 async function loadWebdavConfig() {
   try {

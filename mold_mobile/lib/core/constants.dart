@@ -257,6 +257,40 @@ class Tables {
     ColumnDef('安全库存', 'safetyStock'),
     ColumnDef('库存状态', 'status'),
   ]);
+
+  /// 全部业务表（含建表所需完整列结构），与桌面端 SHEETS 一致。
+  static const List<TableDef> all = [
+    screwSpec,
+    punchInfo,
+    punchIn,
+    punchOut,
+    punchRel,
+    punchStock,
+    dieInfo,
+    dieIn,
+    dieOut,
+    dieRel,
+    dieStock,
+    beltInfo,
+    beltIn,
+    beltOut,
+    beltStock,
+    mainMoldInfo,
+    mainMoldIn,
+    mainMoldOut,
+    mainMoldRel,
+    mainMoldStock,
+    scissorInfo,
+    scissorIn,
+    scissorOut,
+    scissorRel,
+    scissorStock,
+    upperPunchInfo,
+    upperPunchIn,
+    upperPunchOut,
+    upperPunchRel,
+    upperPunchStock,
+  ];
 }
 
 /// 7 组业务入口（UI 导航用）：组名 + 主信息表 + 关联子表。

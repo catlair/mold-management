@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../services/sync_service.dart';
 import 'detail_sheet.dart';
 import 'theme.dart';
 
@@ -26,6 +27,19 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
   void initState() {
     super.initState();
     _load();
+    // 云端同步完成后自动刷新数据
+    SyncService.instance.addListener(_onSync);
+  }
+
+  @override
+  void dispose() {
+    SyncService.instance.removeListener(_onSync);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onSync() {
+    if (mounted) _load();
   }
 
   Future<void> _load() async {

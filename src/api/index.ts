@@ -443,6 +443,32 @@ export interface ExcelSheetSelection {
   table: string
 }
 
+export interface BoxLabelRow {
+  /** 仓库号 / 品号（用于二维码） */
+  repo_no: string
+  /** 名称及规格 */
+  name_spec: string
+  /** 生产批号 / 出货时间（YYYYMMDD 或 YYYY-MM-DD） */
+  batch_no: string
+  /** 最小包装数量 */
+  min_pack_qty: number
+  /** 内包装数 */
+  inner_pack_qty: number
+  /** 内包装单位（袋/盒，默认袋） */
+  inner_pack_unit?: string
+  /** 包装数量（每箱） */
+  pack_qty: number
+}
+
+export interface BoxLabelInput {
+  /** 公司代码（二维码前缀） */
+  company_code: string
+  /** 公司名（标签底部显示） */
+  company_name: string
+  /** 多行标签数据 */
+  rows: BoxLabelRow[]
+}
+
 export const dataApi = isTauri()
   ? {
       exportGroup: (groupId: string, destinationPath: string) =>
@@ -453,6 +479,8 @@ export const dataApi = isTauri()
         invoke<{ success: boolean; stats: Record<string, number> }>('import_excel_sheets', { sourcePath, selections }),
       exportPackage: (destinationPath: string) => invoke<{ success: boolean; filePath: string }>('export_data_package', { destinationPath }),
       importPackage: (sourcePath: string) => invoke<{ success: boolean; stats: Record<string, number>; attachmentCount: number }>('import_data_package', { sourcePath }),
+      exportBoxLabel: (destinationPath: string, input: BoxLabelInput) =>
+        invoke<{ success: boolean; filePath: string; count: number }>('export_box_label', { destinationPath, input }),
     }
   : {
       exportGroup: async (groupId: string, destinationPath: string) => ({ success: true, filePath: destinationPath, group: groupId }),
@@ -464,6 +492,7 @@ export const dataApi = isTauri()
       importExcelSheets: async (_sourcePath: string, _selections: ExcelSheetSelection[]) => ({ success: true, stats: {} }),
       exportPackage: async (destinationPath: string) => ({ success: true, filePath: destinationPath }),
       importPackage: async (_sourcePath: string) => ({ success: true, stats: {}, attachmentCount: 0 }),
+      exportBoxLabel: async (destinationPath: string, _input: BoxLabelInput) => ({ success: false, filePath: destinationPath, count: 0 }),
     }
 
 export interface WebDavConfigView {
@@ -525,6 +554,45 @@ export const webdavApi = isTauri()
       }),
       upload: async () => ({ success: true, etag: 'mock-etag', uploadedAt: new Date().toISOString(), size: 0, sha256: '' }),
       download: async () => ({ success: true, etag: 'mock-etag', sha256: '', checksumVerified: true }),
+    }
+
+// 类型定义：Supabase 双写同步
+export interface SupabaseConfigView {
+  url: string
+  configured: boolean
+}
+
+export interface SupabaseTestResult {
+  success: boolean
+  screwCount?: number
+}
+
+export interface SupabasePullResult {
+  success: boolean
+  total: number
+  tables: Record<string, number>
+}
+
+// Supabase 双写同步 API（云端真源，本地为副本）
+export const supabaseApi = isTauri()
+  ? {
+      getConfig: () => invoke<SupabaseConfigView>('get_supabase_config'),
+      setConfig: (url: string, serviceKey: string) =>
+        invoke<{ success: boolean }>('set_supabase_config', { url, serviceKey }),
+      testConnection: () => invoke<SupabaseTestResult>('test_supabase_connection'),
+      pull: () => invoke<SupabasePullResult>('pull_supabase_now'),
+    }
+  : {
+      getConfig: async (): Promise<SupabaseConfigView> => ({
+        url: 'https://xxxx.supabase.co', configured: false,
+      }),
+      setConfig: async () => ({ success: true }),
+      testConnection: async (): Promise<SupabaseTestResult> => ({
+        success: true, screwCount: 46,
+      }),
+      pull: async (): Promise<SupabasePullResult> => ({
+        success: true, total: 377, tables: {},
+      }),
     }
 
 // 配置 API（浏览器预览模式返回 mock）

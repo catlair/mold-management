@@ -48,23 +48,6 @@ class DbService {
     _exists = false;
   }
 
-  /// 用新文件替换本地数据库并重开（同步流程调用，旧连接先关）。
-  Future<void> replaceWith(File newDbFile) async {
-    await close();
-    final target = _dbPath ?? await _defaultPath();
-    _dbPath = target;
-    final file = File(target);
-    if (file.existsSync()) {
-      // 同步前先备份旧库，避免同步失败丢数据
-      final bak = File('$target.bak');
-      if (bak.existsSync()) bak.deleteSync();
-      file.copySync(bak.path);
-    }
-    newDbFile.copySync(target);
-    _db = await openDatabase(target, readOnly: false);
-    _exists = true;
-  }
-
   Future<List<Map<String, Object?>>> queryAll(TableDef table) async {
     final db = _require();
     // 表名为中文，显式加引号避免解析歧义
@@ -166,5 +149,62 @@ class DbService {
       throw StateError('数据库未打开，请先同步或确认本地数据库存在');
     }
     return db;
+  }
+
+  /// 从 Supabase 拉取的数据整表替换写入本地 SQLite。
+  /// [data] 为 中文表名 -> 行列表（camelCase 列，与桌面版 schema 一致）。
+  /// 表结构统一采用与桌面端 SHEETS 完全一致的固定 schema（Tables.all），
+  /// 先完整建表再整表替换，保证移动端 db 与桌面端结构一致、文件互通。
+  Future<Map<String, int>> importSupabaseData(
+    Map<String, List<Map<String, String>>> data,
+  ) async {
+    final db = _require();
+    final counts = <String, int>{};
+    // 1) 用与桌面端一致的固定 schema 确保所有表存在（含完整列）。
+    await _ensureAllTables(db);
+    // 2) 整表替换数据。
+    for (final entry in data.entries) {
+      final table = entry.key;
+      final rows = entry.value;
+      final quotedTable = '"$table"';
+      // 本地表固定 schema 允许的列（不含 updated_at 等云端同步字段）。
+      final allowed = _allowedKeys(table);
+      await db.rawDelete('DELETE FROM $quotedTable');
+      for (final row in rows) {
+        if (row.isEmpty) continue;
+        // 仅插入本地表存在的列，跳过 updated_at 等额外字段。
+        final filtered = row.entries
+            .where((e) => allowed.contains(e.key))
+            .toList();
+        if (filtered.isEmpty) continue;
+        final cols = filtered.map((e) => '"${e.key}"').join(', ');
+        final placeholders = filtered.map((_) => '?').join(', ');
+        await db.rawInsert(
+          'INSERT INTO $quotedTable ($cols) VALUES ($placeholders)',
+          filtered.map((e) => e.value).toList(),
+        );
+      }
+      counts[table] = rows.length;
+    }
+    return counts;
+  }
+
+  /// 返回某中文表的固定 schema 列集合（Tables.all 中对应表）。
+  Set<String> _allowedKeys(String table) {
+    for (final t in Tables.all) {
+      if (t.name == table) {
+        return t.keys.toSet();
+      }
+    }
+    // 表不在固定 schema 中：按其全部键允许（兼容旧库）。
+    return const {};
+  }
+
+  /// 用 Tables.all 的固定 schema 创建所有业务表（与桌面端 SHEETS 完全一致）。
+  Future<void> _ensureAllTables(Database db) async {
+    for (final t in Tables.all) {
+      final cols = t.keys.map((k) => '"$k" TEXT').join(', ');
+      await db.execute('CREATE TABLE IF NOT EXISTS "${t.name}" ($cols)');
+    }
   }
 }

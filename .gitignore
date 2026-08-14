@@ -19,14 +19,19 @@ data/*.md
 *.log
 scripts/probe_webdav*.py*
 scripts/normalize_probe.py
-# 数据修复/探测脚本的临时输出
+# 数据修复/探测脚本的临时输出（脚本运行日志，不提交）
 scripts/*_out.txt
 scripts/*_run.txt
 scripts/*_dryrun.txt
+scripts/mgmt_*.txt
+scripts/rest_verify.txt
+scripts/analyze_after.txt
 scripts/db_check.txt
 scripts/sha256_out.txt
 scripts/webdav_test.txt
 scripts/inspect_links.py
+# Rust 构建检查日志
+src-tauri/cargo_check.txt
 .DS_Store
 data/*.db*
 outputs/
@@ -40,8 +45,8 @@ mold_mobile/build/
 mold_mobile/.dart_tool/
 mold_mobile/.flutter-plugins-dependencies
 mold_mobile/.idea/
-mold_mobile/build_log*.txt
-mold_mobile/build_current.txt
+# 移动端构建日志（build*.txt），不提交也不应留在本地
+mold_mobile/build*.txt
 mold_mobile/*_err.txt
 mold_mobile/*.iml
 mold_mobile/android/build/

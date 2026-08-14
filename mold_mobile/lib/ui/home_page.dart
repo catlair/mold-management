@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/error_log.dart';
+import '../services/supabase_config.dart';
 import '../services/sync_service.dart';
 import 'business_list_page.dart';
 import 'theme.dart';
@@ -23,6 +24,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   Map<String, int> _counts = {};
   bool _syncing = false;
+  bool _autoSyncing = false;
   String _syncMsg = '';
   DateTime? _lastSync;
   String? _syncError;
@@ -31,6 +33,22 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _refresh();
+    // 自动同步：内置了云端配置时，启动后自动从云端拉取数据，无需手动点击。
+    if (supabaseConfigured) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoSync());
+    }
+    // 云端同步完成后刷新本页计数。
+    SyncService.instance.addListener(_onSync);
+  }
+
+  @override
+  void dispose() {
+    SyncService.instance.removeListener(_onSync);
+    super.dispose();
+  }
+
+  void _onSync() {
+    if (mounted) _refresh();
   }
 
   Future<void> _refresh() async {
@@ -50,34 +68,51 @@ class _HomePageState extends State<HomePage> {
     setState(() => _lastSync = last);
   }
 
+  /// 启动后自动同步：每次启动都在后台静默从云端拉取最新数据，
+  /// 不阻塞 UI，不弹错误弹窗；同步完成由 SyncService 通知各页面刷新。
+  Future<void> _autoSync() async {
+    if (_autoSyncing) return;
+    _autoSyncing = true;
+    try {
+      await SyncService.instance.syncFromSupabase();
+      if (!mounted) return;
+      setState(() => _syncError = null);
+      await _refresh();
+    } catch (e) {
+      // 静默：自动同步失败不打扰，保留本地数据供离线浏览。
+      await ErrorLog.instance.write('sync', e);
+    } finally {
+      _autoSyncing = false;
+    }
+  }
+
   Future<void> _sync() async {
     if (_syncing) return;
-    final credential = await SyncService.instance.loadCredential();
-    if (credential == null || !credential.isValid) {
-      _toast('请先在「更多 → WebDAV 设置」配置坚果云账号');
+    if (!supabaseConfigured) {
+      _toast('未内置云端配置：请使用 build_apk.ps1 注入 SUPABASE_URL / SUPABASE_KEY 后打包');
       return;
     }
     setState(() {
       _syncing = true;
-      _syncMsg = '连接 WebDAV…';
+      _syncMsg = '连接云端…';
       _syncError = null;
     });
     try {
-      final result = await SyncService.instance.syncNow(
-        credential,
+      await SyncService.instance.syncFromSupabase(
         onProgress: (stage) {
           if (!mounted) return;
           setState(() => _syncMsg = stage);
         },
       );
+      final now = DateTime.now();
       if (!mounted) return;
       setState(() {
         _syncing = false;
         _syncMsg = '同步完成';
-        _lastSync = result.syncedAt;
+        _lastSync = now;
       });
       await _refresh();
-      _toast('同步成功：${_fmtTime(result.syncedAt)}');
+      _toast('同步成功：${_fmtTime(now)}');
     } catch (e) {
       await ErrorLog.instance.write('sync', e);
       if (!mounted) return;

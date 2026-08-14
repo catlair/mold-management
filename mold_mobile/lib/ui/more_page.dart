@@ -1,4 +1,4 @@
-/// 更多页：业务模块入口 + WebDAV 设置 + 关于。
+/// 更多页：业务模块入口 + 云端同步 + 关于。
 library;
 
 import 'package:flutter/material.dart';
@@ -9,8 +9,8 @@ import '../data/db_service.dart';
 import '../services/error_log.dart';
 import '../services/sync_service.dart';
 import 'business_list_page.dart';
+import 'supabase_settings_page.dart';
 import 'theme.dart';
-import 'webdav_settings_page.dart';
 
 class MorePage extends StatefulWidget {
   const MorePage({super.key});
@@ -21,7 +21,7 @@ class MorePage extends StatefulWidget {
 
 class _MorePageState extends State<MorePage> {
   Map<String, int> _counts = {};
-  bool _configured = false;
+  bool _supabaseConfigured = false;
 
   @override
   void initState() {
@@ -30,7 +30,7 @@ class _MorePageState extends State<MorePage> {
   }
 
   Future<void> _refresh() async {
-    final c = await SyncService.instance.loadCredential();
+    final s = await SyncService.instance.loadSupabaseCredential();
     Map<String, int> counts = {};
     if (DbService.instance.hasDatabase) {
       try {
@@ -40,7 +40,7 @@ class _MorePageState extends State<MorePage> {
     if (!mounted) return;
     setState(() {
       _counts = counts;
-      _configured = c != null && c.isValid;
+      _supabaseConfigured = s != null;
     });
   }
 
@@ -75,18 +75,18 @@ class _MorePageState extends State<MorePage> {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.cloud_sync_outlined, color: kPrimary),
-                  title: const Text('WebDAV 同步设置',
+                  leading: const Icon(Icons.storage_outlined, color: kPrimary),
+                  title: const Text('Supabase 云端同步',
                       style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
                   subtitle: Text(
-                    _configured ? '已配置坚果云账号' : '未配置，点此设置同步账号',
+                    _supabaseConfigured ? '已配置云端真源' : '未配置，点此设置 Supabase 同步',
                     style: const TextStyle(color: kTextDim, fontSize: 12),
                   ),
                   trailing: const Icon(Icons.chevron_right,
                       color: kTextDim, size: 20),
                   onTap: () async {
                     await Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => const WebDavSettingsPage(),
+                      builder: (_) => const SupabaseSettingsPage(),
                     ));
                     _refresh();
                   },

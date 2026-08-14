@@ -1,0 +1,41 @@
+# 安卓版打包脚本：从 .dev 读取 Supabase 配置，通过 --dart-define 注入构建。
+# 用法：powershell -ExecutionPolicy Bypass -File build_apk.ps1 [--arm64|--fat]
+param(
+    [string]$Target = "arm64"
+)
+
+$ErrorActionPreference = "Stop"
+$dev = Join-Path (Split-Path $PSScriptRoot -Parent) ".dev"
+if (-not (Test-Path $dev)) {
+    Write-Error "未找到 .dev 配置文件：$dev"
+    exit 1
+}
+
+$env = @{}
+foreach ($line in Get-Content $dev) {
+    if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+        $env[$matches[1]] = $matches[2]
+    }
+}
+
+$url = $env["SUPABASE_URL"]
+# 构建用 secret key（移动端内部客户端）
+$key = $env["SUPABASE_SECRET_KEY"]
+if (-not $url -or -not $key) {
+    Write-Error ".dev 中缺少 SUPABASE_URL / SUPABASE_SECRET_KEY"
+    exit 1
+}
+
+Write-Host "从 .dev 注入 Supabase 配置（key 不落源码/命令历史）..."
+
+$flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
+$args = @("build", "apk", "--release",
+          "--dart-define=SUPABASE_URL=$url",
+          "--dart-define=SUPABASE_KEY=$key")
+if ($Target -eq "arm64") {
+    $args += "--target-platform=android-arm64"
+}
+
+Write-Host "flutter $($args -join ' ')"
+& $flutter @args
+exit $LASTEXITCODE
