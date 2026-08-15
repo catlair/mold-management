@@ -39,6 +39,14 @@ class DbService {
     }
     _db = await openDatabase(target, readOnly: false);
     _exists = true;
+    // 打开后立即确保表结构（含 id 主键迁移），保证编辑/录入的 INSERT OR REPLACE 生效。
+    try {
+      await _ensureAllTables(_db!);
+    } catch (e) {
+      // 迁移失败不阻断打开（数据仍可读；编辑重复问题会在下次成功迁移后解决）
+      // ignore: avoid_print
+      print('[DbService] 建表/迁移失败: $e');
+    }
     return true;
   }
 
@@ -380,10 +388,52 @@ class DbService {
   }
 
   /// 用 Tables.all 的固定 schema 创建所有业务表（与桌面端 SHEETS 完全一致）。
+  /// id 列设为 PRIMARY KEY：保证本地 INSERT OR REPLACE 能按 id 覆盖（编辑/同步不产生重复行）。
+  /// 对已存在的旧表（无主键，来自桌面端 mold-data.db 或旧版本建表）做迁移：重建加主键并保留数据。
   Future<void> _ensureAllTables(Database db) async {
     for (final t in Tables.all) {
-      final cols = t.keys.map((k) => '"$k" TEXT').join(', ');
+      final cols = t.keys
+          .map((k) => '"$k" TEXT${k == 'id' ? ' PRIMARY KEY' : ''}')
+          .join(', ');
       await db.execute('CREATE TABLE IF NOT EXISTS "${t.name}" ($cols)');
+      await _migrateTablePrimaryKey(db, t);
     }
+  }
+
+  /// 检查表 id 列是否为主键；不是则重建（加主键）并复制数据。
+  Future<void> _migrateTablePrimaryKey(Database db, TableDef t) async {
+    final tableName = t.name;
+    final quoted = '"$tableName"';
+    // 查看表结构：id 列是否已有主键标记
+    final info = await db.rawQuery('PRAGMA table_info($quoted)');
+    bool idIsPk = false;
+    final existingCols = <String>{};
+    for (final row in info) {
+      final name = '${row['name'] ?? ''}';
+      existingCols.add(name);
+      if (name == 'id' && (row['pk'] is int && (row['pk'] as int) > 0)) {
+        idIsPk = true;
+      }
+    }
+    if (idIsPk) return;
+    if (!existingCols.contains('id')) return;
+
+    // 重建：新表（带主键）-> 复制数据 -> 删旧表 -> 重命名。
+    // 仅复制 Tables.all 定义的列（与 importSupabaseData 保持一致）。
+    final cols = t.keys.map((k) => '"$k" TEXT${k == 'id' ? ' PRIMARY KEY' : ''}');
+    final tmpName = '"${tableName}_migrate_tmp"';
+    await db.execute('DROP TABLE IF EXISTS $tmpName');
+    await db.execute('CREATE TABLE $tmpName (${cols.join(', ')})');
+    // 复制列：只复制新表也存在的列，避免缺列导致失败。
+    // 用 INSERT OR REPLACE：同 id 重复行保留最后插入的一行（无主键旧表中 rowid 靠后即编辑后的新内容）。
+    final copyCols = t.keys.where(existingCols.contains).toList();
+    if (copyCols.isNotEmpty) {
+      final copyColList = copyCols.map((c) => '"$c"').join(', ');
+      await db.execute(
+          'INSERT OR REPLACE INTO $tmpName ($copyColList) SELECT $copyColList FROM $quoted');
+    }
+    await db.execute('DROP TABLE $quoted');
+    await db.execute('ALTER TABLE $tmpName RENAME TO $quoted');
+    // 清理因无主键产生的重复行风险已消除（新表主键约束由 INSERT OR REPLACE 处理）。
   }
 }
