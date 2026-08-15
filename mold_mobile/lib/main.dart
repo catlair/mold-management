@@ -1,5 +1,5 @@
 /// 模具管理 · 移动版入口。
-/// 底部导航 5 Tab：首页 / 螺丝 / 牙板 / 冲头 / 更多。
+/// 底部导航 6 Tab：首页 / 螺丝 / 牙板 / 冲头 / 助手 / 更多。
 library;
 
 import 'package:flutter/material.dart';
@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/db_service.dart';
 import 'services/sync_service.dart';
+import 'ui/agent_page.dart';
 import 'ui/die_page.dart';
 import 'ui/home_page.dart';
 import 'ui/more_page.dart';
@@ -72,6 +73,7 @@ class _HomeShellState extends State<HomeShell> {
       const ScrewSpecPage(),
       const DiePage(),
       const PunchPage(),
+      const AgentPage(),
       const MorePage(),
     ];
     return Scaffold(
@@ -101,6 +103,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.gesture_outlined),
             selectedIcon: Icon(Icons.gesture),
             label: '冲头',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: '助手',
           ),
           NavigationDestination(
             icon: Icon(Icons.more_horiz),

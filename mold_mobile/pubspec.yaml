@@ -3,7 +3,7 @@
 name: mold_mobile
 description: 螺丝生产工厂模具出入库管理（移动端）
 publish_to: "none"
-version: 0.1.0+1
+version: 0.1.1+1
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -25,6 +25,10 @@ dependencies:
   shared_preferences: ^2.2.0
   # Supabase 官方 SDK（云端真源同步）
   supabase_flutter: ^2.17.1
+  # AI 助手：HTTP 请求（OpenAI 兼容接口）
+  http: ^1.2.0
+  # AI 助手：Markdown 渲染（回复/表格）
+  flutter_markdown: ^0.7.4
 
 dev_dependencies:
   flutter_test:

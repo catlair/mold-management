@@ -32,6 +32,19 @@ $flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
 $args = @("build", "apk", "--release",
           "--dart-define=SUPABASE_URL=$url",
           "--dart-define=SUPABASE_KEY=$key")
+# AI 助手配置（可选）：.dev 中有 AGENT_ENDPOINT / AGENT_MODEL / AGENT_API_KEY 才注入
+$agentEndpoint = $env["AGENT_ENDPOINT"]
+if ($agentEndpoint) {
+    $args += "--dart-define=AGENT_ENDPOINT=$agentEndpoint"
+}
+$agentModel = $env["AGENT_MODEL"]
+if ($agentModel) {
+    $args += "--dart-define=AGENT_MODEL=$agentModel"
+}
+$agentKey = $env["AGENT_API_KEY"]
+if ($agentKey) {
+    $args += "--dart-define=AGENT_API_KEY=$agentKey"
+}
 if ($Target -eq "arm64") {
     $args += "--target-platform=android-arm64"
 }
