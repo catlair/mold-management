@@ -64,7 +64,7 @@ class SupabaseClient {
   String get _key => credential.secretKey.trim();
 
   /// 初始化官方 SDK（全局单例，已初始化则复用）。
-  Future<void> _ensure() async {
+  Future<void> ensureInitialized() async {
     if (!Supabase.instance.isInitialized) {
       await Supabase.initialize(
         url: _url,
@@ -72,6 +72,8 @@ class SupabaseClient {
       );
     }
   }
+
+  Future<void> _ensure() => ensureInitialized();
 
   /// 拉取单张表全部数据（camelCase 列名）。
   Future<List<Map<String, String>>> pullTable(String sheetName) async {

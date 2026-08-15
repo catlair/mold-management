@@ -1,11 +1,15 @@
 /// AI 助手页：移动化聊天界面（参考主流移动端 AI 工具）。
-/// 支持流式回复、思考过程折叠、Markdown 表格渲染、建议问题、历史会话（内存内）。
+/// 支持多会话（本地会话列表 + 云端按 sessionId 同步）、流式回复、
+/// 思考过程折叠、Markdown 表格渲染、建议问题。
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
+import '../services/agent_change_executor.dart';
 import '../services/agent_config.dart';
+import '../services/agent_conversation_store.dart';
 import '../services/agent_service.dart';
 import 'agent_settings_page.dart';
 import 'theme.dart';
@@ -18,15 +22,68 @@ class AgentPage extends StatefulWidget {
 }
 
 class _AgentPageState extends State<AgentPage> {
-  final _messages = <AgentMessage>[];
   final _input = TextEditingController();
   final _scroll = ScrollController();
   bool _sending = false;
+
+  /// 当前会话的所有消息。
+  final _messages = <AgentMessage>[];
+  /// 会话列表（本地维护）。
+  List<AgentSessionMeta> _sessions = [];
+  /// 当前会话 id。
+  String _currentSessionId = 'session-default';
+  /// 当前会话标题。
+  String _currentTitle = '新对话';
 
   /// 当前流式输出的增量状态。
   String _streamText = '';
   String _streamReasoning = '';
   bool _streaming = false;
+
+  /// 会话是否已初始化完成（加载中显示进度）。
+  bool _loaded = false;
+
+  /// 当前启用配置（用于聊天）。
+  AgentConfig? _activeConfig;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    // 会话列表
+    var sessions = await AgentConversationStore.instance.loadSessions();
+    // 云端发现其他端创建的会话
+    await AgentConversationStore.instance.discoverCloudSessions();
+    sessions = await AgentConversationStore.instance.loadSessions();
+    if (!mounted) return;
+    setState(() {
+      _sessions = sessions;
+      _currentSessionId = sessions.isNotEmpty ? sessions.first.id : 'session-default';
+      _currentTitle = sessions.isNotEmpty ? sessions.first.title : '新对话';
+    });
+    // 当前会话消息
+    await _loadCurrentMessages();
+    // 配置
+    final config = await AgentConfigStore.instance.load();
+    if (!mounted) return;
+    setState(() => _activeConfig = config);
+  }
+
+  Future<void> _loadCurrentMessages() async {
+    final stored =
+        await AgentConversationStore.instance.loadMessages(_currentSessionId);
+    if (!mounted) return;
+    setState(() {
+      _messages
+        ..clear()
+        ..addAll(stored);
+      _loaded = true;
+    });
+    if (stored.isNotEmpty) _scrollToBottom();
+  }
 
   @override
   void dispose() {
@@ -42,30 +99,174 @@ class _AgentPageState extends State<AgentPage> {
     '帮我找 4.2×13 螺丝能用的牙板',
   ];
 
+  /// 新建会话。
+  Future<void> _newSession() async {
+    final store = AgentConversationStore.instance;
+    final id = 'session-${DateTime.now().millisecondsSinceEpoch}';
+    await store.addSession(
+        AgentSessionMeta(id: id, title: '新对话', updatedAt: DateTime.now().millisecondsSinceEpoch));
+    if (!mounted) return;
+    setState(() {
+      _sessions = [AgentSessionMeta(id: id, title: '新对话', updatedAt: DateTime.now().millisecondsSinceEpoch), ..._sessions];
+      _currentSessionId = id;
+      _currentTitle = '新对话';
+      _messages.clear();
+      _streamText = '';
+      _streamReasoning = '';
+    });
+  }
+
+  /// 切换会话。
+  Future<void> _switchSession(String id) async {
+    if (id == _currentSessionId || _sending) return;
+    setState(() {
+      _currentSessionId = id;
+      _currentTitle = _sessions
+              .where((s) => s.id == id)
+              .map((s) => s.title)
+              .firstOrNull ??
+          '新对话';
+      _loaded = false;
+      _messages.clear();
+    });
+    await _loadCurrentMessages();
+  }
+
+  /// 删除会话。
+  Future<void> _deleteSession(AgentSessionMeta session) async {
+    if (_sessions.length <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('至少保留一个会话'),
+        backgroundColor: kSurface,
+      ));
+      return;
+    }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: const Text('删除会话'),
+        content: Text('确定删除「${session.title}」吗？其云端消息也会一并删除。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除', style: TextStyle(color: kWarn)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await AgentConversationStore.instance.deleteSession(session.id);
+    if (!mounted) return;
+    final sessions = await AgentConversationStore.instance.loadSessions();
+    setState(() {
+      _sessions = sessions;
+      if (_currentSessionId == session.id) {
+        _currentSessionId = sessions.isNotEmpty ? sessions.first.id : 'session-default';
+        _currentTitle = sessions.isNotEmpty ? sessions.first.title : '新对话';
+        _loaded = false;
+        _messages.clear();
+      }
+    });
+    if (_currentSessionId == session.id) {
+      await _loadCurrentMessages();
+    }
+  }
+
+  /// 重命名会话。
+  Future<void> _renameSession() async {
+    final ctrl = TextEditingController(text: _currentTitle);
+    final newTitle = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: const Text('重命名会话'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          style: const TextStyle(color: kText),
+          decoration: const InputDecoration(labelText: '会话标题'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('确定', style: TextStyle(color: kPrimary)),
+          ),
+        ],
+      ),
+    );
+    if (newTitle == null || newTitle.isEmpty) return;
+    await AgentConversationStore.instance.updateSession(
+        id: _currentSessionId, title: newTitle);
+    if (!mounted) return;
+    setState(() {
+      _currentTitle = newTitle;
+      final i = _sessions.indexWhere((s) => s.id == _currentSessionId);
+      if (i >= 0) _sessions[i].title = newTitle;
+    });
+  }
+
   Future<void> _send([String? preset]) async {
     final text = (preset ?? _input.text).trim();
     if (text.isEmpty || _sending) return;
     _input.clear();
+    final userMsg = AgentMessage(role: 'user', content: text);
     setState(() {
-      _messages.add(AgentMessage(role: 'user', content: text));
+      _messages.add(userMsg);
       _streaming = true;
       _streamText = '';
       _streamReasoning = '';
       _sending = true;
     });
     _scrollToBottom();
+    final sid = _currentSessionId;
+    // 云端持久化用户消息（不阻塞发送）。
+    AgentConversationStore.instance.append(sid, userMsg);
+    // 更新会话标题（第一条用户消息）与时间
+    if (_currentTitle == '新对话' && text.isNotEmpty) {
+      final title = text.length > 20 ? '${text.substring(0, 20)}…' : text;
+      await AgentConversationStore.instance
+          .updateSession(id: sid, title: title, updatedAt: DateTime.now().millisecondsSinceEpoch);
+      if (!mounted) return;
+      setState(() {
+        _currentTitle = title;
+        final i = _sessions.indexWhere((s) => s.id == sid);
+        if (i >= 0) {
+          _sessions[i].title = title;
+          _sessions[i].updatedAt = DateTime.now().millisecondsSinceEpoch;
+        }
+      });
+    }
 
     // 先插入一条空的 assistant 消息占位，流式填充
     setState(() {
       _messages.add(const AgentMessage(role: 'assistant', content: ''));
     });
+    await _doChat(question: text, sid: sid);
+  }
 
-    final config = await AgentConfigStore.instance.load();
+  /// 真正的聊天请求（前置占位已插入）：配置校验 + 流式 + 落库。
+  Future<void> _doChat({required String question, required String sid}) async {
+    AgentConfig config;
+    if (_activeConfig != null && _activeConfig!.isConfigured) {
+      config = _activeConfig!;
+    } else {
+      config = await AgentConfigStore.instance.load();
+    }
     if (!config.isConfigured) {
+      if (!mounted) return;
       setState(() {
         _messages[_messages.length - 1] = const AgentMessage(
           role: 'assistant',
-          content: 'AI 服务未配置。请点击右上角设置，填写接口地址与模型。',
+          content: 'AI 服务未配置。请点击右上角设置，添加并选择一份配置。',
         );
         _streaming = false;
         _sending = false;
@@ -78,10 +279,10 @@ class _AgentPageState extends State<AgentPage> {
       // 历史（不含最后一条空占位）
       final history =
           _messages.take(_messages.length - 1).toList();
-      final (answer, reasoning) = await AgentService.instance.chat(
+      final result = await AgentService.instance.chat(
         config: config,
         history: history,
-        question: text,
+        question: question,
         onStream: ({required text, required isReasoning}) {
           if (!mounted) return;
           setState(() {
@@ -95,13 +296,17 @@ class _AgentPageState extends State<AgentPage> {
         },
       );
       if (!mounted) return;
+      final answer = _withChangeSummary(result.answer, result.changeResults);
+      final assistantMsg = AgentMessage(
+          role: 'assistant', content: answer, reasoning: result.reasoning);
       setState(() {
-        _messages[_messages.length - 1] =
-            AgentMessage(role: 'assistant', content: answer, reasoning: reasoning);
+        _messages[_messages.length - 1] = assistantMsg;
         _streaming = false;
         _sending = false;
       });
       _scrollToBottom();
+      // 云端持久化助手回复（不阻塞）。
+      AgentConversationStore.instance.append(sid, assistantMsg);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -127,12 +332,180 @@ class _AgentPageState extends State<AgentPage> {
     });
   }
 
+  /// 把已执行的变更结果追加到回答末尾（含失败提示）。
+  String _withChangeSummary(
+      String answer, List<AgentChangeResult> results) {
+    if (results.isEmpty) return answer;
+    final lines = <String>[];
+    var ok = 0;
+    var fail = 0;
+    for (final r in results) {
+      if (r.success) {
+        ok++;
+        lines.add('- ✅ ${r.message}');
+      } else {
+        fail++;
+        lines.add('- ⚠️ ${r.message}');
+      }
+    }
+    final buffer = StringBuffer(answer);
+    buffer.write('\n\n**数据变更结果**（成功 $ok，失败 $fail）：\n');
+    buffer.write(lines.join('\n'));
+    return buffer.toString();
+  }
+
   void _clearChat() {
     setState(() {
       _messages.clear();
       _streamText = '';
       _streamReasoning = '';
     });
+    // 同步清空当前会话云端。
+    AgentConversationStore.instance.clearMessages(_currentSessionId);
+  }
+
+  /// 复制消息内容到剪贴板。
+  Future<void> _copy(AgentMessage message) async {
+    final text = message.content;
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('已复制'),
+      backgroundColor: kSurface,
+    ));
+  }
+
+  /// 重试：重新生成最后一条 AI 回复（用其对应的上一条用户消息重新发送）。
+  Future<void> _retry() async {
+    if (_sending || _messages.isEmpty) return;
+    // 找到最后一条 assistant 消息
+    var lastAi = -1;
+    for (var i = _messages.length - 1; i >= 0; i--) {
+      if (_messages[i].role == 'assistant') {
+        lastAi = i;
+        break;
+      }
+    }
+    if (lastAi < 0) return;
+    // 找到该 AI 消息之前的最后一条 user 消息作为重试问题
+    var question = '';
+    for (var i = lastAi - 1; i >= 0; i--) {
+      if (_messages[i].role == 'user') {
+        question = _messages[i].content;
+        break;
+      }
+    }
+    if (question.isEmpty) return;
+    // 删除该 AI 消息（含其 thinking 状态），重新发送
+    final sid = _currentSessionId;
+    setState(() {
+      _messages.removeRange(lastAi, _messages.length);
+      _streamText = '';
+      _streamReasoning = '';
+    });
+    await _sendWithQuestion(question);
+  }
+
+  /// 编辑重发：弹出编辑框修改用户消息，删除该条及其后的所有消息，
+  /// 云端重建为剩余历史，再用新内容重新发送。
+  Future<void> _editAndResend(int userIndex) async {
+    if (_sending) return;
+    final original = _messages[userIndex].content;
+    final ctrl = TextEditingController(text: original);
+    final newText = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: const Text('编辑并重发'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 6,
+          style: const TextStyle(color: kText),
+          decoration: const InputDecoration(labelText: '问题'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            style: FilledButton.styleFrom(backgroundColor: kPrimary),
+            child: const Text('发送', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (newText == null || newText.isEmpty || newText == original) return;
+    final sid = _currentSessionId;
+    // 本地：删除该 user 消息及其后的所有消息
+    setState(() {
+      _messages.removeRange(userIndex, _messages.length);
+      _streamText = '';
+      _streamReasoning = '';
+    });
+    // 云端：重建为剩余历史（保持两端一致）
+    final remaining = List<AgentMessage>.from(_messages);
+    await AgentConversationStore.instance.rebuildSession(sid, remaining);
+    // 用新内容发送
+    await _sendWithQuestion(newText);
+  }
+
+  /// 用指定问题发送（供重试复用；会先追加 user 消息）。
+  Future<void> _sendWithQuestion(String question) async {
+    final text = question.trim();
+    if (text.isEmpty || _sending) return;
+    final userMsg = AgentMessage(role: 'user', content: text);
+    setState(() {
+      _messages.add(userMsg);
+      _streaming = true;
+      _streamText = '';
+      _streamReasoning = '';
+      _sending = true;
+    });
+    _scrollToBottom();
+    final sid = _currentSessionId;
+    AgentConversationStore.instance.append(sid, userMsg);
+    // 空占位
+    setState(() {
+      _messages.add(const AgentMessage(role: 'assistant', content: ''));
+    });
+    await _doChat(question: text, sid: sid);
+  }
+
+  /// 会话切换弹层。
+  Future<void> _openSessionSwitcher() async {
+    final store = AgentConversationStore.instance;
+    final action = await showModalBottomSheet<_SessionAction>(
+      context: context,
+      backgroundColor: kSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => _SessionSheet(
+        sessions: _sessions,
+        currentId: _currentSessionId,
+        onNew: () => Navigator.pop(ctx, _SessionAction.newSession),
+        onSwitch: (id) => Navigator.pop(ctx, _SessionAction.switchTo(id)),
+        onDelete: (s) async {
+          Navigator.pop(ctx);
+          await _deleteSession(s);
+        },
+        onRename: () {
+          Navigator.pop(ctx);
+          _renameSession();
+        },
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action.type == 'new') {
+      await _newSession();
+    } else if (action.type == 'switch' && action.sessionId != null) {
+      await _switchSession(action.sessionId!);
+    }
   }
 
   @override
@@ -140,7 +513,24 @@ class _AgentPageState extends State<AgentPage> {
     return Scaffold(
       backgroundColor: kBg,
       appBar: AppBar(
-        title: const Text('AI 助手'),
+        title: InkWell(
+          onTap: _openSessionSwitcher,
+          borderRadius: BorderRadius.circular(8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(_currentTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kText, fontSize: 16)),
+              ),
+              const SizedBox(width: 2),
+              const Icon(Icons.keyboard_arrow_down,
+                  color: kTextDim, size: 20),
+            ],
+          ),
+        ),
         actions: [
           if (_messages.isNotEmpty)
             IconButton(
@@ -155,6 +545,10 @@ class _AgentPageState extends State<AgentPage> {
               await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AgentSettingsPage()),
               );
+              // 设置页可能改了配置，刷新
+              final config = await AgentConfigStore.instance.load();
+              if (!mounted) return;
+              setState(() => _activeConfig = config);
             },
           ),
         ],
@@ -169,7 +563,15 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   Widget _messageList() {
-    if (_messages.isEmpty) return _emptyState();
+    if (_messages.isEmpty) {
+      if (!_loaded) {
+        // 会话加载中
+        return const Center(
+          child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary),
+        );
+      }
+      return _emptyState();
+    }
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -182,6 +584,7 @@ class _AgentPageState extends State<AgentPage> {
         return _MessageBubble(
           message: _messages[i],
           isLast: i == _messages.length - 1,
+          isStreaming: _streaming && i == _messages.length - 1,
           streamingText: _messages[i].role == 'assistant' &&
                   _streaming &&
                   i == _messages.length - 1
@@ -192,6 +595,11 @@ class _AgentPageState extends State<AgentPage> {
                   i == _messages.length - 1
               ? _streamReasoning
               : null,
+          onCopy: () => _copy(_messages[i]),
+          onRetry: _messages[i].role == 'assistant' && i == _messages.length - 1
+              ? _retry
+              : null,
+          onEdit: _messages[i].role == 'user' ? () => _editAndResend(i) : null,
         );
       },
     );
@@ -319,18 +727,125 @@ class _AgentPageState extends State<AgentPage> {
   }
 }
 
+/// 会话切换弹层的操作结果。
+class _SessionAction {
+  final String type; // new | switch
+  final String? sessionId;
+  const _SessionAction(this.type, [this.sessionId]);
+  const _SessionAction.newSession() : this('new');
+  const _SessionAction.switchTo(String id) : this('switch', id);
+}
+
+/// 会话列表弹层。
+class _SessionSheet extends StatelessWidget {
+  final List<AgentSessionMeta> sessions;
+  final String currentId;
+  final VoidCallback onNew;
+  final ValueChanged<String> onSwitch;
+  final ValueChanged<AgentSessionMeta> onDelete;
+  final VoidCallback onRename;
+
+  const _SessionSheet({
+    required this.sessions,
+    required this.currentId,
+    required this.onNew,
+    required this.onSwitch,
+    required this.onDelete,
+    required this.onRename,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                const Text('会话',
+                    style: TextStyle(
+                        color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: onRename,
+                  icon: const Icon(Icons.drive_file_rename_outline,
+                      color: kTextDim, size: 16),
+                  label: const Text('重命名当前',
+                      style: TextStyle(color: kTextDim, fontSize: 13)),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: sessions.length,
+              itemBuilder: (context, i) {
+                final s = sessions[i];
+                final active = s.id == currentId;
+                return ListTile(
+                  leading: Icon(
+                    active ? Icons.chat : Icons.chat_bubble_outline,
+                    color: active ? kPrimary : kTextDim,
+                    size: 20,
+                  ),
+                  title: Text(s.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: kText,
+                          fontSize: 14,
+                          fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline,
+                        color: kTextDim, size: 20),
+                    onPressed: () => onDelete(s),
+                  ),
+                  onTap: () => onSwitch(s.id),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: onNew,
+                style: FilledButton.styleFrom(backgroundColor: kPrimary),
+                icon: const Icon(Icons.add),
+                label: const Text('新建会话'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 单条消息气泡：AI 左侧（Markdown + 思考折叠），用户右侧。
 class _MessageBubble extends StatelessWidget {
   final AgentMessage message;
   final bool isLast;
+  final bool isStreaming;
   final String? streamingText;
   final String? streamingReasoning;
+  final VoidCallback? onCopy;
+  final VoidCallback? onRetry;
+  final VoidCallback? onEdit;
 
   const _MessageBubble({
     required this.message,
     required this.isLast,
+    required this.isStreaming,
     this.streamingText,
     this.streamingReasoning,
+    this.onCopy,
+    this.onRetry,
+    this.onEdit,
   });
 
   @override
@@ -413,6 +928,33 @@ class _MessageBubble extends StatelessWidget {
                               tableBody: const TextStyle(color: kText),
                             ),
                           ),
+                  // 操作行：复制（用户/AI 均可），重试（仅最后一条 AI，非流式时）
+                  if (!isStreaming)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (onEdit != null)
+                            _actionIcon(
+                              icon: Icons.edit_outlined,
+                              tooltip: '编辑重发',
+                              onTap: onEdit,
+                            ),
+                          _actionIcon(
+                            icon: Icons.copy_outlined,
+                            tooltip: '复制',
+                            onTap: () => onCopy?.call(),
+                          ),
+                          if (onRetry != null)
+                            _actionIcon(
+                              icon: Icons.refresh,
+                              tooltip: '重试',
+                              onTap: onRetry,
+                            ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -422,10 +964,47 @@ class _MessageBubble extends StatelessWidget {
     );
   }
 
+  Widget _actionIcon({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) {
+    final color = message.role == 'user' ? Colors.white70 : kTextDim;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Tooltip(
+          message: tooltip,
+          child: Icon(icon, color: color, size: 15),
+        ),
+      ),
+    );
+  }
+
   Widget _reasoningBlock(String reasoning) {
+    return _ReasoningBlock(reasoning: reasoning);
+  }
+}
+
+/// 思考过程块：默认折叠，点击标题展开/收起（对齐主流移动端 AI 工具）。
+class _ReasoningBlock extends StatefulWidget {
+  final String reasoning;
+  const _ReasoningBlock({required this.reasoning});
+
+  @override
+  State<_ReasoningBlock> createState() => _ReasoningBlockState();
+}
+
+class _ReasoningBlockState extends State<_ReasoningBlock> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: kBg.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(6),
@@ -433,17 +1012,40 @@ class _MessageBubble extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(Icons.psychology_outlined, color: kTextDim, size: 13),
-              SizedBox(width: 4),
-              Text('思考过程',
-                  style: TextStyle(color: kTextDim, fontSize: 11.5)),
-            ],
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(4),
+            child: Row(
+              children: [
+                const Icon(Icons.psychology_outlined,
+                    color: kTextDim, size: 13),
+                const SizedBox(width: 4),
+                const Expanded(
+                  child: Text('思考过程',
+                      style: TextStyle(color: kTextDim, fontSize: 11.5)),
+                ),
+                AnimatedRotation(
+                  turns: _expanded ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: const Icon(Icons.keyboard_arrow_down,
+                      color: kTextDim, size: 16),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          Text(reasoning,
-              style: const TextStyle(color: kTextDim, fontSize: 11.5, height: 1.4)),
+          AnimatedCrossFade(
+            firstChild: const SizedBox(width: double.infinity),
+            secondChild: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(widget.reasoning,
+                  style: const TextStyle(
+                      color: kTextDim, fontSize: 11.5, height: 1.4)),
+            ),
+            crossFadeState: _expanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 150),
+          ),
         ],
       ),
     );

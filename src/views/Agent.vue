@@ -317,6 +317,38 @@ const saveCurrentSession = () => {
   const firstUser = messages.value.find(m => m.role === 'user')
   if (firstUser && (session.title === '新对话' || !session.title)) session.title = firstUser.content.slice(0, 20)
 }
+// ===== 云端共享会话（PC/移动端共用同一会话，agent_chat_messages 表） =====
+// 云端是「单条共享会话」，PC 端把「当前活跃会话」与它同步：
+//   - 进入页面时：若云端有消息，载入当前活跃会话；
+//   - 每次问答后：user 消息与 assistant 回复追加到云端；
+//   - 清空对话时：同步清空云端。
+const loadCloudConversation = async () => {
+  try {
+    const result = await agentApi.getConversation(activeSessionId.value)
+    const cloud = result.messages ?? []
+    if (cloud.length === 0) return
+    const mapped: Message[] = cloud.map((m, index) => ({
+      id: Date.now() + index,
+      role: (m.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: m.content ?? '',
+      reasoning: m.reasoning ?? null,
+    }))
+    // 载入当前活跃会话（若为空则直接使用；非空则忽略，避免覆盖本地已有会话）
+    const session = sessions.value.find(s => s.id === activeSessionId.value)
+    if (session && session.messages.length === 0) {
+      session.messages = mapped
+      session.updatedAt = Date.now()
+      const firstUser = mapped.find(m => m.role === 'user')
+      if (firstUser) session.title = firstUser.content.slice(0, 20)
+    }
+    messages.value = session?.messages ?? mapped
+    persistSessions()
+    scrollBottom()
+  } catch { /* 云端不可用时忽略（本地会话继续可用） */ }
+}
+const pushCloudMessage = (msg: { role: string; content: string; reasoning?: string | null }) => {
+  agentApi.appendConversation(activeSessionId.value, msg).catch(() => { /* 同步失败不阻断聊天 */ })
+}
 const saveChat = () => { saveCurrentSession(); persistSessions() }
 watch(messages, saveChat, { deep: true })
 watch(messages, async () => { await scrollBottom() }, { deep: true })
@@ -634,6 +666,7 @@ const sendWith = async (
 ) => {
   if (loading.value) return
   messages.value.push({ id: Date.now(), role: 'user', content: userContent, attachment })
+  pushCloudMessage({ role: 'user', content: userContent })
   loading.value = true
   streamReasoning.value = ''
   streamText.value = ''
@@ -643,6 +676,7 @@ const sendWith = async (
     const incoming = result.changes ?? null
     const msg: Message = { id: Date.now() + 1, role: 'assistant', content: result.answer, changes: null, reasoning: result.reasoning ?? null }
     messages.value.push(msg)
+    pushCloudMessage({ role: 'assistant', content: result.answer, reasoning: result.reasoning ?? null })
     const last = messages.value[messages.value.length - 1]
     if (incoming && incoming.length > 0) {
       await scrollBottom()
@@ -749,6 +783,7 @@ const clearChat = async () => {
     await ElMessageBox.confirm('将清空当前对话的消息（不影响已保存的业务数据）。', '清空对话', { type: 'warning', confirmButtonText: '清空', cancelButtonText: '取消' })
   } catch { return }
   messages.value = []
+  agentApi.clearConversation(activeSessionId.value).catch(() => { /* 清空云端失败忽略 */ })
   await scrollBottom()
 }
 // ===== AI 知识库（跨电脑同步、注入 AI 上下文） =====
@@ -816,6 +851,8 @@ onMounted(() => {
   loadSessions()
   loadConfig()
   buildPageContext()
+  // 云端共享会话：拉取 PC/移动端共用会话载入当前活跃会话
+  loadCloudConversation()
   setTimeout(() => scrollBottom(), 50)
   // 监听后端流式输出："r:" 前缀为思考过程增量，其余为回答正文增量
   listen<string>('agent-stream', (event) => {

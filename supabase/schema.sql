@@ -357,6 +357,24 @@ create table if not exists public.upper_punch_stock (
 );
 
 -- ---------------------------------------------------------------------------
+-- 8.b AI 助手会话表（完整聊天记录，跨设备共享 + 重启恢复）
+-- sessionId 用于多会话：PC/移动端各自维护会话列表（本地），
+-- 消息按 sessionId 存云端，同一会话（sessionId 相同）两端可见。
+-- ---------------------------------------------------------------------------
+create table if not exists public.agent_chat_messages (
+    "id"          text primary key,
+    "sessionId"   text not null default 'default', -- 会话 ID（对应 PC 端会话 id / 移动端会话 id）
+    "role"        text not null,          -- user | assistant
+    "content"     text not null,          -- 消息正文
+    "reasoning"   text,                   -- 思考过程（assistant 可空）
+    "createdAt"   text,                   -- 客户端本地时间（ISO 8601），用于排序
+    "updated_at"  timestamptz not null default now()
+);
+create index if not exists idx_agent_chat_session_created on public.agent_chat_messages("sessionId", "createdAt");
+create index if not exists idx_agent_chat_created on public.agent_chat_messages("createdAt");
+alter table public.agent_chat_messages enable row level security;
+
+-- ---------------------------------------------------------------------------
 -- 9. 索引（提升查询与增量同步性能）
 -- ---------------------------------------------------------------------------
 create index if not exists idx_screw_spec_name  on public.screw_spec("name");

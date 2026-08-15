@@ -58,7 +58,7 @@
             </el-menu-item>
             <el-menu-item index="/box-label">
               <el-icon><Ticket /></el-icon>
-              <template #title>包装箱标签</template>
+              <template #title>包装箱标识</template>
             </el-menu-item>
             <el-menu-item index="/agent">
               <el-icon><MagicStick /></el-icon>

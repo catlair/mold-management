@@ -1555,148 +1555,182 @@ fn make_qr_png(content: &str) -> Result<Vec<u8>, String> {
     Ok(buf.into_inner())
 }
 
-/// 生成包装箱标签 Excel（A4 竖向，每页 2 个标签并排，按 sheet20 布局复刻）
+/// 生成包装箱标签 Excel（A4 竖向，每页 10 个标签 5行×2列，复刻原表格布局）
 pub fn export_box_labels(input: &BoxLabelInput) -> Result<Vec<u8>, String> {
     let mut workbook = Workbook::new();
-    // 边框样式：四周细线
-    let border_fmt = Format::new()
-        .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
-        .set_align(FormatAlign::Left)
-        .set_align(FormatAlign::VerticalCenter);
-    let label_name_fmt = Format::new()
-        .set_bold()
-        .set_font_size(11)
-        .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
-        .set_align(FormatAlign::Left)
-        .set_align(FormatAlign::VerticalCenter);
+    // 单元格边框：四周细线（黑色 #000），无底色，对齐原表
     let field_label_fmt = Format::new()
-        .set_background_color(rust_xlsxwriter::Color::RGB(0xF2F2F2))
-        .set_bold()
         .set_font_size(10)
         .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_border_color(rust_xlsxwriter::Color::RGB(0x000000))
         .set_align(FormatAlign::Left)
         .set_align(FormatAlign::VerticalCenter);
     let field_value_fmt = Format::new()
+        .set_font_size(11)
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0x000000))
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter);
+    // 标题字段名（"名称及规格"）：sz10 左对齐
+    let label_key_fmt = Format::new()
         .set_font_size(10)
         .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_border_color(rust_xlsxwriter::Color::RGB(0x000000))
         .set_align(FormatAlign::Left)
+        .set_align(FormatAlign::VerticalCenter);
+    // 标题值（规格名）：sz9 居中换行
+    let label_name_fmt = Format::new()
+        .set_font_size(9)
+        .set_border(FormatBorder::Thin)
+        .set_border_color(rust_xlsxwriter::Color::RGB(0x000000))
+        .set_align(FormatAlign::Center)
         .set_align(FormatAlign::VerticalCenter)
         .set_text_wrap();
+    // 公司名行：sz10 居中跨整行
     let company_fmt = Format::new()
-        .set_bold()
-        .set_font_size(11)
-        .set_background_color(rust_xlsxwriter::Color::RGB(0xE7E6E6))
+        .set_font_size(10)
         .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xA6A6A6))
+        .set_border_color(rust_xlsxwriter::Color::RGB(0x000000))
         .set_align(FormatAlign::Center)
         .set_align(FormatAlign::VerticalCenter);
 
-    for (group_idx, row_data) in input.rows.iter().enumerate() {
-        let sheet = workbook
+    // 每 10 个 row 一组，每组一个 sheet，sheet 内 5 行 × 2 列共 10 个标签。
+    for (page_idx, page_rows) in input.rows.chunks(10).enumerate() {
+        let mut sheet = workbook
             .add_worksheet()
-            .set_name(format!("标签{}", group_idx + 1))
+            .set_name(format!("标签{}", page_idx + 1))
             .map_err(|e| e.to_string())?;
-        // A4 竖向，scale 95%，边距与 sheet20 一致
+        // A4 竖向，scale 95%
         sheet
             .set_paper_size(9)
             .set_portrait()
             .set_margins(0.197, 0.118, 0.197, 0.118, 0.157, 0.078)
             .set_print_scale(95);
 
-        // 列宽（两组标签 + 间隙 = 11 列）
-        // 标签1: A=10.28 字段名 / B=6.17 名称(合并BC) / C=3.68 / D=18.08 数据 / E=4
-        // 间隙 F=4
-        // 标签2: G=10.43(镜像A) / H=6.17 / I=12.5 / J=6.28 / K=6.28
+        // 列宽（对齐原表 4.2X13三价兰白包装箱标识）：
+        //   A=10.28 (字段名) | B=9.38 C=6.17 (值) | D=3.67 E=18.08 (二维码区) | F=4.0 (列间距)
+        //   G=10.43 | H=9.38 I=6.17 | J=3.67 K=12.5
         const COL_WIDTHS: [f64; 11] = [
-            10.28, 6.17, 3.68, 18.08, 4.0, 4.0, 10.43, 6.17, 12.5, 6.28, 6.28,
+            10.28, 9.38, 6.17, 3.67, 18.08, // 左标签 A-E
+            4.0,                            // F 间距
+            10.43, 9.38, 6.17, 3.67, 12.5,  // 右标签 G-K
         ];
         for (i, w) in COL_WIDTHS.iter().enumerate() {
             sheet.set_column_width(i as u16, *w).map_err(|e| e.to_string())?;
         }
 
-        // 二维码内容：{公司代码}-{仓库号}-{出货时间}-{包装数量}
-        // 出货时间标准化为 YYYYMMDD
-        let batch_compact = row_data.batch_no.replace('-', "").replace('/', "");
-        let qr_content = format!(
-            "{}-{}-{}-{}",
-            input.company_code, row_data.repo_no, batch_compact, row_data.pack_qty
-        );
-        let qr_png = make_qr_png(&qr_content)?;
+        // 为本页每个标签生成二维码
+        let mut qr_pngs: Vec<Vec<u8>> = Vec::with_capacity(page_rows.len());
+        for r in page_rows {
+            let batch_compact = r.batch_no.replace('-', "").replace('/', "");
+            let qr_content = format!(
+                "{}-{}-{}-{}",
+                input.company_code, r.repo_no, batch_compact, r.pack_qty
+            );
+            qr_pngs.push(make_qr_png(&qr_content)?);
+        }
 
-        // 写入 2 个标签（每页左右各一，内容相同）
-        for column_offset in [0u16, 6] {
-            // 0=左标签 A1:E7; 6=右标签 G1:K7
-            let base = 0u32;
-            let c = |col: u16| -> u16 { column_offset + col };
+        // 放置本页所有标签（最多 10 个，5 行 × 2 列）
+        for (slot_idx, row_data) in page_rows.iter().enumerate() {
+            let column_offset: u16 = if slot_idx % 2 == 0 { 0 } else { 6 };
+            let row_offset: u32 = (slot_idx / 2) as u32 * 8;
+            let qr_png = &qr_pngs[slot_idx];
 
-            // 行 1（32pt）：品号 + 标签名（合并到下一列）
-            sheet.set_row_height(base, 32.0).map_err(|e| e.to_string())?;
-            sheet
-                .write_string_with_format(base, c(0), "标签", &label_name_fmt)
-                .map_err(|e| e.to_string())?;
-            sheet
-                .write_string_with_format(base, c(1), &row_data.name_spec, &label_name_fmt)
-                .map_err(|e| e.to_string())?;
-            sheet.merge_range(base, c(1), base, c(2), &row_data.name_spec, &label_name_fmt)
-                .map_err(|e| e.to_string())?;
-
-            // 行 2-5（21-22pt）：4 行字段+值
-            let fields: [(&str, String); 4] = [
-                ("品号", row_data.repo_no.clone()),
-                ("生产批号", row_data.batch_no.clone()),
-                ("最小包装数量", format!("{}PCS", row_data.min_pack_qty)),
-                ("内包装数", format!("{}（{}）", row_data.inner_pack_qty, row_data.inner_pack_unit)),
-            ];
-            for (i, (label, value)) in fields.iter().enumerate() {
-                let r = base + 1 + i as u32;
-                sheet.set_row_height(r, 22.0).map_err(|e| e.to_string())?;
-                sheet
-                    .write_string_with_format(r, c(0), *label, &field_label_fmt)
-                    .map_err(|e| e.to_string())?;
-                sheet
-                    .write_string_with_format(r, c(1), value.as_str(), &field_value_fmt)
-                    .map_err(|e| e.to_string())?;
-                sheet
-                    .merge_range(r, c(1), r, c(3), value.as_str(), &field_value_fmt)
-                    .map_err(|e| e.to_string())?;
-            }
-
-            // 行 6（22pt）：包装数量（合并值到 E）
-            let r6 = base + 5;
-            let pack_str = format!("{}PCS", row_data.pack_qty);
-            sheet.set_row_height(r6, 22.0).map_err(|e| e.to_string())?;
-            sheet
-                .write_string_with_format(r6, c(0), "包装数量", &field_label_fmt)
-                .map_err(|e| e.to_string())?;
-            sheet
-                .write_string_with_format(r6, c(1), pack_str.as_str(), &field_value_fmt)
-                .map_err(|e| e.to_string())?;
-            sheet
-                .merge_range(r6, c(1), r6, c(3), pack_str.as_str(), &field_value_fmt)
-                .map_err(|e| e.to_string())?;
-
-            // 行 7（含边框）：公司名（合并 A:E）
-            let r7 = base + 6;
-            sheet.set_row_height(r7, 28.0).map_err(|e| e.to_string())?;
-            sheet
-                .write_string_with_format(r7, c(0), &input.company_name, &company_fmt)
-                .map_err(|e| e.to_string())?;
-            sheet.merge_range(r7, c(0), r7, c(4), &input.company_name, &company_fmt)
-                .map_err(|e| e.to_string())?;
-
-            // 二维码（300x300 PNG，定位 col3->col4, row0->row5，约 3.8×3.8cm）
-            let qr_image = Image::new_from_buffer(&qr_png).map_err(|e| e.to_string())?;
-            sheet
-                .insert_image_with_offset(base, c(3), &qr_image, 0, 0)
-                .map_err(|e| e.to_string())?;
+            write_one_label(
+                &mut sheet,
+                row_offset,
+                column_offset,
+                row_data,
+                &input.company_name,
+                &label_name_fmt,
+                &label_key_fmt,
+                &field_label_fmt,
+                &field_value_fmt,
+                &company_fmt,
+                qr_png,
+            )
+            .map_err(|e| e.to_string())?;
         }
     }
     let buffer = workbook
         .save_to_buffer()
         .map_err(|e| format!("生成 Excel 失败: {}", e))?;
     Ok(buffer)
+}
+
+/// 在指定 (row_offset, column_offset) 处写入一个标签（7 行 × 5 列布局，对齐原表）。
+/// 列布局（相对 column_offset）：
+///   c(0) = 字段名  | c(1):c(2) = 值合并  | c(3):c(4) = 二维码区（仅 row 1-5 合并）
+/// 行布局（相对 row_offset）：
+///   row0 名称及规格（不拆行） | row1-4 数据行 | row5 包装数量 | row6 公司名
+///   二维码 row0-row4 合并（D1:E5）
+fn write_one_label(
+    sheet: &mut rust_xlsxwriter::Worksheet,
+    row_offset: u32,
+    column_offset: u16,
+    row_data: &BoxLabelRow,
+    company_name: &str,
+    label_name_fmt: &rust_xlsxwriter::Format,
+    label_key_fmt: &rust_xlsxwriter::Format,
+    field_label_fmt: &rust_xlsxwriter::Format,
+    field_value_fmt: &rust_xlsxwriter::Format,
+    company_fmt: &rust_xlsxwriter::Format,
+    qr_png: &[u8],
+) -> Result<(), rust_xlsxwriter::XlsxError> {
+    let c = |col: u16| -> u16 { column_offset + col };
+
+    // 行 1（32pt）：名称及规格 + 规格值（同行）
+    //   A = 字段名 sz10 左对齐 | B:C = 值 sz9 居中换行 | D:E = 二维码区
+    sheet.set_row_height(row_offset, 32.0)?;
+    sheet.write_string_with_format(row_offset, c(0), "名称及规格", label_key_fmt)?;
+    sheet.merge_range(
+        row_offset,
+        c(1),
+        row_offset,
+        c(2),
+        &row_data.name_spec,
+        label_name_fmt,
+    )?;
+
+    // 行 2-5（22pt）：4 行数据（品号 / 生产批号 / 最小包装数量 / 内包装数量）
+    //   A = 字段名 | B:C = 值合并居中
+    let fields: [(&str, String); 4] = [
+        ("品　号", row_data.repo_no.clone()),
+        ("生产批号", row_data.batch_no.clone()),
+        (
+            "最小包装数量",
+            format!("{}PCS", row_data.min_pack_qty),
+        ),
+        (
+            "内包装数量",
+            format!("{}（{}）", row_data.inner_pack_qty, row_data.inner_pack_unit),
+        ),
+    ];
+    for (i, (label, value)) in fields.iter().enumerate() {
+        let r = row_offset + 1 + i as u32;
+        sheet.set_row_height(r, 22.0)?;
+        sheet.write_string_with_format(r, c(0), *label, field_label_fmt)?;
+        sheet.merge_range(r, c(1), r, c(2), value.as_str(), field_value_fmt)?;
+    }
+
+    // 行 6（22pt）：包装数量（值合并 B:E，居中显示——合并区宽视觉靠左）
+    let r6 = row_offset + 5;
+    let pack_str = format!("{}PCS", row_data.pack_qty);
+    sheet.set_row_height(r6, 22.0)?;
+    sheet.write_string_with_format(r6, c(0), "包装数量", field_label_fmt)?;
+    sheet.merge_range(r6, c(1), r6, c(4), pack_str.as_str(), field_value_fmt)?;
+
+    // 行 7：公司名（合并 A:E 整行 5 列，居中）
+    let r7 = row_offset + 6;
+    sheet.set_row_height(r7, 22.0)?;
+    sheet.merge_range(r7, c(0), r7, c(4), company_name, company_fmt)?;
+
+    // 二维码：覆盖 row1-5（名称及规格 + 4 行数据），即 D1:E5 合并
+    //   5 行总高度 = 32 + 22*4 = 120pt。缩放到合理尺寸覆盖此区域
+    let qr_image = Image::new_from_buffer(qr_png)?
+        .set_width(120)
+        .set_height(120);
+    sheet.insert_image_with_offset(row_offset, c(3), &qr_image, 2, 2)?;
+
+    Ok(())
 }

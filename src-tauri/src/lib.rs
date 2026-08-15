@@ -2930,6 +2930,89 @@ fn remove_agent_knowledge_entry(state: State<AppState>, entry: String) -> Result
     Ok(json!({ "success": true, "removed": removed, "count": count }))
 }
 
+/// 读取 AI 助手指定会话的全部消息（云端 agent_chat_messages 表，PC/移动端共用）。
+#[tauri::command]
+async fn get_agent_conversation(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let rows = client.pull_agent_messages(&session_id)?;
+        let messages: Vec<Value> = rows
+            .into_iter()
+            .map(|row| {
+                json!({
+                    "role": row.get("role").cloned().unwrap_or_default(),
+                    "content": row.get("content").cloned().unwrap_or_default(),
+                    "reasoning": row.get("reasoning").and_then(|v| {
+                        if v.is_empty() { None } else { Some(v.clone()) }
+                    }),
+                    "createdAt": row.get("createdAt").cloned().unwrap_or_default(),
+                })
+            })
+            .collect();
+        Ok(json!({ "messages": messages }))
+    })
+    .await
+    .map_err(|e| format!("执行 AI 会话拉取失败: {}", e))?
+}
+
+/// 追加一条 AI 会话消息到云端（PC/移动端共用同一会话表）。
+#[tauri::command]
+async fn append_agent_conversation(
+    state: State<'_, AppState>,
+    session_id: String,
+    role: String,
+    content: String,
+    reasoning: Option<String>,
+) -> Result<Value, String> {
+    if role.is_empty() || content.is_empty() {
+        return Err("会话消息 role 或 content 不能为空".to_string());
+    }
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut row = std::collections::HashMap::new();
+        // ID：云端 next_id 分配（CH 前缀），失败回退时间戳。
+        let id = match client.next_id_for_agent_chat() {
+            Ok(id) if !id.is_empty() => id,
+            _ => format!("CH{}", chrono::Local::now().timestamp_millis()),
+        };
+        row.insert("id".to_string(), id.clone());
+        row.insert("sessionId".to_string(), session_id);
+        row.insert("role".to_string(), role);
+        row.insert("content".to_string(), content);
+        row.insert(
+            "createdAt".to_string(),
+            chrono::Local::now().to_rfc3339(),
+        );
+        if let Some(r) = reasoning {
+            if !r.trim().is_empty() {
+                row.insert("reasoning".to_string(), r);
+            }
+        }
+        client.push_agent_message(&row)?;
+        Ok(json!({ "success": true, "id": id.clone() }))
+    })
+    .await
+    .map_err(|e| format!("追加 AI 会话消息失败: {}", e))?
+}
+
+/// 清空 AI 助手指定会话（PC/移动端共用同一会话表）。
+#[tauri::command]
+async fn clear_agent_conversation(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        client.clear_agent_messages(&session_id)?;
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .map_err(|e| format!("清空 AI 会话失败: {}", e))?
+}
+
 /// 对比 Excel 文件与当前数据库，返回各业务表的差异（新增/修改/缺失/无变化）。
 #[tauri::command]
 fn compare_excel(state: State<AppState>, xlsx_path: String) -> Result<Value, String> {
@@ -3491,6 +3574,9 @@ pub fn run() {
             add_agent_knowledge,
             remove_agent_knowledge,
             remove_agent_knowledge_entry,
+            get_agent_conversation,
+            append_agent_conversation,
+            clear_agent_conversation,
             list_screw_attachments,
             get_screw_attachment_counts,
             import_screw_attachment,

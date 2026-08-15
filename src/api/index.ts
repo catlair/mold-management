@@ -443,32 +443,6 @@ export interface ExcelSheetSelection {
   table: string
 }
 
-export interface BoxLabelRow {
-  /** 仓库号 / 品号（用于二维码） */
-  repo_no: string
-  /** 名称及规格 */
-  name_spec: string
-  /** 生产批号 / 出货时间（YYYYMMDD 或 YYYY-MM-DD） */
-  batch_no: string
-  /** 最小包装数量 */
-  min_pack_qty: number
-  /** 内包装数 */
-  inner_pack_qty: number
-  /** 内包装单位（袋/盒，默认袋） */
-  inner_pack_unit?: string
-  /** 包装数量（每箱） */
-  pack_qty: number
-}
-
-export interface BoxLabelInput {
-  /** 公司代码（二维码前缀） */
-  company_code: string
-  /** 公司名（标签底部显示） */
-  company_name: string
-  /** 多行标签数据 */
-  rows: BoxLabelRow[]
-}
-
 export const dataApi = isTauri()
   ? {
       exportGroup: (groupId: string, destinationPath: string) =>
@@ -479,8 +453,6 @@ export const dataApi = isTauri()
         invoke<{ success: boolean; stats: Record<string, number> }>('import_excel_sheets', { sourcePath, selections }),
       exportPackage: (destinationPath: string) => invoke<{ success: boolean; filePath: string }>('export_data_package', { destinationPath }),
       importPackage: (sourcePath: string) => invoke<{ success: boolean; stats: Record<string, number>; attachmentCount: number }>('import_data_package', { sourcePath }),
-      exportBoxLabel: (destinationPath: string, input: BoxLabelInput) =>
-        invoke<{ success: boolean; filePath: string; count: number }>('export_box_label', { destinationPath, input }),
     }
   : {
       exportGroup: async (groupId: string, destinationPath: string) => ({ success: true, filePath: destinationPath, group: groupId }),
@@ -492,7 +464,6 @@ export const dataApi = isTauri()
       importExcelSheets: async (_sourcePath: string, _selections: ExcelSheetSelection[]) => ({ success: true, stats: {} }),
       exportPackage: async (destinationPath: string) => ({ success: true, filePath: destinationPath }),
       importPackage: async (_sourcePath: string) => ({ success: true, stats: {}, attachmentCount: 0 }),
-      exportBoxLabel: async (destinationPath: string, _input: BoxLabelInput) => ({ success: false, filePath: destinationPath, count: 0 }),
     }
 
 export interface WebDavConfigView {
@@ -761,6 +732,11 @@ export const agentApi = isTauri()
       addKnowledge: (entry: string) => invoke<{ success: boolean; count: number }>('add_agent_knowledge', { entry }),
       removeKnowledge: (index: number) => invoke<{ success: boolean; removed: string }>('remove_agent_knowledge', { index }),
       removeKnowledgeByEntry: (entry: string) => invoke<{ success: boolean; removed: string; count: number }>('remove_agent_knowledge_entry', { entry }),
+      getConversation: (sessionId: string) =>
+        invoke<{ messages: { role: string; content: string; reasoning?: string | null; createdAt?: string }[] }>('get_agent_conversation', { sessionId }),
+      appendConversation: (sessionId: string, msg: { role: string; content: string; reasoning?: string | null }) =>
+        invoke<{ success: boolean; id: string }>('append_agent_conversation', { sessionId, role: msg.role, content: msg.content, reasoning: msg.reasoning ?? null }),
+      clearConversation: (sessionId: string) => invoke<{ success: boolean }>('clear_agent_conversation', { sessionId }),
     }
   : {
       getConfig: async (): Promise<AgentConfigView> => ({
@@ -805,6 +781,9 @@ export const agentApi = isTauri()
       addKnowledge: async () => ({ success: true, count: 0 }),
       removeKnowledge: async () => ({ success: true, removed: '' }),
       removeKnowledgeByEntry: async () => ({ success: true, removed: '', count: 0 }),
+      getConversation: async () => ({ messages: [] }),
+      appendConversation: async () => ({ success: true, id: '' }),
+      clearConversation: async () => ({ success: true }),
     }
 
 // ========== 操作日志 ==========

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>包装箱标识标签样式复现</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: '微软雅黑', 'SimSun', sans-serif; background: #f0f0f0; }
+
+  /* A4 页面 */
+  .page {
+    width: 210mm;
+    min-height: 297mm;
+    margin: 0 auto 20px;
+    background: #fff;
+    padding: 5mm;
+    box-shadow: 0 0 8px rgba(0,0,0,.25);
+  }
+
+  /* 标签网格：每行 2 个标签，F 列间距 */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 4mm 1fr; /* 左标签 | 间距 | 右标签 */
+    row-gap: 2mm;
+  }
+
+  .label {
+    border: 1px solid #000;
+    background: #fff;
+  }
+
+  .label table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .label td {
+    border: 1px solid #000; /* thin */
+    padding: 1px 3px;
+    vertical-align: middle;
+    font-size: 10pt;
+    height: 21px;
+    overflow: hidden;
+  }
+
+  /* 每列宽度（模拟原表：A=字段名 B+C=值 D+E=二维码区） */
+  .label td.col-a { width: 23%; }
+  .label td.col-bc { width: 33%; }
+  .label td.col-de { width: 44%; }
+
+  /* 名称及规格行：值换行 */
+  .label td.name-val { font-size: 9pt; text-align: center; word-break: break-all; }
+  .label tr.row-name td { height: 32px; }
+  /* 值列居中 */
+  .label td.value { text-align: center; font-size: 11pt; }
+  /* 字段名列 */
+  .label td.field { text-align: left; font-size: 10pt; white-space: nowrap; }
+  /* 公司名行：跨全部 */
+  .label tr.company td { text-align: center; font-size: 10pt; }
+
+  /* 二维码 */
+  .label td.qr {
+    text-align: center;
+    vertical-align: middle;
+    font-size: 8pt;
+    color: #999;
+    border: 1px solid #000;
+    padding: 2px;
+  }
+  .label td.qr img { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="grid">
+      <!-- 第一行：2 个标签 -->
+      <div class="label">
+        <table>
+          <tr class="row-name">
+            <td class="col-a field">名称及规格</td>
+            <td class="col-bc name-val" colspan="2">十字槽自攻螺钉Screw&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;st4.2X13(白色)</td>
+            <td class="col-de qr" rowspan="5"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23fff'/%3E%3Cg fill='%23000'%3E%3Crect x='12' y='12' width='76' height='10'/%3E%3Crect x='12' y='32' width='76' height='10'/%3E%3Crect x='12' y='52' width='76' height='10'/%3E%3Crect x='12' y='72' width='76' height='10'/%3E%3Crect x='12' y='12' width='10' height='70'/%3E%3Crect x='32' y='12' width='10' height='70'/%3E%3Crect x='52' y='12' width='10' height='70'/%3E%3Crect x='72' y='12' width='10' height='70'/%3E%3C/g%3E%3C/svg%3E" alt="二维码"/></td>
+          </tr>
+          <tr><td class="col-a field">品　号</td><td class="col-bc value" colspan="2">CHCQP00264</td></tr>
+          <tr><td class="col-a field">生产批号</td><td class="col-bc value" colspan="2">20260702</td></tr>
+          <tr><td class="col-a field">最小包装数量</td><td class="col-bc value" colspan="2">2500PCS</td></tr>
+          <tr><td class="col-a field">内包装数量</td><td class="col-bc value" colspan="2">4（袋）</td></tr>
+          <tr><td class="col-a field">包装数量</td><td class="col-bc value" colspan="4">10000PCS</td></tr>
+          <tr class="company"><td colspan="5">重庆超艺贸易有限公司</td></tr>
+        </table>
+      </div>
+      <!-- 右侧标签 -->
+      <div class="gap"></div>
+      <div class="label">
+        <table>
+          <tr class="row-name">
+            <td class="col-a field">名称及规格</td>
+            <td class="col-bc name-val" colspan="2">十字槽自攻螺钉Screw&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;st4.2X13(白色)</td>
+            <td class="col-de qr" rowspan="5"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23fff'/%3E%3Cg fill='%23000'%3E%3Crect x='12' y='12' width='76' height='10'/%3E%3Crect x='12' y='32' width='76' height='10'/%3E%3Crect x='12' y='52' width='76' height='10'/%3E%3Crect x='12' y='72' width='76' height='10'/%3E%3Crect x='12' y='12' width='10' height='70'/%3E%3Crect x='32' y='12' width='10' height='70'/%3E%3Crect x='52' y='12' width='10' height='70'/%3E%3Crect x='72' y='12' width='10' height='70'/%3E%3C/g%3E%3C/svg%3E" alt="二维码"/></td>
+          </tr>
+          <tr><td class="col-a field">品　号</td><td class="col-bc value" colspan="2">CHCQP00264</td></tr>
+          <tr><td class="col-a field">生产批号</td><td class="col-bc value" colspan="2">20260702</td></tr>
+          <tr><td class="col-a field">最小包装数量</td><td class="col-bc value" colspan="2">2500PCS</td></tr>
+          <tr><td class="col-a field">内包装数量</td><td class="col-bc value" colspan="2">4（袋）</td></tr>
+          <tr><td class="col-a field">包装数量</td><td class="col-bc value" colspan="4">10000PCS</td></tr>
+          <tr class="company"><td colspan="5">重庆超艺贸易有限公司</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

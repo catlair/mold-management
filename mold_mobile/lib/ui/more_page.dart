@@ -158,7 +158,7 @@ class _MorePageState extends State<MorePage> {
                           fontSize: 15,
                           fontWeight: FontWeight.w600)),
                   SizedBox(height: 4),
-                  Text('v0.1.1 · 移动版',
+                  Text('v0.1.2 · 移动版',
                       style: TextStyle(color: kTextDim, fontSize: 12.5)),
                   SizedBox(height: 4),
                   Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'

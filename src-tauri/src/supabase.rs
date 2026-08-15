@@ -319,6 +319,138 @@ impl SupabaseClient {
         Ok(out)
     }
 
+    /// 读取 AI 助手指定会话的消息（按 createdAt 升序，旧→新）。
+    /// 会话表 agent_chat_messages 不参与业务同步，直接用英文表名操作。
+    pub fn pull_agent_messages(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<HashMap<String, String>>, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(Vec::new());
+        }
+        let url = format!(
+            "{}?sessionId=eq.{}&order=createdAt.asc",
+            self.endpoint("agent_chat_messages"),
+            url_encode(session_id)
+        );
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("拉取 AI 会话失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("拉取 AI 会话失败: HTTP {} {}", status, text));
+        }
+        let arr: Vec<serde_json::Value> = resp
+            .json()
+            .map_err(|e| format!("解析 AI 会话响应失败: {}", e))?;
+        let mut out = Vec::new();
+        for item in arr {
+            let mut map = HashMap::new();
+            if let Some(obj) = item.as_object() {
+                for (k, v) in obj {
+                    match v {
+                        serde_json::Value::String(s) => {
+                            map.insert(k.clone(), s.clone());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            map.remove("updated_at");
+            out.push(map);
+        }
+        Ok(out)
+    }
+
+    /// 追加一条 AI 会话消息（upsert，按 id 合并）。
+    pub fn push_agent_message(&self, row: &HashMap<String, String>) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let mut obj = serde_json::Map::new();
+        for (k, v) in row {
+            obj.insert(k.clone(), serde_json::Value::String(v.clone()));
+        }
+        let body = json!([obj]);
+        let resp = self
+            .inner
+            .client
+            .post(self.endpoint("agent_chat_messages"))
+            .headers(self.headers())
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("推送 AI 会话消息失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("推送 AI 会话消息失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
+    /// 为 AI 会话消息分配下一个 ID（调用云端 next_id RPC，CH 前缀）。
+    pub fn next_id_for_agent_chat(&self) -> Result<String, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let url = format!("{}/rest/v1/rpc/next_id", cfg.url.trim_end_matches('/'));
+        let body = json!({ "p_seq": "agent_chat", "p_prefix": "CH" });
+        let resp = self
+            .inner
+            .client
+            .post(url)
+            .headers(self.headers())
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("调用 next_id 失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("调用 next_id 失败: HTTP {} {}", status, text));
+        }
+        let text = resp.text().unwrap_or_default();
+        let id = text.trim().trim_matches('"').to_string();
+        if id.is_empty() {
+            return Err("next_id 返回空".to_string());
+        }
+        Ok(id)
+    }
+
+    /// 清空 AI 助手指定会话（配合界面「清空对话」）。
+    pub fn clear_agent_messages(&self, session_id: &str) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let url = format!(
+            "{}?sessionId=eq.{}",
+            self.endpoint("agent_chat_messages"),
+            url_encode(session_id)
+        );
+        let resp = self
+            .inner
+            .client
+            .delete(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("清空 AI 会话失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("清空 AI 会话失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
     /// 测试连接：对 screw_spec 发起 count 查询。
     pub fn test_connection(&self) -> Result<u64, String> {
         let cfg = self.cfg();
@@ -516,4 +648,22 @@ impl SupabaseClient {
         }
         Ok(())
     }
+}
+
+/// 简单 URL 编码（用于 PostgREST 过滤值中的非安全字符）。
+/// 会话 id 通常为 [A-Za-z0-9_-]，此函数保证过滤值不破坏查询串。
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push('%');
+                out.push_str(&format!("{:02X}", b));
+            }
+        }
+    }
+    out
 }
