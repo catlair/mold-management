@@ -1,12 +1,14 @@
 /// 规格输入字段：对齐 PC 端 SpecInput.vue。
-/// 支持「虚拟键盘 + 系统键盘」双模式：
-///  - 输入框为真实可编辑 TextField（系统键盘可用，可输入任意内容）。
-///  - 点击输入框弹出公差虚拟键盘（辅助输入公差符号），可随时切换到系统键盘。
-///  - 虚拟键盘的输入插入到光标位置，而非末尾追加。
-///  - 输入即归一（实时预览「将保存为」规范值 + 警告）。
+///
+/// 双模式设计（避免双键盘叠加）：
+///  - 默认「虚拟键盘模式」：输入框 readOnly，点击弹公差虚拟键盘，
+///    系统键盘不会弹出，切换按钮不会被遮挡。
+///  - 点击虚拟键盘的「系统键盘」→ 切换为「系统模式」：输入框可编辑，
+///    系统键盘自由输入任意内容。
+///  - 系统模式下输入框尾部有「±」按钮，可随时切回虚拟键盘模式。
+///  - 虚拟键盘输入插入光标位置；完成时输入即归一（实时预览+警告）。
 library;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../utils/spec_normalize.dart';
@@ -65,9 +67,11 @@ class _SpecInputFieldWidget extends StatefulWidget {
 class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   final _focusNode = FocusNode();
   late final TextEditingController _controller;
-  /// 虚拟键盘顶部实时显示的值。
   final _displayValue = ValueNotifier<String>('');
   bool _keyboardOpen = false;
+
+  /// false = 虚拟键盘模式（readOnly）；true = 系统键盘模式。
+  bool _systemMode = false;
 
   @override
   void initState() {
@@ -75,7 +79,6 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     final init = widget.fieldState.value ?? widget.placeholder ?? '';
     _controller = TextEditingController(text: init);
     _displayValue.value = init;
-    // 系统键盘输入时同步外部值
     _controller.addListener(_onControllerChanged);
   }
 
@@ -99,7 +102,7 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
 
   /// 打开公差虚拟键盘。
   Future<void> _openKeyboard() async {
-    if (_keyboardOpen) return;
+    if (_keyboardOpen || _systemMode) return;
     _keyboardOpen = true;
     final exit = await showToleranceKeyboard(
       context,
@@ -114,14 +117,26 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     switch (exit) {
       case ToleranceKeyboardExit.done:
         _finish();
-        _focusNode.unfocus();
       case ToleranceKeyboardExit.useSystem:
-        // 切换到系统键盘：聚焦输入框以弹出系统键盘
-        _focusForSystemInput();
+        // 切到系统键盘：解除 readOnly 并聚焦弹出系统键盘
+        _switchToSystemMode();
       case ToleranceKeyboardExit.cancel:
       case null:
         break;
     }
+  }
+
+  void _switchToSystemMode() {
+    if (!mounted) return;
+    setState(() => _systemMode = true);
+    _focusNode.requestFocus();
+  }
+
+  /// 切回虚拟键盘模式并弹出。
+  void _switchToVirtualMode() {
+    setState(() => _systemMode = false);
+    _focusNode.unfocus();
+    _openKeyboard();
   }
 
   /// 在光标处插入文本（含选区替换），随后光标移到插入内容之后。
@@ -138,7 +153,7 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     );
   }
 
-  /// 退格：删除光标前一个字符。
+  /// 退格：删除光标前一个字符（有选区则删除选区）。
   void _backspace() {
     final sel = _controller.selection;
     final text = _controller.text;
@@ -168,11 +183,6 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     }
   }
 
-  /// 光标定位后若输入框尚未聚焦，则聚焦以弹出系统键盘。
-  void _focusForSystemInput() {
-    _focusNode.requestFocus();
-  }
-
   @override
   Widget build(BuildContext context) {
     final error = widget.fieldState.errorText;
@@ -184,17 +194,25 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
           focusNode: _focusNode,
           controller: _controller,
           style: const TextStyle(color: kText, fontSize: 15),
+          // 虚拟键盘模式：readOnly 阻止系统键盘弹出，避免双键盘叠加
+          readOnly: !_systemMode,
+          onTap: _systemMode ? null : _openKeyboard,
           decoration: InputDecoration(
             labelText: widget.label,
             hintText: widget.hint,
             errorText: error,
+            suffixIcon: _systemMode
+                ? IconButton(
+                    tooltip: '公差键盘',
+                    icon: const Text('±',
+                        style: TextStyle(
+                            color: kPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold)),
+                    onPressed: _switchToVirtualMode,
+                  )
+                : null,
           ),
-          // 聚焦时优先弹虚拟键盘，但系统键盘仍可用（由 switch 控制）
-          onTap: () {
-            // 延迟一帧，确保系统键盘起来后再隐藏，避免闪烁
-            Future<void>.delayed(
-                const Duration(milliseconds: 50), _openKeyboard);
-          },
         ),
         // 信息区：解析预览 / 警告 / 文本提示
         SizedBox(

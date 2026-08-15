@@ -89,9 +89,9 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                           color: kText,
                           fontSize: 15,
                           fontWeight: FontWeight.w600)),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Expanded(
-                    flex: 4,
+                    flex: 3,
                     child: ValueListenableBuilder<String>(
                       valueListenable: widget.displayValue,
                       builder: (_, value, __) => Text(
@@ -107,6 +107,19 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                     ),
                   ),
                   const SizedBox(width: 4),
+                  // 切换系统键盘（独立显眼入口）
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: kPrimary,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => Navigator.of(context)
+                        .pop(ToleranceKeyboardExit.useSystem),
+                    icon: const Icon(Icons.keyboard_outlined, size: 18),
+                    label: const Text('系统键盘',
+                        style: TextStyle(fontSize: 13)),
+                  ),
+                  const SizedBox(width: 2),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, color: kTextDim, size: 20),
