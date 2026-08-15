@@ -18,7 +18,7 @@
       <div v-for="(page, index) in paginatedPages" :key="index" class="print-page">
         <header class="print-header">
           <span class="ph-title">{{ title }}</span>
-          <span class="ph-meta">模具管理系统 · 打印时间 {{ printTime }} · 共 {{ paginatedPages.length }} 页 / {{ rows.length }} 行</span>
+          <span class="ph-meta">螺丝管理 · 打印时间 {{ printTime }} · 共 {{ paginatedPages.length }} 页 / {{ rows.length }} 行</span>
         </header>
         <table class="print-table">
           <colgroup>

@@ -11,6 +11,7 @@ import '../services/agent_change_executor.dart';
 import '../services/agent_config.dart';
 import '../services/agent_conversation_store.dart';
 import '../services/agent_service.dart';
+import 'agent_knowledge_page.dart';
 import 'agent_settings_page.dart';
 import 'theme.dart';
 
@@ -538,6 +539,15 @@ class _AgentPageState extends State<AgentPage> {
               icon: const Icon(Icons.delete_outline, color: kTextDim),
               onPressed: _clearChat,
             ),
+          IconButton(
+            tooltip: '知识库',
+            icon: const Icon(Icons.book_outlined, color: kTextDim),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AgentKnowledgePage()),
+              );
+            },
+          ),
           IconButton(
             tooltip: '设置',
             icon: const Icon(Icons.settings_outlined, color: kTextDim),

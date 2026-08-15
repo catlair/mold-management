@@ -375,6 +375,16 @@ create index if not exists idx_agent_chat_created on public.agent_chat_messages(
 alter table public.agent_chat_messages enable row level security;
 
 -- ---------------------------------------------------------------------------
+-- 8.c AI 知识库表（主人确认沉淀的业务知识，云端真源，PC/移动端共用）
+-- entry 为主键（一条知识一句话）；其他端可读写同一份，AI 上下文注入。
+-- ---------------------------------------------------------------------------
+create table if not exists public.agent_knowledge (
+    "entry"       text primary key,     -- 知识条目（原文）
+    "updated_at"  timestamptz not null default now()
+);
+alter table public.agent_knowledge enable row level security;
+
+-- ---------------------------------------------------------------------------
 -- 9. 索引（提升查询与增量同步性能）
 -- ---------------------------------------------------------------------------
 create index if not exists idx_screw_spec_name  on public.screw_spec("name");

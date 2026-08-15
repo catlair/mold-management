@@ -64,6 +64,8 @@ tool/
 # APK 产物与调试/临时文件（不提交）
 *.apk
 scripts/_agent_chat_*.json
+scripts/_agent_*.json
 box_label_dump*.txt
 scripts/_pdf_previews/
 src-tauri/build_log.txt
+generated-images/

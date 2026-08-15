@@ -97,6 +97,16 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     });
   }
 
+  /// 当前是否选择 OpenCode Zen 预设（模型名用下拉列表）。
+  bool get _isZenPreset =>
+      _editingPresetId == 'opencode-zen' || _editingPresetId == 'opencode-zen-free';
+
+  /// 当前 Zen 预设可选的模型列表（免费版只显示免费模型，需 Key 版显示全部）。
+  List<ZenModel> get _currentZenModels =>
+      _editingPresetId == 'opencode-zen-free'
+          ? kZenFreeModelPresets
+          : kZenModelPresets;
+
   /// 选择内置预设（仅影响编辑面板的字段）。
   void _onPresetSelected(String? presetId) {
     setState(() {
@@ -105,7 +115,13 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         for (final p in kAgentPresets) {
           if (p.id == presetId) {
             _endpointCtrl.text = p.endpoint;
-            _modelCtrl.text = p.model;
+            if (_isZenPreset) {
+              // Zen：模型用列表第一项（免费版取第一个免费模型）
+              _modelCtrl.text =
+                  _currentZenModels.isNotEmpty ? _currentZenModels.first.id : p.model;
+            } else {
+              _modelCtrl.text = p.model;
+            }
             if (!p.needsApiKey) _apiKeyCtrl.clear();
             break;
           }
@@ -351,8 +367,15 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                 _field(_endpointCtrl, label: '接口地址',
                     hint: 'https://opencode.ai/zen/v1/chat/completions'),
                 const SizedBox(height: 14),
-                _field(_modelCtrl, label: '模型名称',
-                    hint: 'deepseek-v4-flash-free'),
+                if (_isZenPreset)
+                  // key 确保切换预设时下拉重建，避免 initialValue 不更新
+                  KeyedSubtree(
+                    key: ValueKey('zen-model-${_editingPresetId}'),
+                    child: _zenModelSelector(),
+                  )
+                else
+                  _field(_modelCtrl, label: '模型名称',
+                      hint: 'deepseek-v4-flash-free'),
                 const SizedBox(height: 14),
                 _field(_apiKeyCtrl, label: 'API Key（选填）', obscure: true, hint: 'sk-…'),
               ],
@@ -388,6 +411,41 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
       style: const TextStyle(color: kText),
       obscureText: obscure,
       decoration: InputDecoration(labelText: label, hintText: hint),
+    );
+  }
+
+  /// OpenCode Zen 模型下拉选择器（可搜索，免费版只列免费模型）。
+  Widget _zenModelSelector() {
+    return DropdownButtonFormField<String>(
+      initialValue: _modelCtrl.text,
+      isExpanded: true,
+      style: const TextStyle(color: kText),
+      dropdownColor: kSurface,
+      decoration: const InputDecoration(labelText: '模型名称'),
+      items: [
+        for (final m in _currentZenModels)
+          DropdownMenuItem<String>(
+            value: m.id,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('${m.label}${m.free ? ' · 免费' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: kText, fontSize: 14)),
+                ),
+                const SizedBox(width: 8),
+                Text(m.id,
+                    style: const TextStyle(color: kTextDim, fontSize: 11)),
+              ],
+            ),
+          ),
+      ],
+      onChanged: (value) {
+        if (value != null) {
+          setState(() => _modelCtrl.text = value);
+        }
+      },
     );
   }
 }

@@ -3,16 +3,13 @@
 /// 数据流（云端为真源 + 本地 SQLite 副本，与各业务录入服务一致）：
 ///   - add/update：先写云端 Supabase，再写本地副本；库存汇总表、关联表禁止直接改。
 ///   - delete：云端删除 + 本地删除，并尽量清理关联。
-///   - add_knowledge / remove_knowledge：写入本地知识库（shared_preferences）。
+///   - add_knowledge / remove_knowledge：写云端知识库（agent_knowledge 表，PC/移动端共用）。
 ///   - set_setting / import：移动端不支持，返回明确提示。
 library;
 
-import 'dart:convert';
-
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import 'agent_knowledge_store.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 import 'sync_service.dart';
@@ -109,9 +106,6 @@ const Map<String, String> kTableSeqName = {
   '上冲-线材关联': 'upper_punch_wire_rel',
 };
 
-/// 知识库存储 key（shared_preferences）。
-const String kAgentKnowledgeKey = 'agent_knowledge_v1';
-
 class AgentChangeExecutor {
   AgentChangeExecutor._();
   static final AgentChangeExecutor instance = AgentChangeExecutor._();
@@ -119,23 +113,9 @@ class AgentChangeExecutor {
   SupabaseClient? _client;
   SupabaseClient get _supabase => _client ??= builtInSupabaseClient();
 
-  /// 知识库：读取全部条目（注入 AI 上下文）。
-  Future<List<String>> loadKnowledge() async {
-    final sp = await SharedPreferences.getInstance();
-    final raw = sp.getString(kAgentKnowledgeKey);
-    if (raw == null || raw.isEmpty) return const [];
-    try {
-      final list = jsonDecode(raw) as List<dynamic>;
-      return list.map((e) => '${e ?? ''}').where((s) => s.isNotEmpty).toList();
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  Future<void> _saveKnowledge(List<String> entries) async {
-    final sp = await SharedPreferences.getInstance();
-    await sp.setString(kAgentKnowledgeKey, jsonEncode(entries));
-  }
+  /// 知识库：读取全部条目（云端，注入 AI 上下文；离线回退本地缓存）。
+  Future<List<String>> loadKnowledge() =>
+      AgentKnowledgeStore.instance.load();
 
   /// 执行 AI 返回的 changes；返回逐条结果描述。
   /// 任一失败不中断其余（尽量继续，但返回时汇总错误）。
@@ -154,28 +134,24 @@ class AgentChangeExecutor {
 
   Future<AgentChangeResult> _executeOne(AgentChange c) async {
     final op = c.operation;
-    // 知识库
+    // 知识库（云端 agent_knowledge 表，PC/移动端共用）
     if (op == 'add_knowledge') {
       final entry = '${c.fields['entry'] ?? ''}'.trim();
       if (entry.isEmpty) {
         return const AgentChangeResult(
             success: false, message: '知识库条目为空，未添加');
       }
-      final list = await loadKnowledge();
-      if (!list.contains(entry)) {
-        list.add(entry);
-        if (list.length > 100) {
-          list.removeRange(0, list.length - 100);
-        }
-        await _saveKnowledge(list);
-      }
-      return AgentChangeResult(success: true, message: '已添加知识库条目');
+      final ok = await AgentKnowledgeStore.instance.add(entry);
+      return AgentChangeResult(
+          success: ok, message: ok ? '已添加知识库条目' : '知识库添加失败（云端不可用）');
     }
     if (op == 'remove_knowledge') {
       final entry = '${c.fields['entry'] ?? ''}'.trim();
-      final list = await loadKnowledge();
-      final removed = list.remove(entry);
-      await _saveKnowledge(list);
+      if (entry.isEmpty) {
+        return const AgentChangeResult(
+            success: false, message: '知识库删除条目为空');
+      }
+      final removed = await AgentKnowledgeStore.instance.remove(entry);
       return AgentChangeResult(
           success: removed,
           message: removed ? '已删除知识库条目' : '知识库中未找到该条目，未删除');

@@ -30,6 +30,88 @@ class AgentPreset {
   });
 }
 
+/// OpenCode Zen 模型预设（对齐 PC 端 src/config/zenModels.ts，2026-08-07）。
+class ZenModel {
+  final String id;
+  final String label;
+  final bool free;
+  const ZenModel(this.id, this.label, {this.free = false});
+}
+
+/// 全部 OpenCode Zen 模型（需 Key 版可选全部；免费版只取 free=true）。
+const List<ZenModel> kZenModelPresets = [
+  // responses
+  ZenModel('gpt-5.6-sol', 'GPT 5.6 Sol'),
+  ZenModel('gpt-5.6-terra', 'GPT 5.6 Terra'),
+  ZenModel('gpt-5.6-luna', 'GPT 5.6 Luna'),
+  ZenModel('gpt-5.5', 'GPT 5.5'),
+  ZenModel('gpt-5.5-pro', 'GPT 5.5 Pro'),
+  ZenModel('gpt-5.4', 'GPT 5.4'),
+  ZenModel('gpt-5.4-pro', 'GPT 5.4 Pro'),
+  ZenModel('gpt-5.4-mini', 'GPT 5.4 Mini'),
+  ZenModel('gpt-5.4-nano', 'GPT 5.4 Nano'),
+  ZenModel('gpt-5.3-codex', 'GPT 5.3 Codex'),
+  ZenModel('gpt-5.3-codex-spark', 'GPT 5.3 Codex Spark'),
+  ZenModel('gpt-5.2', 'GPT 5.2'),
+  ZenModel('gpt-5.2-codex', 'GPT 5.2 Codex'),
+  ZenModel('gpt-5.1', 'GPT 5.1'),
+  ZenModel('gpt-5.1-codex', 'GPT 5.1 Codex'),
+  ZenModel('gpt-5.1-codex-max', 'GPT 5.1 Codex Max'),
+  ZenModel('gpt-5.1-codex-mini', 'GPT 5.1 Codex Mini'),
+  ZenModel('gpt-5', 'GPT 5'),
+  ZenModel('gpt-5-codex', 'GPT 5 Codex'),
+  ZenModel('gpt-5-nano', 'GPT 5 Nano'),
+  ZenModel('grok-4.5', 'Grok 4.5'),
+  ZenModel('grok-build-0.1', 'Grok Build 0.1'),
+  // anthropic
+  ZenModel('claude-fable-5', 'Claude Fable 5'),
+  ZenModel('claude-opus-5', 'Claude Opus 5'),
+  ZenModel('claude-opus-4-8', 'Claude Opus 4.8'),
+  ZenModel('claude-opus-4-7', 'Claude Opus 4.7'),
+  ZenModel('claude-opus-4-6', 'Claude Opus 4.6'),
+  ZenModel('claude-opus-4-5', 'Claude Opus 4.5'),
+  ZenModel('claude-sonnet-5', 'Claude Sonnet 5'),
+  ZenModel('claude-sonnet-4-6', 'Claude Sonnet 4.6'),
+  ZenModel('claude-sonnet-4-5', 'Claude Sonnet 4.5'),
+  ZenModel('claude-haiku-4-5', 'Claude Haiku 4.5'),
+  ZenModel('qwen3.7-max', 'Qwen3.7 Max'),
+  ZenModel('qwen3.7-plus', 'Qwen3.7 Plus'),
+  ZenModel('qwen3.6-plus', 'Qwen3.6 Plus'),
+  ZenModel('qwen3.5-plus', 'Qwen3.5 Plus'),
+  // gemini
+  ZenModel('gemini-3.6-flash', 'Gemini 3.6 Flash'),
+  ZenModel('gemini-3.5-flash', 'Gemini 3.5 Flash'),
+  ZenModel('gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite'),
+  ZenModel('gemini-3.1-pro', 'Gemini 3.1 Pro'),
+  ZenModel('gemini-3-flash', 'Gemini 3 Flash'),
+  // openai 系列（含免费模型）
+  ZenModel('deepseek-v4-pro', 'DeepSeek V4 Pro'),
+  ZenModel('deepseek-v4-flash', 'DeepSeek V4 Flash'),
+  ZenModel('minimax-m3', 'MiniMax M3'),
+  ZenModel('minimax-m2.7', 'MiniMax M2.7'),
+  ZenModel('minimax-m2.5', 'MiniMax M2.5'),
+  ZenModel('glm-5.2', 'GLM 5.2'),
+  ZenModel('glm-5.1', 'GLM 5.1'),
+  ZenModel('glm-5', 'GLM 5'),
+  ZenModel('kimi-k2.5', 'Kimi K2.5'),
+  ZenModel('kimi-k2.6', 'Kimi K2.6'),
+  ZenModel('kimi-k2.7-code', 'Kimi K2.7 Code'),
+  ZenModel('kimi-k3', 'Kimi K3'),
+  ZenModel('big-pickle', 'Big Pickle', free: true),
+  ZenModel('mimo-v2.5-free', 'MiMo-V2.5 Free', free: true),
+  ZenModel('laguna-s-2.1-free', 'Laguna S 2.1 Free', free: true),
+  ZenModel('ling-3.0-tiny-free', 'Ling-3.0-tiny Free', free: true),
+  ZenModel('longcat-2.0-free', 'LongCat-2.0 Free', free: true),
+  ZenModel('north-mini-code-free', 'North Mini Code Free', free: true),
+  ZenModel('nemotron-3-ultra-free', 'Nemotron 3 Ultra Free', free: true),
+  ZenModel('deepseek-v4-flash-free', 'DeepSeek V4 Flash Free', free: true),
+];
+
+/// OpenCode Zen 免费模型列表（免费版服务商只能选这些）。
+/// 注意：不能是 const（where 过滤在运行期计算）。
+final List<ZenModel> kZenFreeModelPresets =
+    List.unmodifiable(kZenModelPresets.where((m) => m.free));
+
 const List<AgentPreset> kAgentPresets = [
   AgentPreset(
     id: 'opencode-zen-free',

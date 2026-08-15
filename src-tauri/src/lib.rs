@@ -2803,7 +2803,7 @@ async fn agent_chat(
         String::new() // 免费服务（opencode Zen 等）无需 API Key
     };
     let memory = config.agent_memory.clone();
-    let knowledge = config.agent_knowledge.clone();
+    let knowledge = cloud_agent_knowledge(&state);
     let context = build_agent_context(&file_path, &memory, &knowledge)?;
     let page_context = page_context.unwrap_or_default();
     let question_for_memory = question.clone();
@@ -2872,48 +2872,96 @@ fn append_agent_memory(
     Ok(())
 }
 
-/// 获取 AI 知识库条目（主人确认沉淀的业务知识，随 WebDAV 同步、跨电脑生效）。
-#[tauri::command]
-fn get_agent_knowledge(state: State<AppState>) -> Result<Value, String> {
-    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
-    Ok(json!({ "items": config.agent_knowledge }))
+/// 读取 AI 知识库：云端 agent_knowledge 表优先，失败回退本地 config。
+fn cloud_agent_knowledge(state: &State<'_, AppState>) -> Vec<String> {
+    let client = state.supabase_client.clone();
+    match client.pull_agent_knowledge() {
+        Ok(items) => items,
+        Err(_) => state
+            .config
+            .lock()
+            .map(|c| c.agent_knowledge.clone())
+            .unwrap_or_default(),
+    }
 }
 
-/// 添加一条 AI 知识库条目（去重；最多保留 100 条）。
+/// 读取 AI 知识库条目（云端 agent_knowledge 表为真源，PC/移动端共用；
+/// 云端不可用时回退本地 config，WebDAV 仍会跨电脑同步兜底）。
 #[tauri::command]
-fn add_agent_knowledge(state: State<AppState>, entry: String) -> Result<Value, String> {
+fn get_agent_knowledge(state: State<AppState>) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    match client.pull_agent_knowledge() {
+        Ok(items) => {
+            // 云端成功：回写本地 config 兜底
+            let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+            if next.agent_knowledge != items {
+                next.agent_knowledge = items.clone();
+                let _ = persist_config(&state, next);
+            }
+            Ok(json!({ "items": items }))
+        }
+        Err(_) => {
+            // 云端不可用：回退本地
+            let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+            Ok(json!({ "items": config.agent_knowledge }))
+        }
+    }
+}
+
+/// 添加一条 AI 知识库条目（云端 + 本地；去重；最多保留 100 条）。
+#[tauri::command]
+async fn add_agent_knowledge(
+    state: State<'_, AppState>,
+    entry: String,
+) -> Result<Value, String> {
     let entry = entry.trim().to_string();
     if entry.is_empty() {
         return Err("知识条目不能为空".to_string());
     }
+    let client = state.supabase_client.clone();
     let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
     if next.agent_knowledge.contains(&entry) {
         return Err("该条目已存在，无需重复添加".to_string());
     }
-    next.agent_knowledge.push(entry);
+    next.agent_knowledge.push(entry.clone());
     if next.agent_knowledge.len() > 100 {
         next.agent_knowledge = next.agent_knowledge.split_off(next.agent_knowledge.len() - 100);
     }
     let count = next.agent_knowledge.len();
     persist_config(&state, next)?;
+    // 云端推送（失败不阻断：本地已写入，恢复后下一次读取会重新拉云端）
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = client.push_agent_knowledge(&entry);
+    });
     Ok(json!({ "success": true, "count": count }))
 }
 
-/// 删除一条 AI 知识库条目（按索引）。
+/// 删除一条 AI 知识库条目（按索引；云端 + 本地）。
 #[tauri::command]
-fn remove_agent_knowledge(state: State<AppState>, index: usize) -> Result<Value, String> {
+async fn remove_agent_knowledge(
+    state: State<'_, AppState>,
+    index: usize,
+) -> Result<Value, String> {
     let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
     if index >= next.agent_knowledge.len() {
         return Err(format!("索引 {} 越界（当前共 {} 条）", index, next.agent_knowledge.len()));
     }
     let removed = next.agent_knowledge.remove(index);
     persist_config(&state, next)?;
+    let client = state.supabase_client.clone();
+    let entry = removed.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = client.delete_agent_knowledge(&entry);
+    });
     Ok(json!({ "success": true, "removed": removed }))
 }
 
-/// 按条目原文删除一条 AI 知识库条目（精确匹配）。
+/// 按条目原文删除一条 AI 知识库条目（精确匹配；云端 + 本地）。
 #[tauri::command]
-fn remove_agent_knowledge_entry(state: State<AppState>, entry: String) -> Result<Value, String> {
+async fn remove_agent_knowledge_entry(
+    state: State<'_, AppState>,
+    entry: String,
+) -> Result<Value, String> {
     let entry = entry.trim().to_string();
     if entry.is_empty() {
         return Err("知识库删除条目 entry 不能为空".to_string());
@@ -2927,6 +2975,11 @@ fn remove_agent_knowledge_entry(state: State<AppState>, entry: String) -> Result
     let removed = next.agent_knowledge.remove(index);
     let count = next.agent_knowledge.len();
     persist_config(&state, next)?;
+    let client = state.supabase_client.clone();
+    let entry = removed.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = client.delete_agent_knowledge(&entry);
+    });
     Ok(json!({ "success": true, "removed": removed, "count": count }))
 }
 
@@ -3089,7 +3142,7 @@ async fn agent_analyze_excel(
         String::new() // 免费服务（opencode Zen 等）无需 API Key
     };
     let memory = config.agent_memory.clone();
-    let knowledge = config.agent_knowledge.clone();
+    let knowledge = cloud_agent_knowledge(&state);
     let system_context_text = build_agent_context(&file_path, &memory, &knowledge)?;
     let excel_context_text = build_excel_context(&xlsx_path)?;
     // 合并为单个合法 JSON 对象。不能把两个 JSON 字符串直接换行拼接——模型可能只解析第一段而忽略 Excel。
@@ -3246,7 +3299,7 @@ fn apply_one_normalized_change(
         return apply_agent_setting(state, &fields);
     }
     if operation == "add_knowledge" {
-        // 知识库条目：复用 add_agent_knowledge 逻辑写入（去重、上限 100 条）。
+        // 知识库条目：写入本地 config（去重、上限 100 条）+ 异步推云端（PC/移动端共用）。
         let entry = fields
             .get("entry")
             .and_then(Value::as_str)
@@ -3256,12 +3309,16 @@ fn apply_one_normalized_change(
         if next.agent_knowledge.contains(&entry) {
             return Err("该条目已存在，无需重复添加".to_string());
         }
-        next.agent_knowledge.push(entry);
+        next.agent_knowledge.push(entry.clone());
         if next.agent_knowledge.len() > 100 {
             next.agent_knowledge = next.agent_knowledge.split_off(next.agent_knowledge.len() - 100);
         }
         let count = next.agent_knowledge.len();
         persist_config(state, next)?;
+        let client = state.supabase_client.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = client.push_agent_knowledge(&entry);
+        });
         return Ok(json!({
             "success": true,
             "operation": "add_knowledge",
@@ -3270,7 +3327,7 @@ fn apply_one_normalized_change(
         }));
     }
     if operation == "remove_knowledge" {
-        // 删除知识库条目：fields.entry 精确匹配已有条目，未命中则报错。
+        // 删除知识库条目：fields.entry 精确匹配已有条目，未命中则报错；删除后同步云端。
         let entry = fields
             .get("entry")
             .and_then(Value::as_str)
@@ -3290,6 +3347,11 @@ fn apply_one_normalized_change(
         let removed = next.agent_knowledge.remove(index);
         let count = next.agent_knowledge.len();
         persist_config(state, next)?;
+        let client = state.supabase_client.clone();
+        let entry = removed.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = client.delete_agent_knowledge(&entry);
+        });
         return Ok(json!({
             "success": true,
             "operation": "remove_knowledge",

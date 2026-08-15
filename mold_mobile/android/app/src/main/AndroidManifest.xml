@@ -2,7 +2,7 @@
     <!-- 必需：release 版联网（WebDAV 同步）。Flutter 模板默认只在 debug 加，release 需显式声明 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="mold_mobile"
+        android:label="螺丝管理"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

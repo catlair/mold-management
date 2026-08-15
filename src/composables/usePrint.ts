@@ -160,7 +160,7 @@ function measureAndPaginate(
   headerTitle.textContent = '打印标题'
   const headerMeta = document.createElement('span')
   headerMeta.className = 'ph-meta'
-  headerMeta.textContent = '模具管理系统 · 打印时间 0000-00-00 00:00:00 · 共 1 页 / 0 行'
+  headerMeta.textContent = '螺丝管理 · 打印时间 0000-00-00 00:00:00 · 共 1 页 / 0 行'
   header.append(headerTitle, headerMeta)
   probe.appendChild(header)
 
@@ -306,7 +306,7 @@ function measureAndPaginateGrouped(
   headerTitle.textContent = '打印标题'
   const headerMeta = document.createElement('span')
   headerMeta.className = 'ph-meta'
-  headerMeta.textContent = '模具管理系统 · 打印时间 0000-00-00 00:00:00 · 共 1 页 / 0 行'
+  headerMeta.textContent = '螺丝管理 · 打印时间 0000-00-00 00:00:00 · 共 1 页 / 0 行'
   header.append(headerTitle, headerMeta)
   probe.appendChild(header)
 

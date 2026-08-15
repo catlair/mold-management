@@ -2,8 +2,8 @@
   <el-container class="app-container">
     <el-aside :width="isCollapse ? '56px' : '180px'" class="app-aside">
       <div class="logo" :class="{ 'logo-collapse': isCollapse }">
-        <img v-if="!isCollapse" src="./assets/logo.svg" alt="" class="logo-icon" />
-        <span v-show="!isCollapse" class="logo-text">模具管理</span>
+        <img v-if="!isCollapse" src="./assets/logo.png" alt="" class="logo-icon" />
+        <span v-show="!isCollapse" class="logo-text">螺丝管理</span>
       </div>
       <div class="search-wrapper" :class="{ 'search-collapsed': isCollapse }">
         <GlobalSearch :collapsed="isCollapse" />

@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/schema.json",
-  "productName": "模具管理系统",
+  "productName": "螺丝管理",
   "version": "0.1.0",
   "identifier": "com.mold-management.system",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "模具管理系统",
+        "title": "螺丝管理",
         "width": 1200,
         "height": 800,
         "backgroundColor": "#667eea"
