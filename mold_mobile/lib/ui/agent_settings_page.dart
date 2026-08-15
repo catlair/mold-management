@@ -6,8 +6,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/agent_config.dart';
+import '../services/app_log.dart';
 import 'theme.dart';
 
 class AgentSettingsPage extends StatefulWidget {
@@ -322,7 +324,66 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
           child: const Text('恢复默认（OpenCode Zen 免费版）',
               style: TextStyle(color: kTextDim)),
         ),
+        const SizedBox(height: 16),
+        const Divider(color: kBorder, height: 1),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: _showErrorLog,
+          icon: const Icon(Icons.bug_report_outlined, color: kTextDim, size: 18),
+          label: const Text('查看错误日志',
+              style: TextStyle(color: kTextDim, fontSize: 13)),
+        ),
       ],
+    );
+  }
+
+  /// 查看错误日志（弹窗展示，可复制）。
+  Future<void> _showErrorLog() async {
+    final log = await AppLog.instance.readAll();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: const Text('错误日志'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 320,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              log,
+              style: const TextStyle(color: kText, fontSize: 12, height: 1.5),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await AppLog.instance.clear();
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('清空', style: TextStyle(color: kTextDim)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+            },
+            child: const Text('关闭', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: log));
+              if (!ctx.mounted) return;
+              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                content: Text('日志已复制'),
+                backgroundColor: kSurface,
+              ));
+            },
+            style: FilledButton.styleFrom(backgroundColor: kPrimary),
+            child: const Text('复制日志', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
     );
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/db_service.dart';
+import 'services/app_log.dart';
 import 'services/sync_service.dart';
 import 'ui/agent_page.dart';
 import 'ui/die_page.dart';
@@ -17,11 +18,13 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 全局错误日志捕获（写入本地文件，设置页可查看/复制）
+  AppLog.install();
   // 启动时打开本地数据库（存在则读，不存在则待同步）
   try {
     await DbService.instance.open();
-  } catch (_) {
-    // 打开失败不阻塞启动，页面会显示错误态
+  } catch (e) {
+    AppLog.log('打开本地数据库失败: $e');
   }
   runApp(const MoldMobileApp());
 }

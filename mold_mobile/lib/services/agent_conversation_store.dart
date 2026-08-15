@@ -135,7 +135,8 @@ class AgentConversationStore {
       final data = await Supabase.instance.client
           .from(_table)
           .select('sessionId')
-          .limit(5000);
+          .limit(5000)
+          .timeout(const Duration(seconds: 8));
       final cloudIds = <String>{};
       for (final item in data) {
         final sid = '${item['sessionId'] ?? ''}';

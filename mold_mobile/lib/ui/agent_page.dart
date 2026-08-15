@@ -14,6 +14,7 @@ import '../services/agent_change_executor.dart';
 import '../services/agent_config.dart';
 import '../services/agent_conversation_store.dart';
 import '../services/agent_service.dart';
+import '../services/app_log.dart';
 import 'agent_knowledge_page.dart';
 import 'agent_settings_page.dart';
 import 'theme.dart';
@@ -87,16 +88,22 @@ class _AgentPageState extends State<AgentPage> {
   Future<void> _init() async {
     // 会话列表
     var sessions = await AgentConversationStore.instance.loadSessions();
-    // 云端发现其他端创建的会话
+    // 云端发现其他端创建的会话（内部有超时，失败不影响）
     await AgentConversationStore.instance.discoverCloudSessions();
     sessions = await AgentConversationStore.instance.loadSessions();
     if (!mounted) return;
     setState(() {
       _sessions = sessions;
-      _currentSessionId = sessions.isNotEmpty ? sessions.first.id : 'session-default';
-      _currentTitle = sessions.isNotEmpty ? sessions.first.title : '新对话';
+      if (_currentSessionId == 'session-default' ||
+          !sessions.any((s) => s.id == _currentSessionId)) {
+        // 默认会话或当前会话已被删除时，才切到最新会话
+        _currentSessionId =
+            sessions.isNotEmpty ? sessions.first.id : 'session-default';
+        _currentTitle =
+            sessions.isNotEmpty ? sessions.first.title : '新对话';
+      }
     });
-    // 当前会话消息
+    // 当前会话消息（若初始化期间已新建/切换会话，则加载其消息）
     await _loadCurrentMessages();
     // 配置
     final config = await AgentConfigStore.instance.load();
@@ -135,17 +142,28 @@ class _AgentPageState extends State<AgentPage> {
   Future<void> _newSession() async {
     final store = AgentConversationStore.instance;
     final id = 'session-${DateTime.now().millisecondsSinceEpoch}';
-    await store.addSession(
-        AgentSessionMeta(id: id, title: '新对话', updatedAt: DateTime.now().millisecondsSinceEpoch));
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // 先同步更新 UI，再异步持久化会话列表（持久化失败不阻断新建）。
     if (!mounted) return;
     setState(() {
-      _sessions = [AgentSessionMeta(id: id, title: '新对话', updatedAt: DateTime.now().millisecondsSinceEpoch), ..._sessions];
+      _sessions = [AgentSessionMeta(id: id, title: '新对话', updatedAt: now), ..._sessions];
       _currentSessionId = id;
       _currentTitle = '新对话';
       _messages.clear();
       _streamText = '';
       _streamReasoning = '';
+      _streaming = false;
+      _sending = false;
+      _loaded = true;
+      _pickedImages.clear();
     });
+    try {
+      await store.addSession(
+          AgentSessionMeta(id: id, title: '新对话', updatedAt: now));
+    } catch (e) {
+      // 持久化失败不阻断（会话仍在本页可用，下次进入可能消失）
+      AppLog.log('新建会话持久化失败: $e');
+    }
   }
 
   /// 切换会话。
@@ -264,8 +282,11 @@ class _AgentPageState extends State<AgentPage> {
     });
     _scrollToBottom();
     final sid = _currentSessionId;
-    // 云端持久化用户消息（不阻塞发送）。
-    AgentConversationStore.instance.append(sid, userMsg);
+    // 云端持久化用户消息（不阻塞发送；失败仅记录，不打断发送）。
+    AgentConversationStore.instance.append(sid, userMsg).catchError((e) {
+      AppLog.log('持久化用户消息失败: $e');
+      return false;
+    });
     // 更新会话标题（第一条用户消息）与时间
     if (_currentTitle == '新对话' && text.isNotEmpty) {
       final title = text.length > 20 ? '${text.substring(0, 20)}…' : text;
@@ -304,10 +325,10 @@ class _AgentPageState extends State<AgentPage> {
     if (!config.isConfigured) {
       if (!mounted) return;
       setState(() {
-        _messages[_messages.length - 1] = const AgentMessage(
+        _replaceLastMessage(const AgentMessage(
           role: 'assistant',
           content: 'AI 服务未配置。请点击右上角设置，添加并选择一份配置。',
-        );
+        ));
         _streaming = false;
         _sending = false;
       });
@@ -318,7 +339,7 @@ class _AgentPageState extends State<AgentPage> {
     try {
       // 历史（不含最后一条空占位）
       final history =
-          _messages.take(_messages.length - 1).toList();
+          _messages.take(_messages.isEmpty ? 0 : _messages.length - 1).toList();
       final result = await AgentService.instance.chat(
         config: config,
         history: history,
@@ -341,7 +362,7 @@ class _AgentPageState extends State<AgentPage> {
       final assistantMsg = AgentMessage(
           role: 'assistant', content: answer, reasoning: result.reasoning);
       setState(() {
-        _messages[_messages.length - 1] = assistantMsg;
+        _replaceLastMessage(assistantMsg);
         _streaming = false;
         _sending = false;
       });
@@ -351,14 +372,23 @@ class _AgentPageState extends State<AgentPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _messages[_messages.length - 1] = AgentMessage(
+        _replaceLastMessage(AgentMessage(
           role: 'assistant',
           content: '调用失败：$e',
-        );
+        ));
         _streaming = false;
         _sending = false;
       });
       _scrollToBottom();
+    }
+  }
+
+  /// 安全替换最后一条消息：会话被清空/切换时直接追加（避免越界崩溃）。
+  void _replaceLastMessage(AgentMessage message) {
+    if (_messages.isEmpty) {
+      _messages.add(message);
+    } else {
+      _messages[_messages.length - 1] = message;
     }
   }
 
@@ -401,8 +431,11 @@ class _AgentPageState extends State<AgentPage> {
       _streamText = '';
       _streamReasoning = '';
     });
-    // 同步清空当前会话云端。
-    AgentConversationStore.instance.clearMessages(_currentSessionId);
+    // 同步清空当前会话云端（失败仅记录）。
+    AgentConversationStore.instance.clearMessages(_currentSessionId).catchError((e) {
+      AppLog.log('清空云端消息失败: $e');
+      return false;
+    });
   }
 
   /// 复制消息内容到剪贴板。
@@ -536,7 +569,6 @@ class _AgentPageState extends State<AgentPage> {
 
   /// 会话切换弹层。
   Future<void> _openSessionSwitcher() async {
-    final store = AgentConversationStore.instance;
     final action = await showModalBottomSheet<_SessionAction>(
       context: context,
       backgroundColor: kSurface,
@@ -559,10 +591,14 @@ class _AgentPageState extends State<AgentPage> {
       ),
     );
     if (action == null || !mounted) return;
-    if (action.type == 'new') {
-      await _newSession();
-    } else if (action.type == 'switch' && action.sessionId != null) {
-      await _switchSession(action.sessionId!);
+    try {
+      if (action.type == 'new') {
+        await _newSession();
+      } else if (action.type == 'switch' && action.sessionId != null) {
+        await _switchSession(action.sessionId!);
+      }
+    } catch (e) {
+      AppLog.log('会话切换/新建异常: $e');
     }
   }
 
