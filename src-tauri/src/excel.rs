@@ -912,7 +912,8 @@ fn add_row_inner(
     }
     let all_rows = db::get_all(&conn, sheet_name)?;
     ensure_unique_record(sheet_name, &result, &all_rows, None)?;
-    db::insert_row(&conn, sheet_name, &result)?;
+    // 新增用严格插入：本地已存在同 id 则报错，不覆盖旧数据（防重复/覆盖丢失）。
+    db::insert_row_strict(&conn, sheet_name, &result)?;
     let record_id = result.get("id").cloned().unwrap_or_default();
     let _ = log::log_operation(
         &conn,

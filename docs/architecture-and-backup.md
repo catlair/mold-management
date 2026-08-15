@@ -137,6 +137,26 @@
 
 **教训**：ID 冲突不应靠「失败」，而应靠「永不冲突」。序列必须与业务表数据对齐。
 
+### 3.4 同 id 不覆盖（2026-08-16 新增，双保险第二层）
+
+**新增场景必须「冲突即失败」，不能静默覆盖**（备份只是事后补救，写入层就要挡住）：
+
+| 层 | 新增（add） | 编辑（update） | 同步替换 / 库存重算 |
+|---|---|---|---|
+| 移动端云端 | `.insert()`（409 抛错） | `.upsert()`（覆盖） | `.upsert()`（覆盖） |
+| 移动端本地 | `insertRow(strict: true)` 先查重 | `INSERT OR REPLACE` | `INSERT OR REPLACE` |
+| PC 端云端 | `push_insert()`（409 报错） | `push_row()` merge-duplicates | `push_row()` |
+| PC 端本地 | `insert_row_strict()` 先查重 | `update_row()` | `insert_row()` |
+
+- **云端主键冲突**：PostgREST 纯 POST 返回 409 / SQL `23505 duplicate key`，不覆盖。
+- **本地查重**：新增前 `rowById` / `SELECT COUNT` 检查同 id，存在则抛「已存在相同 ID」。
+- **移动端代码**：`SupabaseClient.upsertRow(..., insert:)`、`DbService.insertRow(..., strict:)`，
+  各 entry service 的 `saveXxx`/`addXxxIn`/`addXxxOut` 按 `isEdit` 传 `insert: !isEdit`、`strict: !isEdit`。
+- **PC 端代码**：`supabase.rs` `push_insert()`（add 走纯插入）、`db.rs` `insert_row_strict()`。
+- **AI 变更执行器**：`agent_change_executor.dart` 的 `add` 也用 insert+strict。
+
+**注意**：库存汇总表（`*_stock`）是聚合结果，必须覆盖（`_refreshStock`/`_upsertStockName` 保持 upsert），不属于新增。
+
 ---
 
 ## 4. 备份策略（双保险）
@@ -299,6 +319,7 @@ cargo build --release
 | 0.1.5 | 2026-08-15 | AI 会话新建黑屏修复、错误日志查看/复制 |
 | — | 2026-08-15 | **云端 next_id 自愈 + 数据恢复（LS0001-3）** |
 | — | 2026-08-15 | **PC 端新建优先云端 ID；双端同步前备份；云端快照脚本** |
+| — | 2026-08-16 | **同 id 不覆盖：新增用纯 INSERT + 本地查重（见 3.4）** |
 
 ---
 

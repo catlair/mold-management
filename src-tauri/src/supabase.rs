@@ -44,7 +44,10 @@ pub fn push_change(
         return Ok(());
     }
     match operation {
-        "add" | "update" => client.push_row(sheet_name, row),
+        // 新增用纯 INSERT：云端主键冲突返回 409 报错，不覆盖已有数据。
+        "add" => client.push_insert(sheet_name, row),
+        // 编辑按主键合并覆盖（last-write-wins）。
+        "update" => client.push_row(sheet_name, row),
         "delete" => client.delete_row(sheet_name, id),
         _ => Ok(()),
     }
@@ -271,6 +274,41 @@ impl SupabaseClient {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("推送「{}」失败: HTTP {} {}", sheet_name, status, text));
+        }
+        Ok(())
+    }
+
+    /// 云端纯新增单条（不带 merge-duplicates）：主键 id 冲突时 PostgREST 返回
+    /// 409 报错，而不是覆盖已有记录——防止「新建分配到已存在旧号覆盖数据」。
+    pub fn push_insert(
+        &self,
+        sheet_name: &str,
+        row: &HashMap<String, String>,
+    ) -> Result<(), String> {
+        let Some(table_en) = table_name_en(sheet_name) else {
+            return Ok(()); // 非业务表不推送
+        };
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let mut obj = serde_json::Map::new();
+        for (k, v) in row {
+            obj.insert(k.clone(), serde_json::Value::String(v.clone()));
+        }
+        let body = json!([obj]);
+        let resp = self
+            .inner
+            .client
+            .post(self.endpoint(table_en))
+            .headers(self.headers())
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("新增推送「{}」失败: {}", sheet_name, e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("新增「{}」云端冲突或失败: HTTP {} {}", sheet_name, status, text));
         }
         Ok(())
     }

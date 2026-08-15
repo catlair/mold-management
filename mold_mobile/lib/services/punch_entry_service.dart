@@ -64,10 +64,12 @@ class PunchEntryService {
       throw PunchDuplicateException(existingId: '${dup.record['id'] ?? ''}');
     }
 
-    // 先写云端
-    await _supabase.upsertRow(Tables.punchInfo.name, {...form, 'id': id});
-    // 再写本地副本
-    await DbService.instance.insertRow(Tables.punchInfo, row);
+    // 先写云端（新增用纯 INSERT，同 id 冲突抛错不覆盖；编辑按主键覆盖）
+    await _supabase.upsertRow(Tables.punchInfo.name, {...form, 'id': id},
+        insert: !isEdit);
+    // 再写本地副本（新增先查重）
+    await DbService.instance
+        .insertRow(Tables.punchInfo, row, strict: !isEdit);
     // 同步库存汇总里的名称（若有）
     try {
       await _upsertStockName(id, form['name'] ?? '');
@@ -106,8 +108,9 @@ class PunchEntryService {
       'status': status,
       'remark': remark,
     };
-    await _supabase.upsertRow(Tables.punchIn.name, form);
-    await DbService.instance.insertRow(Tables.punchIn, form);
+    // 入库记录为新增：纯 INSERT + 本地查重，同 id 冲突报错不覆盖。
+    await _supabase.upsertRow(Tables.punchIn.name, form, insert: true);
+    await DbService.instance.insertRow(Tables.punchIn, form, strict: true);
     await _refreshStock(punchId);
     _bump();
     return {'id': id, ...form};
@@ -130,8 +133,9 @@ class PunchEntryService {
       'useDate': useDate,
       'remark': remark,
     };
-    await _supabase.upsertRow(Tables.punchOut.name, form);
-    await DbService.instance.insertRow(Tables.punchOut, form);
+    // 领用记录为新增：纯 INSERT + 本地查重，同 id 冲突报错不覆盖。
+    await _supabase.upsertRow(Tables.punchOut.name, form, insert: true);
+    await DbService.instance.insertRow(Tables.punchOut, form, strict: true);
     await _refreshStock(punchId);
     _bump();
     return {'id': id, ...form};

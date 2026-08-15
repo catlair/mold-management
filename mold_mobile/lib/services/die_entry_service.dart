@@ -65,10 +65,11 @@ class DieEntryService {
       throw DieDuplicateException(existingId: '${dup.record['id'] ?? ''}');
     }
 
-    // 先写云端
-    await _supabase.upsertRow(Tables.dieInfo.name, {...form, 'id': id});
-    // 再写本地副本
-    await DbService.instance.insertRow(Tables.dieInfo, row);
+    // 先写云端（新增用纯 INSERT，同 id 冲突抛错不覆盖；编辑按主键覆盖）
+    await _supabase.upsertRow(Tables.dieInfo.name, {...form, 'id': id},
+        insert: !isEdit);
+    // 再写本地副本（新增先查重）
+    await DbService.instance.insertRow(Tables.dieInfo, row, strict: !isEdit);
     // 同步库存汇总里的名称（若有）
     try {
       await _upsertStockName(id, form['name'] ?? '');
@@ -107,8 +108,9 @@ class DieEntryService {
       'status': status,
       'remark': remark,
     };
-    await _supabase.upsertRow(Tables.dieIn.name, form);
-    await DbService.instance.insertRow(Tables.dieIn, form);
+    // 入库记录为新增：纯 INSERT + 本地查重，同 id 冲突报错不覆盖。
+    await _supabase.upsertRow(Tables.dieIn.name, form, insert: true);
+    await DbService.instance.insertRow(Tables.dieIn, form, strict: true);
     await _refreshStock(dieId);
     _bump();
     return {'id': id, ...form};
@@ -131,8 +133,9 @@ class DieEntryService {
       'useDate': useDate,
       'remark': remark,
     };
-    await _supabase.upsertRow(Tables.dieOut.name, form);
-    await DbService.instance.insertRow(Tables.dieOut, form);
+    // 领用记录为新增：纯 INSERT + 本地查重，同 id 冲突报错不覆盖。
+    await _supabase.upsertRow(Tables.dieOut.name, form, insert: true);
+    await DbService.instance.insertRow(Tables.dieOut, form, strict: true);
     await _refreshStock(dieId);
     _bump();
     return {'id': id, ...form};

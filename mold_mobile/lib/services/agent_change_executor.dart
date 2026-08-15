@@ -192,8 +192,9 @@ class AgentChangeExecutor {
           : await _nextId(tableDef);
       final row = <String, String>{'id': id};
       fields.forEach((k, v) => row[k] = _toText(v));
-      await _supabase.upsertRow(table, row);
-      await DbService.instance.insertRow(tableDef, row);
+      // 新增用纯 INSERT：同 id 冲突抛错不覆盖；本地先查重。
+      await _supabase.upsertRow(table, row, insert: true);
+      await DbService.instance.insertRow(tableDef, row, strict: true);
       SyncService.instance.bumpVersion();
       return AgentChangeResult(success: true, message: '已新增「$table」记录（$id）');
     }

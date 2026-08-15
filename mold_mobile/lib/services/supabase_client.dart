@@ -130,11 +130,14 @@ class SupabaseClient {
   }
 
   /// upsert 单行到指定英文表（按主键 id 合并，last-write-wins）。
-  /// [columns] 只写入非空值；[updatedAt] 为 true 时附上 updated_at。
+  /// [insert] 为 true 时（新增场景）使用纯 INSERT：云端主键冲突会抛错而非覆盖，
+  /// 避免同 id 覆盖已有数据；false 时（编辑/库存重算）按主键合并覆盖。
+  /// [updatedAt] 为 true 时附上 updated_at。
   Future<void> upsertRow(
     String sheetName,
     Map<String, String> row, {
     bool updatedAt = true,
+    bool insert = false,
   }) async {
     final tableEn = kTableEn[sheetName];
     if (tableEn == null) throw StateError('未配置表映射: $sheetName');
@@ -143,7 +146,11 @@ class SupabaseClient {
     if (updatedAt) {
       payload['updated_at'] = DateTime.now().toUtc().toIso8601String();
     }
-    await Supabase.instance.client.from(tableEn).upsert(payload);
+    if (insert) {
+      await Supabase.instance.client.from(tableEn).insert(payload);
+    } else {
+      await Supabase.instance.client.from(tableEn).upsert(payload);
+    }
   }
 
   /// 删除指定英文表中 id 匹配的记录。

@@ -189,12 +189,24 @@ class DbService {
     return rows.isEmpty ? null : rows.first;
   }
 
-  /// 插入一行（INSERT OR REPLACE，同 id 覆盖）。仅写入表定义内的列。
-  Future<void> insertRow(TableDef table, Map<String, Object?> row) async {
+  /// 插入一行。仅写入表定义内的列。
+  /// [strict] 为 true 时（新增场景）：若本地已存在相同 id 则抛异常，
+  /// 不覆盖旧数据（编辑场景传 false，保持 INSERT OR REPLACE 覆盖）。
+  Future<void> insertRow(TableDef table, Map<String, Object?> row,
+      {bool strict = false}) async {
     final db = _require();
     final allowed = table.keys;
     final filtered = row.entries.where((e) => allowed.contains(e.key)).toList();
     if (filtered.isEmpty) return;
+    if (strict) {
+      final id = '${row['id'] ?? ''}';
+      if (id.isNotEmpty) {
+        final existing = await rowById(table, id);
+        if (existing != null) {
+          throw StateError('本地已存在相同 ID：$id，请刷新后重试');
+        }
+      }
+    }
     final cols = filtered.map((e) => '"${e.key}"').join(', ');
     final placeholders = filtered.map((_) => '?').join(', ');
     await db.rawInsert(

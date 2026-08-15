@@ -215,6 +215,29 @@ pub fn insert_row(
     Ok(())
 }
 
+/// 严格插入一行（新增场景）：若本地已存在同 id 则报错，不覆盖旧数据。
+/// 编辑/同步替换/库存重算等场景仍使用 insert_row（覆盖语义）。
+pub fn insert_row_strict(
+    conn: &Connection,
+    sheet_name: &str,
+    row: &HashMap<String, String>,
+) -> Result<(), String> {
+    if let Some(id) = row.get("id").filter(|v| !v.is_empty()) {
+        let sql = format!(
+            "SELECT COUNT(*) FROM {} WHERE {} = ?1",
+            sheet_table(sheet_name),
+            column_name("id")
+        );
+        let count: i64 = conn
+            .query_row(&sql, params![id], |r| r.get(0))
+            .map_err(|e| format!("查重「{}」失败: {}", sheet_name, e))?;
+        if count > 0 {
+            return Err(format!("「{}」中已存在相同 ID：{}，请刷新后重试", sheet_name, id));
+        }
+    }
+    insert_row(conn, sheet_name, row)
+}
+
 pub fn delete_row(conn: &Connection, sheet_name: &str, id: &str) -> Result<bool, String> {
     let sql = format!(
         "DELETE FROM {} WHERE {} = ?1",

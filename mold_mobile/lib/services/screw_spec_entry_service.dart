@@ -46,10 +46,12 @@ class ScrewSpecEntryService {
     final id = isEdit ? existingId : await nextId();
     final row = <String, Object?>{'id': id, ...form};
 
-    // 先写云端主表
-    await _supabase.upsertRow(Tables.screwSpec.name, {...form, 'id': id});
-    // 再写本地副本
-    await DbService.instance.insertRow(Tables.screwSpec, row);
+    // 先写云端主表（新增用纯 INSERT，同 id 冲突抛错不覆盖；编辑按主键覆盖）
+    await _supabase.upsertRow(Tables.screwSpec.name, {...form, 'id': id},
+        insert: !isEdit);
+    // 再写本地副本（新增先查重，本地已存在同 id 则抛错）
+    await DbService.instance
+        .insertRow(Tables.screwSpec, row, strict: !isEdit);
 
     // 差异同步冲头/牙板关联表（云端 + 本地）
     await _syncPunchLinks(id, punchNames);
@@ -185,10 +187,10 @@ class ScrewSpecEntryService {
         'screwSpecId': screwSpecId,
       };
       try {
-        await _supabase.upsertRow(relTable.name, rel);
+        await _supabase.upsertRow(relTable.name, rel, insert: true);
       } catch (_) {}
       try {
-        await DbService.instance.insertRow(relTable, rel);
+        await DbService.instance.insertRow(relTable, rel, strict: true);
       } catch (_) {}
     }
   }
