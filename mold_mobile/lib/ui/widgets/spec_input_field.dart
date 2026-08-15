@@ -1,11 +1,13 @@
 /// 规格输入字段：对齐 PC 端 SpecInput.vue。
-/// 点击输入框弹出公差虚拟键盘（保持打开持续输入），输入即归一
-/// （显示「将保存为」预览 + 警告）。
+/// 支持「虚拟键盘 + 系统键盘」双模式：
+///  - 输入框为真实可编辑 TextField（系统键盘可用，可输入任意内容）。
+///  - 点击输入框弹出公差虚拟键盘（辅助输入公差符号），可随时切换到系统键盘。
+///  - 虚拟键盘的输入插入到光标位置，而非末尾追加。
+///  - 输入即归一（实时预览「将保存为」规范值 + 警告）。
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../utils/spec_normalize.dart';
 import '../theme.dart';
@@ -62,81 +64,113 @@ class _SpecInputFieldWidget extends StatefulWidget {
 
 class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   final _focusNode = FocusNode();
-  /// 键盘顶部显示的当前值。
+  late final TextEditingController _controller;
+  /// 虚拟键盘顶部实时显示的值。
   final _displayValue = ValueNotifier<String>('');
-  late String _value;
   bool _keyboardOpen = false;
 
   @override
   void initState() {
     super.initState();
-    _value = widget.fieldState.value ?? widget.placeholder ?? '';
-    _displayValue.value = _value;
-    _focusNode.addListener(_onFocusChanged);
+    final init = widget.fieldState.value ?? widget.placeholder ?? '';
+    _controller = TextEditingController(text: init);
+    _displayValue.value = init;
+    // 系统键盘输入时同步外部值
+    _controller.addListener(_onControllerChanged);
   }
 
   @override
   void dispose() {
-    _focusNode.removeListener(_onFocusChanged);
+    _controller.removeListener(_onControllerChanged);
+    _controller.dispose();
     _focusNode.dispose();
     _displayValue.dispose();
     super.dispose();
   }
 
-  void _onFocusChanged() {
-    if (_focusNode.hasFocus) {
-      // readOnly TextField 聚焦时仍可能拉起系统键盘，主动隐藏
-      SystemChannels.textInput.invokeMethod('TextInput.hide');
-    }
-  }
-
-  ParsedSpec get _parsed => parseSpecText(_value);
-
-  void _setValue(String v) {
-    setState(() => _value = v);
+  void _onControllerChanged() {
+    final v = _controller.text;
     _displayValue.value = v;
     widget.fieldState.didChange(v);
     widget.onChanged?.call(v);
   }
 
-  /// 打开虚拟键盘（保持打开直到完成/关闭）。
+  ParsedSpec get _parsed => parseSpecText(_controller.text);
+
+  /// 打开公差虚拟键盘。
   Future<void> _openKeyboard() async {
     if (_keyboardOpen) return;
     _keyboardOpen = true;
-    SystemChannels.textInput.invokeMethod('TextInput.hide');
-    final done = await showToleranceKeyboard(
+    final exit = await showToleranceKeyboard(
       context,
       displayValue: _displayValue,
       quickKeys: widget.quickKeys,
-      onInsert: _insert,
+      onInsert: _insertAtCursor,
       onBackspace: _backspace,
-      onClear: () => _setValue(''),
+      onClear: () => _controller.clear(),
     );
     _keyboardOpen = false;
     if (!mounted) return;
-    if (done == true) {
-      _finish();
+    switch (exit) {
+      case ToleranceKeyboardExit.done:
+        _finish();
+        _focusNode.unfocus();
+      case ToleranceKeyboardExit.useSystem:
+        // 切换到系统键盘：聚焦输入框以弹出系统键盘
+        _focusForSystemInput();
+      case ToleranceKeyboardExit.cancel:
+      case null:
+        break;
     }
-    _focusNode.unfocus();
   }
 
-  /// 在末尾插入一段文本。
-  void _insert(String text) {
-    _setValue('$_value$text');
+  /// 在光标处插入文本（含选区替换），随后光标移到插入内容之后。
+  void _insertAtCursor(String text) {
+    final sel = _controller.selection;
+    final start = sel.isValid ? sel.start : _controller.text.length;
+    final end = sel.isValid ? sel.end : _controller.text.length;
+    final value = _controller.text;
+    final next =
+        '${value.substring(0, start)}$text${value.substring(end)}';
+    _controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
   }
 
-  /// 退格：删除末尾一个字符。
+  /// 退格：删除光标前一个字符。
   void _backspace() {
-    if (_value.isEmpty) return;
-    _setValue(_value.substring(0, _value.length - 1));
+    final sel = _controller.selection;
+    final text = _controller.text;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    if (start == end) {
+      if (start == 0) return;
+      _controller.value = TextEditingValue(
+        text: '${text.substring(0, start - 1)}${text.substring(end)}',
+        selection: TextSelection.collapsed(offset: start - 1),
+      );
+    } else {
+      _controller.value = TextEditingValue(
+        text: '${text.substring(0, start)}${text.substring(end)}',
+        selection: TextSelection.collapsed(offset: start),
+      );
+    }
   }
 
   /// 完成：把输入统一为规范显示值。
   void _finish() {
-    final normalized = parseSpecText(_value).display;
-    if (normalized.isNotEmpty && normalized != _value) {
-      _setValue(normalized);
+    final normalized = parseSpecText(_controller.text).display;
+    if (normalized.isNotEmpty && normalized != _controller.text) {
+      _controller.text = normalized;
+      _controller.selection =
+          TextSelection.collapsed(offset: normalized.length);
     }
+  }
+
+  /// 光标定位后若输入框尚未聚焦，则聚焦以弹出系统键盘。
+  void _focusForSystemInput() {
+    _focusNode.requestFocus();
   }
 
   @override
@@ -148,17 +182,19 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
       children: [
         TextField(
           focusNode: _focusNode,
-          controller: TextEditingController(text: _value)
-            ..selection = TextSelection.collapsed(offset: _value.length),
+          controller: _controller,
           style: const TextStyle(color: kText, fontSize: 15),
-          readOnly: true, // 由虚拟键盘驱动，避免弹出系统键盘
-          showCursor: true,
-          onTap: _openKeyboard,
           decoration: InputDecoration(
             labelText: widget.label,
             hintText: widget.hint,
             errorText: error,
           ),
+          // 聚焦时优先弹虚拟键盘，但系统键盘仍可用（由 switch 控制）
+          onTap: () {
+            // 延迟一帧，确保系统键盘起来后再隐藏，避免闪烁
+            Future<void>.delayed(
+                const Duration(milliseconds: 50), _openKeyboard);
+          },
         ),
         // 信息区：解析预览 / 警告 / 文本提示
         SizedBox(
@@ -170,7 +206,7 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   }
 
   Widget _infoLine(ParsedSpec parsed) {
-    final raw = _value;
+    final raw = _controller.text;
     if (parsed.warning != null) {
       return Row(
         children: [

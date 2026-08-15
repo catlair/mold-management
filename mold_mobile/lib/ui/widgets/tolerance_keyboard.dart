@@ -17,12 +17,15 @@ const List<String> kNumberKeys = [
   '7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '00', '.',
 ];
 
+/// 虚拟键盘关闭时的返回类型。
+enum ToleranceKeyboardExit { done, useSystem, cancel }
+
 /// 弹出公差虚拟键盘。
 ///
 /// [displayValue] 当前输入值（键盘顶部实时显示）。
 /// 按键通过 [onInsert]/[onBackspace]/[onClear] 回调反馈，不关闭键盘。
-/// 点击「完成」返回 true，「关闭」返回 false。
-Future<bool?> showToleranceKeyboard(
+/// 点击「完成」返回 done，「切换系统键盘」返回 useSystem，「关闭」返回 cancel。
+Future<ToleranceKeyboardExit?> showToleranceKeyboard(
   BuildContext context, {
   required ValueListenable<String> displayValue,
   required void Function(String text) onInsert,
@@ -30,7 +33,7 @@ Future<bool?> showToleranceKeyboard(
   required VoidCallback onClear,
   List<String> quickKeys = kDefaultToleranceQuickKeys,
 }) {
-  return showModalBottomSheet<bool>(
+  return showModalBottomSheet<ToleranceKeyboardExit>(
     context: context,
     isScrollControlled: true,
     backgroundColor: kSurface,
@@ -107,7 +110,8 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, color: kTextDim, size: 20),
-                    onPressed: () => Navigator.of(context).pop(false),
+                    onPressed: () =>
+                        Navigator.of(context).pop(ToleranceKeyboardExit.cancel),
                   ),
                 ],
               ),
@@ -173,8 +177,18 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                 Expanded(
                   flex: 2,
                   child: _actionKey(
+                    label: '系统键盘',
+                    icon: Icons.keyboard_outlined,
+                    onTap: () => Navigator.of(context)
+                        .pop(ToleranceKeyboardExit.useSystem),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: _actionKey(
                     label: '完成',
-                    onTap: () => Navigator.of(context).pop(true),
+                    onTap: () =>
+                        Navigator.of(context).pop(ToleranceKeyboardExit.done),
                     primary: true,
                   ),
                 ),
