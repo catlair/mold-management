@@ -14,6 +14,7 @@ import '../utils/picker_options.dart';
 import 'theme.dart';
 import 'widgets/multi_searchable_picker.dart';
 import 'widgets/searchable_picker.dart';
+import 'widgets/spec_input_field.dart';
 
 /// 常用电镀预置（对齐 PC 端 COMMON_PLATING_OPTIONS）。
 const List<String> kCommonPlatingOptions = [
@@ -57,17 +58,47 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   late List<String> _initPunchNames;
   late List<String> _initDieNames;
 
-  static const List<String> _freeTextKeys = [
-    'name', 'headSize', 'headHeight', 'length', 'threadDiameter', 'shankLength', 'externalId', 'remark',
+  /// 普通文本输入（键盘直接输入）。
+  static const List<String> _plainTextKeys = [
+    'name', 'externalId', 'remark',
   ];
+
+  /// 公差尺寸字段：使用公差虚拟键盘（SpecInputField）。
+  static const List<String> _toleranceKeys = [
+    'headSize', 'headHeight', 'length', 'threadDiameter', 'shankLength',
+  ];
+
+  /// 公差尺寸字段当前值。
+  final Map<String, String> _toleranceValues = {};
+
+  /// 公差字段 label 提示。
+  static const Map<String, String> _toleranceHints = {
+    'headSize': '如 9.1~9.3、5.3±0.1',
+    'headHeight': '如 2.3~2.4、2.3±0.1',
+    'length': '如 8±0.5、8-0.5、7.7~8.1',
+    'threadDiameter': '如 2.5~2.6、4.22-0.18',
+    'shankLength': '如 11、11±0.1',
+  };
+
+  /// 公差字段显示 label。
+  static const Map<String, String> _toleranceLabels = {
+    'headSize': '头/垫片大小',
+    'headHeight': '头高',
+    'length': '长度',
+    'threadDiameter': '牙径',
+    'shankLength': '光钉长度',
+  };
 
   @override
   void initState() {
     super.initState();
     final e = widget.existing;
     String f(String k) => '${e?[k] ?? ''}'.trim();
-    for (final k in _freeTextKeys) {
+    for (final k in _plainTextKeys) {
       _texts[k] = TextEditingController(text: f(k));
+    }
+    for (final k in _toleranceKeys) {
+      _toleranceValues[k] = f(k);
     }
     _headType = f('headType');
     _threadType = f('threadType');
@@ -136,11 +167,11 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       'punch': _punchNames.isEmpty ? '' : _punchNames.join(', '),
       'threadType': _threadType.trim(),
       'die': _dieNames.isEmpty ? '' : _dieNames.join(', '),
-      'headSize': _texts['headSize']!.text.trim(),
-      'headHeight': _texts['headHeight']!.text.trim(),
-      'length': _texts['length']!.text.trim(),
-      'threadDiameter': _texts['threadDiameter']!.text.trim(),
-      'shankLength': _texts['shankLength']!.text.trim(),
+      'headSize': _toleranceValues['headSize']!.trim(),
+      'headHeight': _toleranceValues['headHeight']!.trim(),
+      'length': _toleranceValues['length']!.trim(),
+      'threadDiameter': _toleranceValues['threadDiameter']!.trim(),
+      'shankLength': _toleranceValues['shankLength']!.trim(),
       'wireMaterial': _wireMaterial.trim(),
       'plating': _plating.trim(),
       'remark': _texts['remark']!.text.trim(),
@@ -161,16 +192,11 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
               _textField(_texts['name']!, label: '螺丝名称 *', hint: '如 4.2 X 13',
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? '请输入螺丝名称' : null),
-              _textField(_texts['headSize']!, label: '头/垫片大小',
-                  hint: '如 9.1~9.3、5.3±0.1'),
-              _textField(_texts['headHeight']!, label: '头高',
-                  hint: '如 2.3~2.4、2.3±0.1'),
-              _textField(_texts['length']!, label: '长度',
-                  hint: '如 8±0.5、8-0.5、7.7~8.1'),
-              _textField(_texts['threadDiameter']!, label: '牙径',
-                  hint: '如 2.5~2.6、4.22-0.18'),
-              _textField(_texts['shankLength']!, label: '光钉长度',
-                  hint: '如 11、11±0.1'),
+              _toleranceField('headSize'),
+              _toleranceField('headHeight'),
+              _toleranceField('length'),
+              _toleranceField('threadDiameter'),
+              _toleranceField('shankLength'),
               _textField(_texts['externalId']!, label: '外部ID', hint: '如 A-001'),
             ]),
             const SizedBox(height: 10),
@@ -218,6 +244,16 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// 公差尺寸字段：使用公差虚拟键盘，输入即归一。
+  Widget _toleranceField(String key) {
+    return SpecInputField(
+      label: _toleranceLabels[key]!,
+      hint: _toleranceHints[key],
+      initialValue: _toleranceValues[key],
+      onChanged: (v) => setState(() => _toleranceValues[key] = v),
     );
   }
 
