@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../services/screw_spec_entry_service.dart';
 import '../services/sync_service.dart';
 import 'detail_sheet.dart';
+import 'screw_spec_form_page.dart';
 import 'theme.dart';
 
 class ScrewSpecPage extends StatefulWidget {
@@ -105,7 +107,95 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
           Expanded(child: _body(rows)),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openForm,
+        backgroundColor: kPrimary,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('添加规格'),
+      ),
     );
+  }
+
+  /// 打开新增/编辑表单。
+  Future<void> _openForm([Map<String, Object?>? existing]) async {
+    final changed = await Navigator.of(context).push(
+      MaterialPageRoute(
+          builder: (_) => ScrewSpecFormPage(existing: existing)),
+    );
+    if (changed == true && mounted) _load();
+  }
+
+  /// 长按卡片：编辑 / 删除。
+  void _showCardMenu(Map<String, Object?> row) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit, color: kPrimary),
+              title: const Text('编辑规格'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(row);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: kDanger),
+              title: const Text('删除规格'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _delete(row);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(Map<String, Object?> row) async {
+    final name = '${row['name'] ?? ''}'.trim();
+    final label = name.isEmpty ? '#${row['id'] ?? ''}' : name;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除规格'),
+        content: Text('确定删除「$label」？将同时清理关联的冲头/牙板记录，此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kDanger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ScrewSpecEntryService.instance.deleteScrewSpec('${row['id'] ?? ''}');
+      if (!mounted) return;
+      _toast('删除成功');
+      _load();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('删除失败：$e', error: true);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? kDanger : kSurface,
+      duration: const Duration(seconds: 2),
+    ));
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -127,9 +217,13 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
         itemCount: rows.length,
         itemBuilder: (context, i) {
           final r = rows[i];
-          return _ScrewCard(row: r, onTap: () {
-            showScrewDetail(context, r);
-          });
+          return _ScrewCard(
+            row: r,
+            onTap: () {
+              showScrewDetail(context, r);
+            },
+            onLongPress: () => _showCardMenu(r),
+          );
         },
       ),
     );
@@ -164,7 +258,8 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
 class _ScrewCard extends StatelessWidget {
   final Map<String, Object?> row;
   final VoidCallback onTap;
-  const _ScrewCard({required this.row, required this.onTap});
+  final VoidCallback? onLongPress;
+  const _ScrewCard({required this.row, required this.onTap, this.onLongPress});
 
   String _s(String key) => '${row[key] ?? ''}'.trim();
 
@@ -193,6 +288,7 @@ class _ScrewCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Column(

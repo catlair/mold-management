@@ -1,0 +1,470 @@
+/// 螺丝规格表单页：新增 / 编辑螺丝规格。
+/// 对齐 PC 端 ScrewSpec.vue：
+///  - 头型/牙型/线材/电镀/客户 为可搜索预选项（历史数据收集 + 常用电镀预置）
+///  - 冲头/牙板 为多选可搜索选择器（含「无」互斥）
+///  - 名称必填；重复检测仅提示不阻止（用户可强制保存）
+library;
+
+import 'package:flutter/material.dart';
+
+import '../core/constants.dart';
+import '../data/db_service.dart';
+import '../services/screw_spec_entry_service.dart';
+import '../utils/picker_options.dart';
+import 'theme.dart';
+import 'widgets/multi_searchable_picker.dart';
+import 'widgets/searchable_picker.dart';
+
+/// 常用电镀预置（对齐 PC 端 COMMON_PLATING_OPTIONS）。
+const List<String> kCommonPlatingOptions = [
+  '无', '白锌', '彩锌', '蓝白锌', '黑锌', '镀镍', '镀铜', '发黑', '达克罗',
+];
+
+class ScrewSpecFormPage extends StatefulWidget {
+  /// 编辑时传入待编辑记录（含 id）；新增为 null。
+  final Map<String, Object?>? existing;
+  const ScrewSpecFormPage({super.key, this.existing});
+
+  @override
+  State<ScrewSpecFormPage> createState() => _ScrewSpecFormPageState();
+}
+
+class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final Map<String, TextEditingController> _texts = {};
+
+  String _headType = '';
+  String _threadType = '';
+  String _wireMaterial = '';
+  String _plating = '';
+  String _customer = '';
+  List<String> _punchNames = [];
+  List<String> _dieNames = [];
+
+  bool get _isEdit => widget.existing != null;
+  bool _submitting = false;
+
+  List<String> _headTypeOptions = [];
+  List<String> _threadTypeOptions = [];
+  List<String> _wireMaterialOptions = [];
+  List<String> _platingOptions = [];
+  List<String> _customerOptions = [];
+  List<Map<String, Object?>> _punches = [];
+  List<Map<String, Object?>> _dies = [];
+
+  /// 编辑初始冲头/牙板名称（本地关联表解析或主表字段）。
+  late List<String> _initPunchNames;
+  late List<String> _initDieNames;
+
+  static const List<String> _freeTextKeys = [
+    'name', 'headSize', 'headHeight', 'length', 'threadDiameter', 'shankLength', 'externalId', 'remark',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    String f(String k) => '${e?[k] ?? ''}'.trim();
+    for (final k in _freeTextKeys) {
+      _texts[k] = TextEditingController(text: f(k));
+    }
+    _headType = f('headType');
+    _threadType = f('threadType');
+    _wireMaterial = f('wireMaterial');
+    _plating = f('plating');
+    _customer = f('customer');
+    final punchRaw = f('punch');
+    final dieRaw = f('die');
+    _initPunchNames = (punchRaw.isEmpty || punchRaw == '无')
+        ? []
+        : [punchRaw];
+    _initDieNames = (dieRaw.isEmpty || dieRaw == '无') ? [] : [dieRaw];
+    _punchNames = [..._initPunchNames];
+    _dieNames = [..._initDieNames];
+    _loadOptions();
+  }
+
+  Future<void> _loadOptions() async {
+    try {
+      final punches = await DbService.instance.rowsOf(Tables.punchInfo);
+      final dies = await DbService.instance.rowsOf(Tables.dieInfo);
+      final results = await Future.wait([
+        collectFieldOptions(Tables.screwSpec, 'headType'),
+        collectFieldOptions(Tables.screwSpec, 'threadType'),
+        collectFieldOptions(Tables.screwSpec, 'wireMaterial'),
+        collectFieldOptions(Tables.screwSpec, 'plating',
+            defaults: kCommonPlatingOptions),
+        collectFieldOptions(Tables.screwSpec, 'customer'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _headTypeOptions = results[0];
+        _threadTypeOptions = results[1];
+        _wireMaterialOptions = results[2];
+        _platingOptions = results[3];
+        _customerOptions = results[4];
+        _punches = punches;
+        _dies = dies;
+      });
+      // 编辑模式：把已有冲头/牙板名称并入选择（避免预选项缺失导致回显丢失）
+      if (_isEdit) {
+        _punchNames = [..._initPunchNames];
+        _dieNames = [..._initDieNames];
+      }
+    } catch (_) {
+      setState(() {
+        _platingOptions = [...kCommonPlatingOptions];
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _texts.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Map<String, String> _collect() {
+    return {
+      'customer': _customer.trim(),
+      'externalId': _texts['externalId']!.text.trim(),
+      'name': _texts['name']!.text.trim(),
+      'headType': _headType.trim(),
+      'punch': _punchNames.isEmpty ? '' : _punchNames.join(', '),
+      'threadType': _threadType.trim(),
+      'die': _dieNames.isEmpty ? '' : _dieNames.join(', '),
+      'headSize': _texts['headSize']!.text.trim(),
+      'headHeight': _texts['headHeight']!.text.trim(),
+      'length': _texts['length']!.text.trim(),
+      'threadDiameter': _texts['threadDiameter']!.text.trim(),
+      'shankLength': _texts['shankLength']!.text.trim(),
+      'wireMaterial': _wireMaterial.trim(),
+      'plating': _plating.trim(),
+      'remark': _texts['remark']!.text.trim(),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      appBar: AppBar(title: Text(_isEdit ? '编辑螺丝规格' : '添加螺丝规格')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+          children: [
+            _fieldCard([
+              _textField(_texts['name']!, label: '螺丝名称 *', hint: '如 4.2 X 13',
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? '请输入螺丝名称' : null),
+              _textField(_texts['headSize']!, label: '头/垫片大小',
+                  hint: '如 9.1~9.3、5.3±0.1'),
+              _textField(_texts['headHeight']!, label: '头高',
+                  hint: '如 2.3~2.4、2.3±0.1'),
+              _textField(_texts['length']!, label: '长度',
+                  hint: '如 8±0.5、8-0.5、7.7~8.1'),
+              _textField(_texts['threadDiameter']!, label: '牙径',
+                  hint: '如 2.5~2.6、4.22-0.18'),
+              _textField(_texts['shankLength']!, label: '光钉长度',
+                  hint: '如 11、11±0.1'),
+              _textField(_texts['externalId']!, label: '外部ID', hint: '如 A-001'),
+            ]),
+            const SizedBox(height: 10),
+            _fieldCard([
+              _preOptionPicker('headType', '螺丝头型', _headType, (v) =>
+                  setState(() => _headType = v), _headTypeOptions),
+              _preOptionPicker('threadType', '牙型', _threadType, (v) =>
+                  setState(() => _threadType = v), _threadTypeOptions),
+              _preOptionPicker('wireMaterial', '线材', _wireMaterial, (v) =>
+                  setState(() => _wireMaterial = v), _wireMaterialOptions),
+              _preOptionPicker('plating', '电镀', _plating, (v) =>
+                  setState(() => _plating = v), _platingOptions),
+              _preOptionPicker('customer', '客户名', _customer, (v) =>
+                  setState(() => _customer = v), _customerOptions),
+            ]),
+            const SizedBox(height: 10),
+            _fieldCard([
+              _punchPicker(),
+              _diePicker(),
+            ]),
+            const SizedBox(height: 10),
+            _fieldCard([
+              _textField(_texts['remark']!, label: '备注', hint: '选填', multiline: true),
+            ]),
+            const SizedBox(height: 12),
+            _DuplicateBanner(candidate: _collect(), isEdit: _isEdit,
+                existingId: _isEdit ? '${widget.existing?['id'] ?? ''}' : null),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _submitting ? null : _submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: kPrimary,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              child: _submitting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text(_isEdit ? '保存修改' : '保存',
+                      style: const TextStyle(fontSize: 16)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _preOptionPicker(
+    String key,
+    String label,
+    String value,
+    ValueChanged<String> onChanged,
+    List<String> options,
+  ) {
+    return SearchablePickerField(
+      displayText: value,
+      items: options,
+      allowCreate: true,
+      labelText: label,
+      hintText: '选择历史$label或输入新值',
+      onSelected: onChanged,
+    );
+  }
+
+  /// 冲头显示文本（名称 规格 材质）。
+  String _punchLabel(dynamic d) {
+    final row = (d as Map?) ?? const {};
+    final name = '${row['name'] ?? ''}'.trim();
+    final spec = '${row['spec'] ?? ''}'.trim();
+    final material = '${row['material'] ?? ''}'.trim();
+    final base = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    final parts = [if (spec.isNotEmpty) spec, if (material.isNotEmpty) material];
+    if (parts.isEmpty) return base;
+    return '$base ${parts.join(' ')}';
+  }
+
+  Widget _punchPicker() {
+    final display = _punchNames.join('、');
+    return MultiSearchablePickerField(
+      displayText: display,
+      items: _punches,
+      labelOf: _punchLabel,
+      searchTextOf: (d) {
+        final row = (d as Map?) ?? const {};
+        return '${row['name'] ?? ''} ${row['spec'] ?? ''} ${row['material'] ?? ''} ${row['id'] ?? ''}';
+      },
+      valueOf: (d) => '${((d as Map?) ?? const {})['name'] ?? ''}',
+      allowCreate: true,
+      noneOption: '无',
+      labelText: '冲头',
+      hintText: '多选冲头，可输入新值',
+      initialValue: _punchNames,
+      onChanged: (v) => setState(() => _punchNames = v),
+    );
+  }
+
+  /// 牙板显示文本（名称 机型 线径）。
+  String _dieLabel(dynamic d) {
+    final row = (d as Map?) ?? const {};
+    final name = '${row['name'] ?? ''}'.trim();
+    final machine = '${row['machineType'] ?? ''}'.trim();
+    final wire = '${row['wireDiameter'] ?? ''}'.trim();
+    final base = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    final parts = [if (machine.isNotEmpty) machine, if (wire.isNotEmpty) wire];
+    if (parts.isEmpty) return base;
+    return '$base ${parts.join(' ')}';
+  }
+
+  Widget _diePicker() {
+    final display = _dieNames.join('、');
+    return MultiSearchablePickerField(
+      displayText: display,
+      items: _dies,
+      labelOf: _dieLabel,
+      searchTextOf: (d) {
+        final row = (d as Map?) ?? const {};
+        return '${row['name'] ?? ''} ${row['machineType'] ?? ''} ${row['wireDiameter'] ?? ''} ${row['id'] ?? ''}';
+      },
+      valueOf: (d) => '${((d as Map?) ?? const {})['name'] ?? ''}',
+      allowCreate: true,
+      noneOption: '无',
+      labelText: '牙板',
+      hintText: '多选牙板，可输入新值',
+      initialValue: _dieNames,
+      onChanged: (v) => setState(() => _dieNames = v),
+    );
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    // 重复检测：提示不阻止
+    try {
+      final dup = await _detectDuplicate();
+      if (dup.hasDuplicate) {
+        final confirmed = await _confirmDuplicate(dup.reasons);
+        if (!confirmed) return;
+      }
+    } catch (e) {
+      _toast('重复检测失败：$e', error: true);
+      return;
+    }
+
+    setState(() => _submitting = true);
+    try {
+      final punchNames = _punchNames.where((n) => n.trim().isNotEmpty).toList();
+      final dieNames = _dieNames.where((n) => n.trim().isNotEmpty).toList();
+      await ScrewSpecEntryService.instance.saveScrewSpec(
+        _collect(),
+        existingId: _isEdit ? '${widget.existing?['id'] ?? ''}' : null,
+        punchNames: punchNames,
+        dieNames: dieNames,
+      );
+      if (!mounted) return;
+      _toast(_isEdit ? '规格已更新' : '规格已添加');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      _toast('$e', error: true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<ScrewSpecDuplicate> _detectDuplicate() async {
+    final rows = await DbService.instance.rowsOf(Tables.screwSpec);
+    return detectScrewSpecDuplicate(
+      _collect(),
+      rows,
+      excludeId: _isEdit ? '${widget.existing?['id'] ?? ''}' : '',
+    );
+  }
+
+  Future<bool> _confirmDuplicate(List<String> reasons) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重复规格确认'),
+        content: Text(
+          '检测到与现有记录相同：\n\n${reasons.join('\n')}\n\n'
+          '如果这是不同客户或不同要求的独立规格，请点「仍要保存」继续；\n'
+          '如果重复了，请点「返回修改」。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('返回修改', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('仍要保存'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? kDanger : kSurface,
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
+  Widget _fieldCard(List<Widget> fields) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: [
+            for (var i = 0; i < fields.length; i++) ...[
+              if (i > 0) const SizedBox(height: 14),
+              fields[i],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _textField(
+    TextEditingController c, {
+    required String label,
+    String? hint,
+    bool multiline = false,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: c,
+      style: const TextStyle(color: kText),
+      maxLines: multiline ? 3 : 1,
+      decoration: InputDecoration(labelText: label, hintText: hint),
+      onChanged: (_) => setState(() {}),
+      validator: validator,
+    );
+  }
+}
+
+/// 重复检测横幅：实时展示重复提示（不阻止保存）。
+class _DuplicateBanner extends StatelessWidget {
+  final Map<String, String> candidate;
+  final bool isEdit;
+  final String? existingId;
+  const _DuplicateBanner({
+    required this.candidate,
+    required this.isEdit,
+    this.existingId,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ScrewSpecDuplicate>(
+      future: () async {
+        final rows = await DbService.instance.rowsOf(Tables.screwSpec);
+        return detectScrewSpecDuplicate(
+          candidate,
+          rows,
+          excludeId: isEdit ? (existingId ?? '') : '',
+        );
+      }(),
+      builder: (context, snap) {
+        final dup = snap.data;
+        if (dup == null || !dup.hasDuplicate) {
+          return const SizedBox.shrink();
+        }
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: kWarn.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: kWarn.withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.warning_amber_rounded, color: kWarn, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '检测到 ${dup.reasons.length} 处重复，保存前请确认',
+                  style: const TextStyle(color: kWarn, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

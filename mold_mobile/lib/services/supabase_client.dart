@@ -151,4 +151,15 @@ class SupabaseClient {
     await _ensure();
     await Supabase.instance.client.from(tableEn).delete().eq('id', id);
   }
+
+  /// 删除指定英文表中某字段等于某值的记录（用于清理关联表）。
+  Future<void> deleteWhere(String sheetName, String column, String value) async {
+    final tableEn = kTableEn[sheetName];
+    if (tableEn == null) throw StateError('未配置表映射: $sheetName');
+    await _ensure();
+    await Supabase.instance.client
+        .from(tableEn)
+        .delete()
+        .eq(column, value);
+  }
 }
