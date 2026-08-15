@@ -23,6 +23,8 @@ create table if not exists public.id_sequences (
 );
 
 -- 获取下一个全局唯一 ID（原子操作，跨端唯一）
+-- 自愈版：每次分配前对齐业务表已用最大 id，避免本地回退生成过更大 id 后
+-- 云端序列落后、新建记录分配到已存在旧号（导致 upsert 覆盖/删除数据丢失）。
 create or replace function public.next_id(p_seq text, p_prefix text default 'LS')
 returns text
 language plpgsql
@@ -30,14 +32,68 @@ security definer
 as $$
 declare
     n bigint;
+    seq_val bigint;
+    table_name text;
+    max_used bigint;
+    target bigint;
+    like_pat text;
+    qry text;
 begin
+    -- 序列名 -> 业务表名（主信息表及其明细；无映射则仅走序列）
+    table_name := case p_seq
+        when 'screw_spec' then 'screw_spec'
+        when 'punch'      then 'punch_info'
+        when 'punch_in'   then 'punch_in'
+        when 'punch_out'  then 'punch_out'
+        when 'punch_screw_rel' then 'punch_screw_rel'
+        when 'die'        then 'die_info'
+        when 'die_in'     then 'die_in'
+        when 'die_out'    then 'die_out'
+        when 'die_screw_rel'  then 'die_screw_rel'
+        when 'belt'       then 'belt_info'
+        when 'belt_in'    then 'belt_in'
+        when 'belt_usage' then 'belt_usage'
+        when 'main_mold'  then 'main_mold_info'
+        when 'main_mold_in' then 'main_mold_in'
+        when 'main_mold_usage' then 'main_mold_usage'
+        when 'scissor'    then 'scissor_info'
+        when 'scissor_in' then 'scissor_in'
+        when 'scissor_usage' then 'scissor_usage'
+        when 'upper_punch' then 'upper_punch_info'
+        when 'upper_punch_in' then 'upper_punch_in'
+        when 'upper_punch_usage' then 'upper_punch_usage'
+        when 'upper_punch_wire_rel' then 'upper_punch_wire_rel'
+        else NULL
+    end;
+
     insert into public.id_sequences (seq_name, prefix, next_num)
     values (p_seq, p_prefix, 1)
     on conflict (seq_name) do update set prefix = excluded.prefix;
+
+    select next_num into seq_val from public.id_sequences where seq_name = p_seq;
+    target := coalesce(seq_val, 1);
+
+    -- 对齐业务表最大 id
+    if table_name is not null then
+        like_pat := p_prefix || '%';
+        qry := 'select coalesce(max((substring(id from ' || (length(p_prefix) + 1) || ') )::bigint), 0) from public.'
+               || quote_ident(table_name)
+               || ' where id like ' || quote_literal(like_pat);
+        execute qry into max_used;
+        if max_used is not null and target <= max_used then
+            target := max_used + 1;
+        end if;
+    end if;
+
+    update public.id_sequences
+       set next_num = target
+     where seq_name = p_seq;
+
     update public.id_sequences
        set next_num = next_num + 1
      where seq_name = p_seq
     returning next_num - 1 into n;
+
     return p_prefix || lpad(n::text, 4, '0');
 end;
 $$;
