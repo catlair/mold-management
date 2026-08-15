@@ -1,7 +1,9 @@
 /// 公差输入虚拟键盘（对齐 PC 端 ToleranceKeyboard.vue）。
-/// 数字网格 + 快捷公差符号 + 退格/清空/完成，底部弹出。
+/// 底部弹出，按键通过回调实时反馈，键盘保持打开持续输入，
+/// 直到点击「完成」或「关闭」才关闭（避免反复弹窗）。
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -11,51 +13,54 @@ const List<String> kDefaultToleranceQuickKeys = [
   '+', '-', '±', '/', '~', '×', '=', 'W', 'Φ', '介', '介厚', '垫', '束', '割尾',
 ];
 
-const List<String> kNumberKeys = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '00', '.'];
+const List<String> kNumberKeys = [
+  '7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '00', '.',
+];
 
-/// 公差虚拟键盘输入结果。
-class ToleranceKeyboardResult {
-  final String? insert;
-  final bool backspace;
-  final bool clear;
-  final bool done;
-  const ToleranceKeyboardResult._({
-    this.insert,
-    this.backspace = false,
-    this.clear = false,
-    this.done = false,
-  });
-
-  static ToleranceKeyboardResult none() =>
-      const ToleranceKeyboardResult._();
-  static ToleranceKeyboardResult inserted(String s) =>
-      ToleranceKeyboardResult._(insert: s);
-  static const backspaceResult =
-      ToleranceKeyboardResult._(backspace: true);
-  static const clearResult = ToleranceKeyboardResult._(clear: true);
-  static const doneResult = ToleranceKeyboardResult._(done: true);
-}
-
-/// 弹出自公输入虚拟键盘，返回用户操作结果。
-/// 返回 null 表示直接关闭（取消）。
-Future<ToleranceKeyboardResult?> showToleranceKeyboard(
+/// 弹出公差虚拟键盘。
+///
+/// [displayValue] 当前输入值（键盘顶部实时显示）。
+/// 按键通过 [onInsert]/[onBackspace]/[onClear] 回调反馈，不关闭键盘。
+/// 点击「完成」返回 true，「关闭」返回 false。
+Future<bool?> showToleranceKeyboard(
   BuildContext context, {
+  required ValueListenable<String> displayValue,
+  required void Function(String text) onInsert,
+  required VoidCallback onBackspace,
+  required VoidCallback onClear,
   List<String> quickKeys = kDefaultToleranceQuickKeys,
 }) {
-  return showModalBottomSheet<ToleranceKeyboardResult>(
+  return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: kSurface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),
-    builder: (_) => _ToleranceKeyboard(quickKeys: quickKeys),
+    builder: (_) => _ToleranceKeyboard(
+      displayValue: displayValue,
+      onInsert: onInsert,
+      onBackspace: onBackspace,
+      onClear: onClear,
+      quickKeys: quickKeys,
+    ),
   );
 }
 
 class _ToleranceKeyboard extends StatefulWidget {
+  final ValueListenable<String> displayValue;
+  final void Function(String text) onInsert;
+  final VoidCallback onBackspace;
+  final VoidCallback onClear;
   final List<String> quickKeys;
-  const _ToleranceKeyboard({required this.quickKeys});
+
+  const _ToleranceKeyboard({
+    required this.displayValue,
+    required this.onInsert,
+    required this.onBackspace,
+    required this.onClear,
+    required this.quickKeys,
+  });
 
   @override
   State<_ToleranceKeyboard> createState() => _ToleranceKeyboardState();
@@ -71,23 +76,43 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text('公差输入',
+            // 顶部：标题 + 当前输入值预览 + 关闭
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                children: [
+                  const Text('公差输入',
                       style: TextStyle(
                           color: kText,
                           fontSize: 15,
                           fontWeight: FontWeight.w600)),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: kTextDim),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
+                  const Spacer(),
+                  Expanded(
+                    flex: 4,
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: widget.displayValue,
+                      builder: (_, value, __) => Text(
+                        value.isEmpty ? '（空）' : value,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          color: value.isEmpty ? kTextDim : kText,
+                          fontSize: 14,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, color: kTextDim, size: 20),
+                    onPressed: () => Navigator.of(context).pop(false),
+                  ),
+                ],
+              ),
             ),
-            const Divider(color: kBorder, height: 1),
-            const SizedBox(height: 10),
+            const Divider(color: kBorder, height: 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -134,16 +159,14 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                   child: _actionKey(
                     label: '退格',
                     icon: Icons.backspace_outlined,
-                    onTap: () => Navigator.of(context)
-                        .pop(ToleranceKeyboardResult.backspaceResult),
+                    onTap: widget.onBackspace,
                   ),
                 ),
                 const SizedBox(width: 7),
                 Expanded(
                   child: _actionKey(
                     label: '清空',
-                    onTap: () => Navigator.of(context)
-                        .pop(ToleranceKeyboardResult.clearResult),
+                    onTap: widget.onClear,
                   ),
                 ),
                 const SizedBox(width: 7),
@@ -151,8 +174,7 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                   flex: 2,
                   child: _actionKey(
                     label: '完成',
-                    onTap: () => Navigator.of(context)
-                        .pop(ToleranceKeyboardResult.doneResult),
+                    onTap: () => Navigator.of(context).pop(true),
                     primary: true,
                   ),
                 ),
@@ -170,8 +192,7 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () =>
-            Navigator.of(context).pop(ToleranceKeyboardResult.inserted(text)),
+        onTap: () => widget.onInsert(text),
         child: Center(
           child: Text(
             text,

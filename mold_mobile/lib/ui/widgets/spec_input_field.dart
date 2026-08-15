@@ -1,7 +1,9 @@
 /// 规格输入字段：对齐 PC 端 SpecInput.vue。
-/// 点击输入框弹出公差虚拟键盘，输入即归一（显示「将保存为」预览 + 警告）。
+/// 点击输入框弹出公差虚拟键盘（保持打开持续输入），输入即归一
+/// （显示「将保存为」预览 + 警告）。
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -60,14 +62,16 @@ class _SpecInputFieldWidget extends StatefulWidget {
 
 class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   final _focusNode = FocusNode();
+  /// 键盘顶部显示的当前值。
+  final _displayValue = ValueNotifier<String>('');
   late String _value;
-  late int _cursor;
+  bool _keyboardOpen = false;
 
   @override
   void initState() {
     super.initState();
     _value = widget.fieldState.value ?? widget.placeholder ?? '';
-    _cursor = _value.length;
+    _displayValue.value = _value;
     _focusNode.addListener(_onFocusChanged);
   }
 
@@ -75,76 +79,63 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   void dispose() {
     _focusNode.removeListener(_onFocusChanged);
     _focusNode.dispose();
+    _displayValue.dispose();
     super.dispose();
   }
 
   void _onFocusChanged() {
     if (_focusNode.hasFocus) {
-      // 聚焦时隐藏系统键盘并弹出公差虚拟键盘
+      // readOnly TextField 聚焦时仍可能拉起系统键盘，主动隐藏
       SystemChannels.textInput.invokeMethod('TextInput.hide');
-      _openKeyboard();
     }
   }
 
   ParsedSpec get _parsed => parseSpecText(_value);
 
-  /// 插入/退格/清空/完成后的值更新。
-  void _apply(ToleranceKeyboardResult result, String oldValue) {
-    if (result.insert != null) {
-      final start = _cursor.clamp(0, oldValue.length);
-      final text = result.insert!;
-      final next = '${oldValue.substring(0, start)}$text${oldValue.substring(start)}';
-      _cursor = start + text.length;
-      _setValue(next);
-    } else if (result.backspace) {
-      var start = _cursor.clamp(0, oldValue.length);
-      if (start > 0) {
-        final next =
-            '${oldValue.substring(0, start - 1)}${oldValue.substring(start)}';
-        start -= 1;
-        _cursor = start;
-        _setValue(next);
-      }
-    } else if (result.clear) {
-      _cursor = 0;
-      _setValue('');
-    } else if (result.done) {
-      _finish();
-    }
-  }
-
   void _setValue(String v) {
     setState(() => _value = v);
+    _displayValue.value = v;
     widget.fieldState.didChange(v);
     widget.onChanged?.call(v);
+  }
+
+  /// 打开虚拟键盘（保持打开直到完成/关闭）。
+  Future<void> _openKeyboard() async {
+    if (_keyboardOpen) return;
+    _keyboardOpen = true;
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+    final done = await showToleranceKeyboard(
+      context,
+      displayValue: _displayValue,
+      quickKeys: widget.quickKeys,
+      onInsert: _insert,
+      onBackspace: _backspace,
+      onClear: () => _setValue(''),
+    );
+    _keyboardOpen = false;
+    if (!mounted) return;
+    if (done == true) {
+      _finish();
+    }
+    _focusNode.unfocus();
+  }
+
+  /// 在末尾插入一段文本。
+  void _insert(String text) {
+    _setValue('$_value$text');
+  }
+
+  /// 退格：删除末尾一个字符。
+  void _backspace() {
+    if (_value.isEmpty) return;
+    _setValue(_value.substring(0, _value.length - 1));
   }
 
   /// 完成：把输入统一为规范显示值。
   void _finish() {
     final normalized = parseSpecText(_value).display;
     if (normalized.isNotEmpty && normalized != _value) {
-      _cursor = normalized.length;
       _setValue(normalized);
-    }
-  }
-
-  Future<void> _openKeyboard() async {
-    final result = await showToleranceKeyboard(
-      context,
-      quickKeys: widget.quickKeys,
-    );
-    if (!mounted) return;
-    if (result == null) {
-      // 关闭但不完成
-      return;
-    }
-    final oldValue = _value;
-    _apply(result, oldValue);
-    if (result.done) {
-      _focusNode.unfocus();
-    } else {
-      // 持续编辑：重新唤起键盘
-      _openKeyboard();
     }
   }
 
@@ -158,33 +149,24 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
         TextField(
           focusNode: _focusNode,
           controller: TextEditingController(text: _value)
-            ..selection = TextSelection.collapsed(offset: _cursor),
+            ..selection = TextSelection.collapsed(offset: _value.length),
           style: const TextStyle(color: kText, fontSize: 15),
           readOnly: true, // 由虚拟键盘驱动，避免弹出系统键盘
           showCursor: true,
-          onTap: _onFieldTap,
+          onTap: _openKeyboard,
           decoration: InputDecoration(
             labelText: widget.label,
             hintText: widget.hint,
             errorText: error,
           ),
         ),
-        // 信息区：解析预览 / 警告 / 文本提示（固定高度对齐）
+        // 信息区：解析预览 / 警告 / 文本提示
         SizedBox(
           height: 24,
           child: _infoLine(parsed),
         ),
       ],
     );
-  }
-
-  void _onFieldTap() {
-    // 已聚焦则直接打开键盘
-    if (!_focusNode.hasFocus) {
-      _focusNode.requestFocus();
-    } else {
-      _openKeyboard();
-    }
   }
 
   Widget _infoLine(ParsedSpec parsed) {
