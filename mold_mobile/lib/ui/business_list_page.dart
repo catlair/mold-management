@@ -9,6 +9,7 @@ import '../core/business_entry_config.dart';
 import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/generic_entry_service.dart';
+import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'generic_form_page.dart';
 import 'generic_in_out_page.dart';
@@ -74,12 +75,11 @@ class _BusinessListPageState extends State<BusinessListPage> {
   }
 
   List<Map<String, Object?>> get _filtered {
-    if (_kw.isEmpty || widget.searchKey == null) return _rows;
-    final key = widget.searchKey!;
-    return _rows.where((r) {
-      final v = r[key]?.toString() ?? '';
-      return v.contains(_kw);
-    }).toList();
+    if (_kw.isEmpty) return _rows;
+    return _rows
+        .where((r) =>
+            rowMatches(r, _kw, fields: widget.searchKey == null ? null : [widget.searchKey!]))
+        .toList();
   }
 
   @override

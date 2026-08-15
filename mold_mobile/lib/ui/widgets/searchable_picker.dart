@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../utils/die_normalize.dart';
 import '../theme.dart';
 
 /// 可搜索选择器表单字段（Form 内使用）。
@@ -185,12 +186,12 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
   List<dynamic> get _filtered {
     final items = widget.items;
     if (_kw.trim().isEmpty) return items;
-    final k = _kw.trim().toLowerCase();
+    final k = normalizeSearch(_kw);
     return items.where((item) {
       final text = widget.searchTextOf != null
           ? widget.searchTextOf!(item)
           : widget.labelOf(item);
-      return text.toLowerCase().contains(k);
+      return normalizeSearch(text).contains(k);
     }).toList();
   }
 

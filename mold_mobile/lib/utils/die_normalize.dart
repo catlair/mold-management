@@ -1,6 +1,14 @@
 /// 牙板/冲头数据规范化与重复检测（对齐桌面端 Rust excel.rs / 前端 duplicateDetection.ts）。
 library;
 
+/// 搜索归一化：小写 + 乘号统一为 x（对齐 PC 端 DataTable.normalizeStr）。
+/// 兼容 ×、*、x、X 及周围空白，如 M3-24*8 / M3-24x8 / M3-24×8 互相匹配。
+String normalizeSearch(String? value) {
+  return (value ?? '')
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s*[xX×*]\s*'), 'x');
+}
+
 /// 全角转半角 + 常见符号归一 + 去空白 + 转小写（对齐桌面端 normalize_text）。
 String normalizeText(String? value) {
   final chars = <String>[];

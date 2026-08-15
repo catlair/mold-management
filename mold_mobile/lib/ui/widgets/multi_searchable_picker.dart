@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../utils/die_normalize.dart';
 import '../theme.dart';
 
 class MultiSearchablePickerField extends FormField<List<String>> {
@@ -192,12 +193,12 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
   List<dynamic> get _filtered {
     final items = widget.items;
     if (_kw.trim().isEmpty) return items;
-    final k = _kw.trim().toLowerCase();
+    final k = normalizeSearch(_kw);
     return items.where((item) {
       final text = widget.searchTextOf != null
           ? widget.searchTextOf!(item)
           : widget.labelOf(item);
-      return text.toLowerCase().contains(k);
+      return normalizeSearch(text).contains(k);
     }).toList();
   }
 

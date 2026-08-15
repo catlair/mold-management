@@ -7,6 +7,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/screw_spec_entry_service.dart';
 import '../services/sync_service.dart';
+import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'screw_spec_form_page.dart';
 import 'theme.dart';
@@ -67,12 +68,7 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
 
   List<Map<String, Object?>> get _filtered {
     if (_kw.isEmpty) return _rows;
-    return _rows.where((r) {
-      for (final key in ['name', 'customer', 'externalId', 'id']) {
-        if ('${r[key] ?? ''}'.contains(_kw)) return true;
-      }
-      return false;
-    }).toList();
+    return _rows.where((r) => rowMatches(r, _kw)).toList();
   }
 
   @override

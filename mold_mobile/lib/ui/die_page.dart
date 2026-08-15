@@ -7,6 +7,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/die_entry_service.dart';
 import '../services/sync_service.dart';
+import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'die_form_page.dart';
 import 'die_in_form_page.dart';
@@ -69,12 +70,13 @@ class _DiePageState extends State<DiePage> {
 
   List<Map<String, Object?>> get _filtered {
     if (_kw.isEmpty) return _rows;
-    return _rows.where((r) {
-      for (final key in ['name', 'machineType', 'wireDiameter', 'id']) {
-        if ('${r[key] ?? ''}'.contains(_kw)) return true;
-      }
-      return false;
-    }).toList();
+    return _rows
+        .where((r) => rowMatches(
+              r,
+              _kw,
+              fields: ['name', 'machineType', 'wireDiameter', 'id'],
+            ))
+        .toList();
   }
 
   @override

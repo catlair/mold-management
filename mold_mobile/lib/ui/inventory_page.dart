@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'theme.dart';
 
@@ -35,12 +36,13 @@ class _InventoryPageState extends State<InventoryPage> {
 
   List<Map<String, Object?>> get _filtered {
     if (_kw.isEmpty) return _rows;
-    return _rows.where((r) {
-      for (final key in ['name', 'currentStock', 'safetyStock', 'status']) {
-        if ('${r[key] ?? ''}'.contains(_kw)) return true;
-      }
-      return false;
-    }).toList();
+    return _rows
+        .where((r) => rowMatches(
+              r,
+              _kw,
+              fields: ['name', 'currentStock', 'safetyStock', 'status'],
+            ))
+        .toList();
   }
 
   @override
