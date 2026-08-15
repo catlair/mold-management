@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -29,13 +30,32 @@ class AgentMessage {
   final String role; // user | assistant
   final String content;
   final String? reasoning;
+  /// 本地图片路径（仅 user 消息；AI 多模态输入）。
+  final List<String> images;
   const AgentMessage({
     required this.role,
     required this.content,
     this.reasoning,
+    this.images = const [],
   });
 
-  Map<String, String> toJson() => {'role': role, 'content': content};
+  bool get hasImages => images.isNotEmpty;
+
+  /// 历史消息序列化（历史不带图片，保持纯文本）。
+  Map<String, dynamic> toJson() => {'role': role, 'content': content};
+
+  AgentMessage copyWith({
+    String? role,
+    String? content,
+    String? reasoning,
+    List<String>? images,
+  }) =>
+      AgentMessage(
+        role: role ?? this.role,
+        content: content ?? this.content,
+        reasoning: reasoning ?? this.reasoning,
+        images: images ?? this.images,
+      );
 }
 
 /// 流式回调：收到一段增量（正文或 reasoning）。
@@ -233,6 +253,7 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
     required AgentConfig config,
     required List<AgentMessage> history,
     required String question,
+    List<String> images = const [],
     AgentStreamCallback? onStream,
   }) async {
     if (!config.isConfigured) {
@@ -242,10 +263,13 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
       throw StateError('该服务需要 API Key，请先在「AI 助手」设置中填写');
     }
     final system = await buildSystemPrompt();
-    final messages = <Map<String, String>>[
+    final messages = <Map<String, dynamic>>[
       {'role': 'system', 'content': system},
       ...history.map((m) => m.toJson()),
-      {'role': 'user', 'content': question},
+      {
+        'role': 'user',
+        'content': _buildUserContent(question, images),
+      },
     ];
 
     final endpoint = config.endpoint.trim().replaceAll(RegExp(r'/+$'), '');
@@ -324,6 +348,43 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
     } finally {
       client.close();
     }
+  }
+
+  /// 构建用户消息的 content：带图片时返回 OpenAI 兼容的 content 数组
+  /// （[{type:text},{type:image_url,image_url:{url:data:image/...}}]），
+  /// 否则返回纯文本字符串。
+  dynamic _buildUserContent(String question, List<String> images) {
+    if (images.isEmpty) return question;
+    final parts = <Map<String, dynamic>>[
+      {'type': 'text', 'text': question},
+    ];
+    for (final path in images) {
+      try {
+        final file = File(path);
+        if (!file.existsSync()) continue;
+        final bytes = file.readAsBytesSync();
+        final b64 = base64Encode(bytes);
+        // 根据扩展名推断 mime
+        final lower = path.toLowerCase();
+        String mime;
+        if (lower.endsWith('.png')) {
+          mime = 'image/png';
+        } else if (lower.endsWith('.gif')) {
+          mime = 'image/gif';
+        } else if (lower.endsWith('.webp')) {
+          mime = 'image/webp';
+        } else {
+          mime = 'image/jpeg';
+        }
+        parts.add({
+          'type': 'image_url',
+          'image_url': {'url': 'data:$mime;base64,$b64'},
+        });
+      } catch (_) {
+        // 单张图片读取失败跳过
+      }
+    }
+    return parts;
   }
 
   /// 从 AI 返回文本解析 {"answer":..., "changes":[...]}。

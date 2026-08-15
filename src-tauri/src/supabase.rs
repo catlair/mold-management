@@ -142,6 +142,18 @@ impl SupabaseConfig {
     }
 }
 
+/// 编译期内置的 Supabase 配置（build.rs 从环境变量注入，不提交 GitHub）。
+/// 用于内部版本开箱即用：用户未在设置页填写时自动启用内置配置。
+pub fn builtin_default_config() -> SupabaseConfig {
+    SupabaseConfig {
+        url: option_env!("SUPABASE_URL").unwrap_or_default().trim().to_string(),
+        service_key: option_env!("SUPABASE_SECRET_KEY")
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+    }
+}
+
 /// Supabase REST 客户端。
 #[derive(Clone)]
 pub struct SupabaseClient {
@@ -565,6 +577,68 @@ impl SupabaseClient {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("删除 AI 知识库失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
+    /// 读取 AI 跨会话记忆（云端 agent_memory 表，按 updated_at 倒序，取最近 [limit] 条）。
+    pub fn pull_agent_memory(&self, limit: usize) -> Result<Vec<String>, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let url = format!(
+            "{}?select=entry&order=updated_at.desc&limit={}",
+            self.endpoint("agent_memory"),
+            limit
+        );
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("拉取 AI 记忆失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("拉取 AI 记忆失败: HTTP {} {}", status, text));
+        }
+        let arr: Vec<serde_json::Value> = resp
+            .json()
+            .map_err(|e| format!("解析 AI 记忆响应失败: {}", e))?;
+        let mut out = Vec::new();
+        for item in arr {
+            if let Some(entry) = item.get("entry").and_then(serde_json::Value::as_str) {
+                let entry = entry.trim();
+                if !entry.is_empty() {
+                    out.push(entry.to_string());
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// 追加一条 AI 记忆（upsert，entry 主键合并）。
+    pub fn push_agent_memory(&self, entry: &str) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let body = json!([{ "entry": entry, "updated_at": chrono::Utc::now().to_rfc3339() }]);
+        let resp = self
+            .inner
+            .client
+            .post(self.endpoint("agent_memory"))
+            .headers(self.headers())
+            .header("Prefer", "resolution=merge-duplicates,return=minimal")
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("推送 AI 记忆失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("推送 AI 记忆失败: HTTP {} {}", status, text));
         }
         Ok(())
     }

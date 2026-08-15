@@ -385,6 +385,16 @@ create table if not exists public.agent_knowledge (
 alter table public.agent_knowledge enable row level security;
 
 -- ---------------------------------------------------------------------------
+-- 8.d AI 跨会话记忆表（最近问答摘要，云端真源，PC/移动端共用）
+-- entry 含时间戳前缀（"[时间] 问:… | 答:…"），按 updated_at 倒序取最近。
+-- ---------------------------------------------------------------------------
+create table if not exists public.agent_memory (
+    "entry"       text primary key,     -- 记忆条目（含时间戳前缀）
+    "updated_at"  timestamptz not null default now()
+);
+alter table public.agent_memory enable row level security;
+
+-- ---------------------------------------------------------------------------
 -- 9. 索引（提升查询与增量同步性能）
 -- ---------------------------------------------------------------------------
 create index if not exists idx_screw_spec_name  on public.screw_spec("name");

@@ -2802,7 +2802,7 @@ async fn agent_chat(
     } else {
         String::new() // 免费服务（opencode Zen 等）无需 API Key
     };
-    let memory = config.agent_memory.clone();
+    let memory = cloud_agent_memory(&state);
     let knowledge = cloud_agent_knowledge(&state);
     let context = build_agent_context(&file_path, &memory, &knowledge)?;
     let page_context = page_context.unwrap_or_default();
@@ -2853,7 +2853,7 @@ async fn agent_chat(
     })
 }
 
-/// 保存一轮问答摘要到跨会话记忆（保留最近 30 条）。
+/// 保存一轮问答摘要到跨会话记忆（保留最近 30 条），并同步云端 agent_memory。
 fn append_agent_memory(
     state: &State<AppState>,
     question: &str,
@@ -2863,12 +2863,17 @@ fn append_agent_memory(
     let q = question.trim().chars().take(60).collect::<String>();
     let a = answer.trim().chars().take(80).collect::<String>();
     let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
-    next.agent_memory
-        .push(format!("[{}] 问:{} | 答:{}", now, q, a));
+    let entry = format!("[{}] 问:{} | 答:{}", now, q, a);
+    next.agent_memory.push(entry.clone());
     if next.agent_memory.len() > 30 {
         next.agent_memory = next.agent_memory.split_off(next.agent_memory.len() - 30);
     }
     persist_config(state, next)?;
+    // 云端推送（失败不阻断：本地已写入，后续读取会从云端拉取）。
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = client.push_agent_memory(&entry);
+    });
     Ok(())
 }
 
@@ -2881,6 +2886,19 @@ fn cloud_agent_knowledge(state: &State<'_, AppState>) -> Vec<String> {
             .config
             .lock()
             .map(|c| c.agent_knowledge.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// 读取 AI 跨会话记忆：云端 agent_memory 表优先（取最近 30 条），失败回退本地 config。
+fn cloud_agent_memory(state: &State<'_, AppState>) -> Vec<String> {
+    let client = state.supabase_client.clone();
+    match client.pull_agent_memory(30) {
+        Ok(items) => items,
+        Err(_) => state
+            .config
+            .lock()
+            .map(|c| c.agent_memory.clone())
             .unwrap_or_default(),
     }
 }
@@ -3141,7 +3159,7 @@ async fn agent_analyze_excel(
     } else {
         String::new() // 免费服务（opencode Zen 等）无需 API Key
     };
-    let memory = config.agent_memory.clone();
+    let memory = cloud_agent_memory(&state);
     let knowledge = cloud_agent_knowledge(&state);
     let system_context_text = build_agent_context(&file_path, &memory, &knowledge)?;
     let excel_context_text = build_excel_context(&xlsx_path)?;
@@ -3578,8 +3596,19 @@ pub fn run() {
     }
 
     let auto_upload_on_start = config.webdav.auto_upload_on_start;
-    // Supabase 双写：用配置初始化客户端（云端真源）。
-    let supabase_cfg = config.supabase.clone();
+    // Supabase 双写：用户未配置时启用编译期内置配置（内部版本开箱即用）。
+    let mut supabase_cfg = config.supabase.clone();
+    if !supabase_cfg.is_configured() {
+        let builtin = supabase::builtin_default_config();
+        if builtin.is_configured() {
+            supabase_cfg = builtin;
+            config.supabase = supabase_cfg.clone();
+            if let Err(error) = save_config(&config_path, &config) {
+                eprintln!("保存内置 Supabase 配置失败: {}", error);
+            }
+            eprintln!("[Supabase] 使用编译期内置配置（内部版本）");
+        }
+    }
     let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone());
     supabase::init_global(supabase_client.clone());
     let app_state = AppState {

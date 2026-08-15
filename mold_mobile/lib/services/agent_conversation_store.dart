@@ -190,8 +190,8 @@ class AgentConversationStore {
     }
   }
 
-  /// 追加一条消息到云端（按 sessionId）。
-  Future<void> append(String sessionId, AgentMessage message) async {
+  /// 追加一条消息到云端（按 sessionId）。返回是否成功。
+  Future<bool> append(String sessionId, AgentMessage message) async {
     try {
       await _supabase.ensureInitialized();
       final id = await _nextId();
@@ -206,37 +206,57 @@ class AgentConversationStore {
         row['reasoning'] = message.reasoning!;
       }
       await Supabase.instance.client.from(_table).upsert(row);
-    } catch (_) {
-      // 同步失败不阻断聊天。
+      return true;
+    } catch (e) {
+      // 同步失败：不再静默吞掉，返回 false 供调用方感知（如重建会话）。
+      // ignore: avoid_print
+      print('[AgentChat] append 失败: $e');
+      return false;
     }
   }
 
-  /// 清空指定会话的云端消息。
-  Future<void> clearMessages(String sessionId) async {
+  /// 清空指定会话的云端消息。返回是否成功。
+  Future<bool> clearMessages(String sessionId) async {
     try {
       await _supabase.ensureInitialized();
       await Supabase.instance.client
           .from(_table)
           .delete()
           .eq('sessionId', sessionId);
-    } catch (_) {}
+      return true;
+    } catch (e) {
+      // ignore: avoid_print
+      print('[AgentChat] clearMessages 失败: $e');
+      return false;
+    }
   }
 
   /// 重建会话的云端消息（清空后按序重新写入，用于编辑重发后云端与本地一致）。
-  Future<void> rebuildSession(
+  /// 任一步失败立即返回 false（云端可能残留旧消息，调用方需提示用户）。
+  Future<bool> rebuildSession(
       String sessionId, List<AgentMessage> messages) async {
-    await clearMessages(sessionId);
-    for (final m in messages) {
-      await append(sessionId, m);
+    final cleared = await clearMessages(sessionId);
+    if (!cleared) {
+      // 清空失败：旧消息可能残留，不能再重建，否则新旧并存。
+      return false;
     }
+    for (final m in messages) {
+      final ok = await append(sessionId, m);
+      if (!ok) return false;
+    }
+    return true;
   }
 
   /// 删除指定会话的云端消息（配合删除会话）。
   Future<void> _deleteCloudMessages(String sessionId) => clearMessages(sessionId);
 
+  /// 本地序号：云端 next_id 失败时保证回退 id 唯一（避免同毫秒多条 id 冲突覆盖）。
+  int _localSeq = 0;
+
   Future<String> _nextId() async {
     final cloud = await _supabase.nextId('agent_chat', 'CH');
     if (cloud != null && cloud.isNotEmpty) return cloud;
-    return 'CH${DateTime.now().millisecondsSinceEpoch}';
+    _localSeq++;
+    return 'CH${DateTime.now().millisecondsSinceEpoch}-$_localSeq';
   }
 }
