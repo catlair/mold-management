@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../services/punch_entry_service.dart';
 import '../services/sync_service.dart';
 import 'detail_sheet.dart';
+import 'punch_form_page.dart';
+import 'punch_in_form_page.dart';
+import 'punch_out_form_page.dart';
 import 'theme.dart';
 
 class PunchPage extends StatefulWidget {
@@ -105,7 +109,150 @@ class _PunchPageState extends State<PunchPage> {
           Expanded(child: _body(rows)),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _showEntryMenu,
+        backgroundColor: kPrimary,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('录入'),
+      ),
     );
+  }
+
+  /// 录入菜单：新增冲头 / 入库 / 领用。
+  void _showEntryMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('冲头录入',
+                    style: TextStyle(
+                        color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.gesture, color: kPunch),
+              title: const Text('新增冲头'),
+              subtitle: const Text('添加新的冲头主记录'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(const PunchFormPage());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.south_west, color: kPrimary),
+              title: const Text('冲头入库'),
+              subtitle: const Text('记录冲头到货入库'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(const PunchInFormPage());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.north_east, color: kWarn),
+              title: const Text('冲头领用'),
+              subtitle: const Text('记录冲头领用出库'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(const PunchOutFormPage());
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openForm(Widget page) async {
+    final changed = await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => page));
+    if (changed == true && mounted) _load();
+  }
+
+  /// 长按冲头卡片：编辑 / 删除。
+  void _showCardMenu(Map<String, Object?> row) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit, color: kPrimary),
+              title: const Text('编辑冲头'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _editPunch(row);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: kDanger),
+              title: const Text('删除冲头'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _deletePunch(row);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editPunch(Map<String, Object?> row) async {
+    final changed = await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => PunchFormPage(existing: row)),
+    );
+    if (changed == true && mounted) _load();
+  }
+
+  Future<void> _deletePunch(Map<String, Object?> row) async {
+    final name = '${row['name'] ?? ''}'.trim();
+    final label = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除冲头'),
+        content: Text('确定删除「$label」？此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kDanger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await PunchEntryService.instance.deletePunch('${row['id'] ?? ''}');
+      if (!mounted) return;
+      _toast('删除成功');
+      _load();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('删除失败：$e', error: true);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? kDanger : kSurface,
+      duration: const Duration(seconds: 2),
+    ));
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -136,9 +283,13 @@ class _PunchPageState extends State<PunchPage> {
         itemCount: rows.length,
         itemBuilder: (context, i) {
           final r = rows[i];
-          return _PunchCard(row: r, onTap: () {
-            showToolDetail(context, Tables.punchInfo, r);
-          });
+          return _PunchCard(
+            row: r,
+            onTap: () {
+              showToolDetail(context, Tables.punchInfo, r);
+            },
+            onLongPress: () => _showCardMenu(r),
+          );
         },
       ),
     );
@@ -173,7 +324,8 @@ class _PunchPageState extends State<PunchPage> {
 class _PunchCard extends StatelessWidget {
   final Map<String, Object?> row;
   final VoidCallback onTap;
-  const _PunchCard({required this.row, required this.onTap});
+  final VoidCallback? onLongPress;
+  const _PunchCard({required this.row, required this.onTap, this.onLongPress});
 
   String _s(String key) => '${row[key] ?? ''}'.trim();
 
@@ -193,6 +345,7 @@ class _PunchCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Column(

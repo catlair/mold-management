@@ -1,11 +1,17 @@
 /// 通用业务列表页：显示某张表的数据（支持搜索 + 详情弹层）。
+/// 若该表在 [kBusinessEntryConfigs] 中配置了录入，则显示「录入」FAB
+/// 并提供长按编辑/删除主记录。
 library;
 
 import 'package:flutter/material.dart';
 
+import '../core/business_entry_config.dart';
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../services/generic_entry_service.dart';
 import 'detail_sheet.dart';
+import 'generic_form_page.dart';
+import 'generic_in_out_page.dart';
 import 'theme.dart';
 
 class BusinessListPage extends StatefulWidget {
@@ -31,10 +37,19 @@ class _BusinessListPageState extends State<BusinessListPage> {
   final _search = TextEditingController();
   String _kw = '';
 
+  /// 当前表是否有录入配置（皮带/主模具/剪刀/上冲）。
+  BusinessEntryConfig? get _config => entryConfigOf(widget.table);
+
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -72,7 +87,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
     final rows = _filtered;
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: Text(widget.table.name)),
+      appBar: AppBar(title: Text(_appBarTitle)),
       body: Column(
         children: [
           if (widget.header != null) widget.header!,
@@ -101,14 +116,170 @@ class _BusinessListPageState extends State<BusinessListPage> {
           Expanded(child: _body(rows)),
         ],
       ),
+      floatingActionButton: _config == null
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _showEntryMenu,
+              backgroundColor: kPrimary,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('录入'),
+            ),
     );
   }
+
+  String get _appBarTitle =>
+      _config == null ? widget.table.name : '${_config!.resourceName}列表';
 
   String _labelOf(String key) {
     for (final c in widget.table.columns) {
       if (c.key == key) return c.header;
     }
     return key;
+  }
+
+  /// 录入菜单：新增主记录 / 入库 / 使用。
+  void _showEntryMenu() {
+    final config = _config!;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('${config.resourceName}录入',
+                    style: const TextStyle(
+                        color: kText,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600)),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_circle_outline, color: kPrimary),
+              title: const Text('新增'),
+              subtitle: Text('添加新的${config.resourceName}主记录'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(GenericFormPage(config: config));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.south_west, color: kPrimary),
+              title: Text(config.inLabel),
+              subtitle: const Text('记录到货入库'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(
+                    GenericInOutPage(config: config, mode: InOutMode.in_));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.north_east, color: kWarn),
+              title: Text(config.outLabel),
+              subtitle: const Text('记录使用出库'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(
+                    GenericInOutPage(config: config, mode: InOutMode.out));
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openForm(Widget page) async {
+    final changed = await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => page));
+    if (changed == true && mounted) _load();
+  }
+
+  /// 长按卡片：编辑 / 删除。
+  void _showCardMenu(Map<String, Object?> row) {
+    final config = _config!;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit, color: kPrimary),
+              title: Text('编辑${config.resourceName}'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _edit(row);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: kDanger),
+              title: Text('删除${config.resourceName}'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _delete(row);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _edit(Map<String, Object?> row) async {
+    final changed = await Navigator.of(context).push(
+      MaterialPageRoute(
+          builder: (_) => GenericFormPage(config: _config!, existing: row)),
+    );
+    if (changed == true && mounted) _load();
+  }
+
+  Future<void> _delete(Map<String, Object?> row) async {
+    final config = _config!;
+    final name = '${row['name'] ?? ''}'.trim();
+    final label = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('删除${config.resourceName}'),
+        content: Text('确定删除「$label」？此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kDanger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await GenericEntryService.instance.deleteInfo(config, '${row['id'] ?? ''}');
+      if (!mounted) return;
+      _toast('删除成功');
+      _load();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('删除失败：$e', error: true);
+    }
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? kDanger : kSurface,
+      duration: const Duration(seconds: 2),
+    ));
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -167,6 +338,8 @@ class _BusinessListPageState extends State<BusinessListPage> {
             title: _primaryText(row),
             fields: _fields(row),
             onTap: () => showDetailSheet(context, widget.table, row),
+            onLongPress:
+                _config == null ? null : () => _showCardMenu(row),
           );
         },
       ),
@@ -203,10 +376,12 @@ class _BusinessCard extends StatelessWidget {
   final String title;
   final List<(String, String)> fields;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   const _BusinessCard({
     required this.title,
     required this.fields,
     required this.onTap,
+    this.onLongPress,
   });
 
   @override
@@ -216,6 +391,7 @@ class _BusinessCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Column(

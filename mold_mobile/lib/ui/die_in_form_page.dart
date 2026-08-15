@@ -8,6 +8,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/die_entry_service.dart';
 import 'theme.dart';
+import 'widgets/searchable_picker.dart';
 
 class DieInFormPage extends StatefulWidget {
   const DieInFormPage({super.key});
@@ -106,21 +107,35 @@ class _DieInFormPageState extends State<DieInFormPage> {
     );
   }
 
+  /// 牙板显示文本（对齐 PC 端 `名称 (机型, 线径)`）。
+  String _dieLabel(dynamic d) {
+    final row = (d as Map?) ?? const {};
+    final name = '${row['name'] ?? ''}'.trim();
+    final machine = '${row['machineType'] ?? ''}'.trim();
+    final wire = '${row['wireDiameter'] ?? ''}'.trim();
+    final base = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    if (machine.isEmpty && wire.isEmpty) return base;
+    return '$base ($machine, $wire)';
+  }
+
   Widget _dieSelector() {
-    return DropdownButtonFormField<String>(
-      initialValue: _dieId,
-      isExpanded: true,
-      style: const TextStyle(color: kText),
-      dropdownColor: kSurface,
-      decoration: const InputDecoration(labelText: '选择牙板 *'),
-      items: _dies.map((d) {
-        final name = '${d['name'] ?? ''}'.trim();
-        final id = '${d['id'] ?? ''}';
-        final label = name.isEmpty ? id : '$name（$id）';
-        return DropdownMenuItem(value: id, child: Text(label));
-      }).toList(),
-      onChanged: (v) => setState(() => _dieId = v),
-      validator: (v) => v == null ? '请选择牙板' : null,
+    final selected = _dies.where((d) => '${d['id'] ?? ''}' == _dieId).toList();
+    final display = selected.isEmpty ? '' : _dieLabel(selected.first);
+    return SearchablePickerField(
+      displayText: display,
+      items: _dies,
+      labelOf: _dieLabel,
+      searchTextOf: (d) {
+        final row = (d as Map?) ?? const {};
+        return '${row['name'] ?? ''} ${row['machineType'] ?? ''} '
+            '${row['wireDiameter'] ?? ''} ${row['id'] ?? ''}';
+      },
+      valueOf: (d) => '${((d as Map?) ?? const {})['id'] ?? ''}',
+      labelText: '选择牙板 *',
+      hintText: '搜索牙板名称 / 机型 / 线径',
+      requiredMessage: '请选择牙板',
+      onSelected: (v) => setState(() => _dieId = v),
+      validator: (v) => (_dieId == null) ? '请选择牙板' : null,
     );
   }
 

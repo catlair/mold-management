@@ -1,5 +1,7 @@
 /// 牙板主记录表单页：新增 / 编辑 / 删除牙板。
-/// 字段：名称/机型/线径（必填）、安全库存、备注。带实时重复检测（对齐桌面端）。
+/// 字段：名称/机型/线径（必填）、安全库存、备注。
+/// 机型/线径为可搜索预选项下拉（对齐 PC 端 el-select filterable allow-create）。
+/// 带实时重复检测（对齐桌面端）。
 library;
 
 import 'package:flutter/material.dart';
@@ -8,7 +10,12 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/die_entry_service.dart';
 import '../utils/die_normalize.dart';
+import '../utils/picker_options.dart';
 import 'theme.dart';
+import 'widgets/searchable_picker.dart';
+
+/// 牙板机型默认预选项（对齐 PC 端 dieMachineTypeApi 默认值）。
+const List<String> kDieMachineTypeDefaults = ['003', '3/16', '1/4', '6R'];
 
 class DieFormPage extends StatefulWidget {
   /// 编辑时传入待编辑记录（含 id）；新增为 null。
@@ -22,14 +29,17 @@ class DieFormPage extends StatefulWidget {
 class _DieFormPageState extends State<DieFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
-  late final TextEditingController _machine;
-  late final TextEditingController _wire;
   late final TextEditingController _safety;
   late final TextEditingController _remark;
+
+  String _machine = '';
+  String _wire = '';
 
   bool get _isEdit => widget.existing != null;
 
   bool _submitting = false;
+  List<String> _machineOptions = [];
+  List<String> _wireOptions = [];
 
   @override
   void initState() {
@@ -37,17 +47,37 @@ class _DieFormPageState extends State<DieFormPage> {
     final e = widget.existing;
     String f(String k) => '${e?[k] ?? ''}'.trim();
     _name = TextEditingController(text: f('name'));
-    _machine = TextEditingController(text: f('machineType'));
-    _wire = TextEditingController(text: f('wireDiameter'));
+    _machine = f('machineType');
+    _wire = f('wireDiameter');
     _safety = TextEditingController(text: f('safetyStock'));
     _remark = TextEditingController(text: f('remark'));
+    _loadOptions();
+  }
+
+  Future<void> _loadOptions() async {
+    try {
+      final results = await Future.wait([
+        collectFieldOptions(Tables.dieInfo, 'machineType',
+            defaults: kDieMachineTypeDefaults),
+        collectFieldOptions(Tables.dieInfo, 'wireDiameter'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _machineOptions = results[0];
+        _wireOptions = results[1];
+      });
+    } catch (_) {
+      // 预选项加载失败不影响录入，保留默认
+      setState(() {
+        _machineOptions = [...kDieMachineTypeDefaults];
+        _wireOptions = [];
+      });
+    }
   }
 
   @override
   void dispose() {
     _name.dispose();
-    _machine.dispose();
-    _wire.dispose();
     _safety.dispose();
     _remark.dispose();
     super.dispose();
@@ -55,8 +85,8 @@ class _DieFormPageState extends State<DieFormPage> {
 
   Map<String, String> _collect() => {
         'name': _name.text.trim(),
-        'machineType': _machine.text.trim(),
-        'wireDiameter': _wire.text.trim(),
+        'machineType': _machine.trim(),
+        'wireDiameter': _wire.trim(),
         'safetyStock': _safety.text.trim(),
         'remark': _remark.text.trim(),
       };
@@ -65,17 +95,23 @@ class _DieFormPageState extends State<DieFormPage> {
   bool get _unchangedFromExisting {
     if (!_isEdit) return false;
     final e = widget.existing;
-    return dieUniqueKey(_name.text.trim(), _machine.text.trim(),
-            _wire.text.trim()) ==
-        dieUniqueKey('${e?['name'] ?? ''}', '${e?['machineType'] ?? ''}',
-            '${e?['wireDiameter'] ?? ''}');
+    return dieUniqueKey(
+          _name.text.trim(),
+          _machine.trim(),
+          _wire.trim(),
+        ) ==
+        dieUniqueKey(
+          '${e?['name'] ?? ''}',
+          '${e?['machineType'] ?? ''}',
+          '${e?['wireDiameter'] ?? ''}',
+        );
   }
 
   /// 实时重复检测：完全重复（阻止）/ 近似重复（提示，可继续）。
   Future<DieDuplicateMatch?> _detectDuplicate() async {
     if (_name.text.trim().isEmpty ||
-        _machine.text.trim().isEmpty ||
-        _wire.text.trim().isEmpty ||
+        _machine.trim().isEmpty ||
+        _wire.trim().isEmpty ||
         _unchangedFromExisting) {
       return null;
     }
@@ -101,12 +137,8 @@ class _DieFormPageState extends State<DieFormPage> {
               _textField(_name, label: '名称 *', hint: '例如：M3 牙板',
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? '请输入名称' : null),
-              _textField(_machine, label: '机型 *', hint: '例如：3010',
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? '请输入机型' : null),
-              _textField(_wire, label: '线径 *', hint: '例如：3.0',
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? '请输入线径' : null),
+              _machinePicker(),
+              _wirePicker(),
               _textField(_safety, label: '安全库存', hint: '例如：10'),
               _textField(_remark, label: '备注', hint: '选填'),
             ]),
@@ -132,6 +164,32 @@ class _DieFormPageState extends State<DieFormPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _machinePicker() {
+    return SearchablePickerField(
+      displayText: _machine,
+      items: _machineOptions,
+      allowCreate: true,
+      labelText: '机型 *',
+      hintText: '请选择或输入机型',
+      requiredMessage: '请输入机型',
+      onSelected: (v) => setState(() => _machine = v),
+      validator: (v) => (_machine.trim().isEmpty) ? '请输入机型' : null,
+    );
+  }
+
+  Widget _wirePicker() {
+    return SearchablePickerField(
+      displayText: _wire,
+      items: _wireOptions,
+      allowCreate: true,
+      labelText: '线径 *',
+      hintText: '请选择或输入线径',
+      requiredMessage: '请输入线径',
+      onSelected: (v) => setState(() => _wire = v),
+      validator: (v) => (_wire.trim().isEmpty) ? '请输入线径' : null,
     );
   }
 

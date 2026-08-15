@@ -11,13 +11,16 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # 中文本地化（时间选择器等系统组件汉化）
+  flutter_localizations:
+    sdk: flutter
   # 本地 SQLite（云端 Supabase 拉取后落本地供离线浏览）
   sqflite: ^2.3.0
   path: ^1.9.0
   # 应用目录
   path_provider: ^2.1.0
   # 日期/数字格式化
-  intl: ^0.19.0
+  intl: ^0.20.2
   # 同步状态持久化
   shared_preferences: ^2.2.0
   # Supabase 官方 SDK（云端真源同步）

@@ -9,6 +9,7 @@ import '../data/db_service.dart';
 import '../services/error_log.dart';
 import '../services/sync_service.dart';
 import 'business_list_page.dart';
+import 'punch_page.dart';
 import 'supabase_settings_page.dart';
 import 'theme.dart';
 
@@ -192,9 +193,12 @@ class _MorePageState extends State<MorePage> {
       subtitle: Text('共 $count 条', style: const TextStyle(color: kTextDim, fontSize: 12)),
       trailing: const Icon(Icons.chevron_right, color: kTextDim, size: 20),
       onTap: () {
-        Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => BusinessListPage(table: table, searchKey: 'name'),
-        ));
+        // 冲头有专用页面（含录入）；其余走通用列表页（皮带/主模具/剪刀/上冲含录入）
+        final page = table.name == '冲头信息表'
+            ? const PunchPage()
+            : BusinessListPage(table: table, searchKey: 'name');
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => page));
       },
     );
   }

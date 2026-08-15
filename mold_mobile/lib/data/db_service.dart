@@ -220,22 +220,64 @@ class DbService {
     String dieId, {
     String infoName = '',
     String safetyStock = '',
+  }) {
+    return recomputeStock(
+      itemIdKey: 'dieId',
+      inTable: Tables.dieIn,
+      outTable: Tables.dieOut,
+      stockTable: Tables.dieStock,
+      stockIdKey: 'dieId',
+      itemId: dieId,
+      infoName: infoName,
+      safetyStock: safetyStock,
+    );
+  }
+
+  /// 重算指定冲头的库存汇总并写回本地「冲头库存汇总」表。
+  Future<Map<String, Object?>> recomputePunchStock(
+    String punchId, {
+    String infoName = '',
+    String safetyStock = '',
+  }) {
+    return recomputeStock(
+      itemIdKey: 'punchId',
+      inTable: Tables.punchIn,
+      outTable: Tables.punchOut,
+      stockTable: Tables.punchStock,
+      stockIdKey: 'punchId',
+      itemId: punchId,
+      infoName: infoName,
+      safetyStock: safetyStock,
+    );
+  }
+
+  /// 通用库存重算：currentStock = 已到货入库合计 - 领用/使用合计
+  /// （对齐桌面端 calculate_stock），写回本地库存汇总表并返回最新行。
+  Future<Map<String, Object?>> recomputeStock({
+    required String itemIdKey,
+    required TableDef inTable,
+    required TableDef outTable,
+    required TableDef stockTable,
+    required String stockIdKey,
+    required String itemId,
+    required String infoName,
+    required String safetyStock,
   }) async {
     final db = _require();
     // 已到货入库合计
     final inRows = await db.rawQuery(
-      'SELECT quantity FROM "牙板入库记录" WHERE dieId = ? AND status = ?',
-      [dieId, '已到货'],
+      'SELECT quantity FROM "${inTable.name}" WHERE "$itemIdKey" = ? AND status = ?',
+      [itemId, '已到货'],
     );
     var totalIn = 0;
     for (final r in inRows) {
       final q = int.tryParse('${r['quantity'] ?? ''}');
       if (q != null) totalIn += q;
     }
-    // 领用合计
+    // 领用/使用合计
     final outRows = await db.rawQuery(
-      'SELECT quantity FROM "牙板领用记录" WHERE dieId = ?',
-      [dieId],
+      'SELECT quantity FROM "${outTable.name}" WHERE "$itemIdKey" = ?',
+      [itemId],
     );
     var totalOut = 0;
     for (final r in outRows) {
@@ -246,13 +288,13 @@ class DbService {
     final safety = int.tryParse(safetyStock) ?? 0;
     final status = current < safety ? '需入库' : '安全';
     final stock = <String, Object?>{
-      'dieId': dieId,
+      stockIdKey: itemId,
       'name': infoName,
       'currentStock': '$current',
       'safetyStock': safetyStock,
       'status': status,
     };
-    await insertRow(Tables.dieStock, stock);
+    await insertRow(stockTable, stock);
     return stock;
   }
 

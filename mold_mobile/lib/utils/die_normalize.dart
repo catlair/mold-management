@@ -1,4 +1,4 @@
-/// 牙板数据规范化与重复检测（对齐桌面端 Rust excel.rs / 前端 duplicateDetection.ts）。
+/// 牙板/冲头数据规范化与重复检测（对齐桌面端 Rust excel.rs / 前端 duplicateDetection.ts）。
 library;
 
 /// 全角转半角 + 常见符号归一 + 去空白 + 转小写（对齐桌面端 normalize_text）。
@@ -125,4 +125,110 @@ DieDuplicateMatch? findDieDuplicate(
   }
 
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// 冲头（Punch）规范化与重复检测
+// ---------------------------------------------------------------------------
+
+/// 冲头名称归一化（对齐桌面端 normalize_punch_name）：简写 30R → jmrm30。
+/// 仅当「数字+字母(p/b/t/f/x/r)+可选『特』」时转换，其余保持原样。
+String normalizePunchName(String? value) {
+  final normalized = normalizeText(value);
+  if (normalized.isEmpty) return normalized;
+  final chars = normalized.split('');
+  var digitCount = 0;
+  for (final ch in chars) {
+    if (RegExp(r'^[0-9]$').hasMatch(ch)) {
+      digitCount++;
+    } else {
+      break;
+    }
+  }
+  if (digitCount > 0 && digitCount < chars.length) {
+    final letter = chars[digitCount];
+    if (RegExp(r'^[pbtfxr]$').hasMatch(letter)) {
+      final suffix = chars.sublist(digitCount + 1).join();
+      if (suffix.isEmpty || suffix == '特') {
+        final number = chars.sublist(0, digitCount).join();
+        return 'jm${letter}m$number$suffix';
+      }
+    }
+  }
+  return normalized;
+}
+
+/// 冲头唯一键（名称|规格|材质），对齐桌面端 business_unique_key 的「冲头信息表」。
+String punchUniqueKey(String? name, String? spec, String? material) {
+  return [
+    normalizePunchName(name),
+    normalizeDimension(spec),
+    normalizeText(material),
+  ].join('|');
+}
+
+/// 在已有冲头列表（含 id）中查找重复项。排除 excludeId。
+PunchDuplicateMatch? findPunchDuplicate(
+  Map<String, Object?> candidate,
+  List<Map<String, Object?>> rows, {
+  String excludeId = '',
+}) {
+  final candName = '${candidate['name'] ?? ''}';
+  final candSpec = '${candidate['spec'] ?? ''}';
+  final candMaterial = '${candidate['material'] ?? ''}';
+  final candKey = punchUniqueKey(candName, candSpec, candMaterial);
+
+  final available = rows
+      .where((r) => '${r['id'] ?? ''}' != excludeId)
+      .toList();
+
+  // 完全重复：名称|规格|材质 归一化后一致。
+  final exact = available.cast<Map<String, Object?>>().where((r) {
+    return punchUniqueKey('${r['name'] ?? ''}', '${r['spec'] ?? ''}',
+            '${r['material'] ?? ''}') ==
+        candKey;
+  }).toList();
+  if (exact.isNotEmpty) {
+    return PunchDuplicateMatch(kind: 'exact', record: exact.first, differingFields: []);
+  }
+
+  // 近似：名称+规格相同，仅材质不同。
+  final sameNameAndSpec = available.cast<Map<String, Object?>>().where((r) {
+    return normalizePunchName('${r['name'] ?? ''}') == normalizePunchName(candName) &&
+        normalizeDimension('${r['spec'] ?? ''}') == normalizeDimension(candSpec);
+  }).toList();
+  if (sameNameAndSpec.isNotEmpty) {
+    return PunchDuplicateMatch(
+      kind: 'similar',
+      record: sameNameAndSpec.first,
+      differingFields: ['材质'],
+    );
+  }
+
+  // 近似：仅名称相同。
+  final sameName = available.cast<Map<String, Object?>>().where((r) {
+    return normalizePunchName('${r['name'] ?? ''}') == normalizePunchName(candName);
+  }).toList();
+  if (sameName.isNotEmpty) {
+    final r = sameName.first;
+    final differing = <String>[
+      if (normalizeDimension('${r['spec'] ?? ''}') != normalizeDimension(candSpec)) '规格',
+      if (normalizeText('${r['material'] ?? ''}') != normalizeText(candMaterial)) '材质',
+    ].where((s) => s.isNotEmpty).toList();
+    return PunchDuplicateMatch(kind: 'similar', record: r, differingFields: differing);
+  }
+
+  return null;
+}
+
+/// 冲头重复匹配结果。
+class PunchDuplicateMatch {
+  final String kind; // 'exact' | 'similar'
+  final Map<String, Object?> record;
+  final List<String> differingFields;
+  const PunchDuplicateMatch({
+    required this.kind,
+    required this.record,
+    required this.differingFields,
+  });
 }
