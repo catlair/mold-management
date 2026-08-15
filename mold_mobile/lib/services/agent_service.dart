@@ -126,7 +126,10 @@ class AgentService {
     AgentStreamCallback? onStream,
   }) async {
     if (!config.isConfigured) {
-      throw StateError('AI 服务未配置：请先在助手设置中填写接口地址与模型');
+      throw StateError('AI 服务未配置：请先在助手设置中选择服务或填写接口地址与模型');
+    }
+    if (config.keyRequired) {
+      throw StateError('该服务需要 API Key，请先在「AI 助手」设置中填写');
     }
     final system = await buildSystemPrompt();
     final messages = <Map<String, String>>[
