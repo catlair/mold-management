@@ -129,7 +129,18 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   void _switchToSystemMode() {
     if (!mounted) return;
     setState(() => _systemMode = true);
-    _focusNode.requestFocus();
+    // 必须等待本帧重建完成（readOnly 变为 false）后再聚焦，
+    // 否则 readOnly 的输入框聚焦不会弹出系统键盘。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focusNode.requestFocus();
+      // 部分设备在 bottom sheet 关闭后焦点系统尚未就绪，
+      // 延迟再请求一次聚焦以兜底唤起系统键盘。
+      Future<void>.delayed(const Duration(milliseconds: 150), () {
+        if (!mounted || !_systemMode) return;
+        _focusNode.requestFocus();
+      });
+    });
   }
 
   /// 切回虚拟键盘模式并弹出。
