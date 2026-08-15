@@ -26,7 +26,7 @@ pub fn update_global_config(config: SupabaseConfig) {
     }
 }
 
-fn global() -> Option<SupabaseClient> {
+pub fn global() -> Option<SupabaseClient> {
     GLOBAL.lock().unwrap().clone()
 }
 
@@ -125,6 +125,38 @@ pub fn table_name_en(sheet_name: &str) -> Option<&'static str> {
         "上冲使用记录" => "upper_punch_usage",
         "上冲-线材关联" => "upper_punch_wire_rel",
         "上冲库存汇总" => "upper_punch_stock",
+        _ => return None,
+    })
+}
+
+/// 中文表名 -> (云端序列名, ID 前缀)。与移动端 kPunchSeqByTable、schema.sql 一致。
+/// 序列名用于调用云端 next_id RPC（自愈：分配前对齐业务表最大 id）。
+fn sheet_seq(sheet_name: &str) -> Option<(&'static str, &'static str)> {
+    Some(match sheet_name {
+        "螺丝规格表" => ("screw_spec", "LS"),
+        "冲头信息表" => ("punch", "CT"),
+        "冲头入库记录" => ("punch_in", "CG"),
+        "冲头领用记录" => ("punch_out", "CL"),
+        "冲头-螺丝规格关联" => ("punch_screw_rel", "GL"),
+        "牙板信息表" => ("die", "YB"),
+        "牙板入库记录" => ("die_in", "YG"),
+        "牙板领用记录" => ("die_out", "YL"),
+        "牙板-螺丝规格关联" => ("die_screw_rel", "YL"),
+        "皮带信息表" => ("belt", "PD"),
+        "皮带入库记录" => ("belt_in", "PG"),
+        "皮带使用记录" => ("belt_usage", "PS"),
+        "主模具信息表" => ("main_mold", "ZM"),
+        "主模具入库记录" => ("main_mold_in", "ZG"),
+        "主模具使用记录" => ("main_mold_usage", "ZS"),
+        "主模具-线材关联" => ("main_mold_wire_rel", "ZL"),
+        "剪刀信息表" => ("scissor", "JD"),
+        "剪刀入库记录" => ("scissor_in", "JG"),
+        "剪刀使用记录" => ("scissor_usage", "JS"),
+        "剪刀-线材关联" => ("scissor_wire_rel", "JL"),
+        "上冲信息表" => ("upper_punch", "SC"),
+        "上冲入库记录" => ("upper_punch_in", "SG"),
+        "上冲使用记录" => ("upper_punch_usage", "SS"),
+        "上冲-线材关联" => ("upper_punch_wire_rel", "SL"),
         _ => return None,
     })
 }
@@ -411,12 +443,18 @@ impl SupabaseClient {
 
     /// 为 AI 会话消息分配下一个 ID（调用云端 next_id RPC，CH 前缀）。
     pub fn next_id_for_agent_chat(&self) -> Result<String, String> {
+        self.next_id("agent_chat", "CH")
+    }
+
+    /// 调用云端 next_id RPC 分配全局唯一 ID（跨端唯一，自愈跳过已存在号）。
+    /// [seq_name] 云端序列名（如 "screw_spec"、"punch"）；[prefix] ID 前缀（如 "LS"、"CT"）。
+    pub fn next_id(&self, seq_name: &str, prefix: &str) -> Result<String, String> {
         let cfg = self.cfg();
         if !cfg.is_configured() {
             return Err("Supabase 未配置".to_string());
         }
         let url = format!("{}/rest/v1/rpc/next_id", cfg.url.trim_end_matches('/'));
-        let body = json!({ "p_seq": "agent_chat", "p_prefix": "CH" });
+        let body = json!({ "p_seq": seq_name, "p_prefix": prefix });
         let resp = self
             .inner
             .client
@@ -436,6 +474,16 @@ impl SupabaseClient {
             return Err("next_id 返回空".to_string());
         }
         Ok(id)
+    }
+
+    /// 为指定业务工作表分配云端全局唯一 ID（优先云端，失败回退本地由调用方处理）。
+    /// 返回 None 表示云端不可用或未配置，调用方应回退本地序号。
+    pub fn next_id_for_sheet(&self, sheet_name: &str) -> Option<String> {
+        let (seq_name, prefix) = sheet_seq(sheet_name)?;
+        match self.next_id(seq_name, prefix) {
+            Ok(id) => Some(id),
+            Err(_) => None,
+        }
     }
 
     /// 清空 AI 助手指定会话（配合界面「清空对话」）。

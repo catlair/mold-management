@@ -901,7 +901,14 @@ fn add_row_inner(
     let conn = db::connect(file_path)?;
     let mut result = item.clone();
     if result.get("id").map(|v| v.is_empty()).unwrap_or(true) || !result.contains_key("id") {
-        result.insert("id".to_string(), generate_id(&conn, sheet_name));
+        // 优先分配云端全局唯一 ID（自愈跳过已存在号），避免本地未同步最新时
+        // 生成与云端冲突的旧号导致覆盖/数据丢失；云端不可用则回退本地序号。
+        let cloud_id = crate::supabase::global()
+            .and_then(|c| c.next_id_for_sheet(sheet_name));
+        result.insert(
+            "id".to_string(),
+            cloud_id.unwrap_or_else(|| generate_id(&conn, sheet_name)),
+        );
     }
     let all_rows = db::get_all(&conn, sheet_name)?;
     ensure_unique_record(sheet_name, &result, &all_rows, None)?;
