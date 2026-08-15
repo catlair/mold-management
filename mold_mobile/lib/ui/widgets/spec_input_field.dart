@@ -10,6 +10,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../utils/spec_normalize.dart';
 import '../theme.dart';
@@ -128,19 +129,29 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
 
   void _switchToSystemMode() {
     if (!mounted) return;
+    // 关键：先解除焦点。readOnly 的输入框点击时已获得焦点，
+    // 若不解焦直接 requestFocus 是 no-op（焦点已在节点上），系统键盘不会弹出。
+    _focusNode.unfocus();
     setState(() => _systemMode = true);
-    // 必须等待本帧重建完成（readOnly 变为 false）后再聚焦，
-    // 否则 readOnly 的输入框聚焦不会弹出系统键盘。
+    // 等待本帧重建完成（readOnly 变为 false）且焦点释放后，重新请求焦点，
+    // 触发完整 focus 流程并弹出系统键盘。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _focusNode.requestFocus();
-      // 部分设备在 bottom sheet 关闭后焦点系统尚未就绪，
-      // 延迟再请求一次聚焦以兜底唤起系统键盘。
-      Future<void>.delayed(const Duration(milliseconds: 150), () {
+      _requestSystemFocus();
+      // 兜底：底部弹窗关闭动画期间焦点系统可能未就绪，延迟再次请求。
+      Future<void>.delayed(const Duration(milliseconds: 180), () {
         if (!mounted || !_systemMode) return;
-        _focusNode.requestFocus();
+        _requestSystemFocus();
       });
     });
+  }
+
+  /// 请求焦点并强制唤起系统键盘。
+  void _requestSystemFocus() {
+    _focusNode.requestFocus();
+    // 强制唤起系统键盘（底层通道，兼容各 Flutter 版本）。
+    // 即使 focus 时序异常，也会显示与当前连接关联的系统键盘。
+    SystemChannels.textInput.invokeMethod('TextInput.show');
   }
 
   /// 切回虚拟键盘模式并弹出。
