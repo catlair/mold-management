@@ -167,6 +167,119 @@ class DbService {
     );
   }
 
+  /// 读取指定中文表全部行（供 ID 生成与重复检测）。
+  Future<List<Map<String, Object?>>> rowsOf(TableDef table) =>
+      queryAll(table);
+
+  /// 查询某表的单行（按 id）。
+  Future<Map<String, Object?>?> rowById(TableDef table, String id) async {
+    final db = _require();
+    final rows = await db.rawQuery(
+      'SELECT * FROM "${table.name}" WHERE id = ? LIMIT 1',
+      [id],
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// 插入一行（INSERT OR REPLACE，同 id 覆盖）。仅写入表定义内的列。
+  Future<void> insertRow(TableDef table, Map<String, Object?> row) async {
+    final db = _require();
+    final allowed = table.keys;
+    final filtered = row.entries.where((e) => allowed.contains(e.key)).toList();
+    if (filtered.isEmpty) return;
+    final cols = filtered.map((e) => '"${e.key}"').join(', ');
+    final placeholders = filtered.map((_) => '?').join(', ');
+    await db.rawInsert(
+      'INSERT OR REPLACE INTO "${table.name}" ($cols) VALUES ($placeholders)',
+      filtered.map((e) => e.value).toList(),
+    );
+  }
+
+  /// 删除表中指定 id 的行。
+  Future<void> deleteRow(TableDef table, String id) async {
+    final db = _require();
+    await db.rawDelete('DELETE FROM "${table.name}" WHERE id = ?', [id]);
+  }
+
+  /// 执行一条 DELETE 语句（用于清理库存汇总等场景）。
+  Future<int> rawDelete(String sql, [List<Object?>? args]) async {
+    final db = _require();
+    return db.rawDelete(sql, args);
+  }
+
+  /// 执行一条 UPDATE 语句（用于同步库存汇总名称等场景）。
+  Future<int> rawUpdate(String sql, [List<Object?>? args]) async {
+    final db = _require();
+    return db.rawUpdate(sql, args);
+  }
+
+  /// 重算指定牙板的库存汇总并写回本地「牙板库存汇总」表。
+  /// currentStock = 已到货入库数量之和 - 领用数量之和（对齐桌面端 calculate_stock）。
+  /// [infoName] 牙板名称；[safetyStock] 安全库存。返回最新 stock 行。
+  Future<Map<String, Object?>> recomputeDieStock(
+    String dieId, {
+    String infoName = '',
+    String safetyStock = '',
+  }) async {
+    final db = _require();
+    // 已到货入库合计
+    final inRows = await db.rawQuery(
+      'SELECT quantity FROM "牙板入库记录" WHERE dieId = ? AND status = ?',
+      [dieId, '已到货'],
+    );
+    var totalIn = 0;
+    for (final r in inRows) {
+      final q = int.tryParse('${r['quantity'] ?? ''}');
+      if (q != null) totalIn += q;
+    }
+    // 领用合计
+    final outRows = await db.rawQuery(
+      'SELECT quantity FROM "牙板领用记录" WHERE dieId = ?',
+      [dieId],
+    );
+    var totalOut = 0;
+    for (final r in outRows) {
+      final q = int.tryParse('${r['quantity'] ?? ''}');
+      if (q != null) totalOut += q;
+    }
+    final current = totalIn - totalOut;
+    final safety = int.tryParse(safetyStock) ?? 0;
+    final status = current < safety ? '需入库' : '安全';
+    final stock = <String, Object?>{
+      'dieId': dieId,
+      'name': infoName,
+      'currentStock': '$current',
+      'safetyStock': safetyStock,
+      'status': status,
+    };
+    await insertRow(Tables.dieStock, stock);
+    return stock;
+  }
+
+  /// 生成序号型 ID：前缀 + 4 位序号（如 YB0001）。
+  /// 序号 = 表内「前缀 + 1~4 位数字」最大值 + 1（对齐桌面端 generate_id）。
+  /// [rows] 为当前表全部行；无则传空。
+  String generateSeqId(
+    String prefix,
+    List<Map<String, Object?>> rows, {
+    String idKey = 'id',
+  }) {
+    var maxSeq = 0;
+    for (final row in rows) {
+      final id = '${row[idKey] ?? ''}';
+      if (!id.startsWith(prefix)) continue;
+      final rest = id.substring(prefix.length);
+      if (rest.isEmpty ||
+          rest.length > 4 ||
+          !RegExp(r'^\d+$').hasMatch(rest)) {
+        continue;
+      }
+      final n = int.tryParse(rest);
+      if (n != null && n > maxSeq) maxSeq = n;
+    }
+    return '$prefix${(maxSeq + 1).toString().padLeft(4, '0')}';
+  }
+
   Database _require() {
     final db = _db;
     if (db == null) {

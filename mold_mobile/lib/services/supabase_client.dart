@@ -108,4 +108,47 @@ class SupabaseClient {
     final data = await Supabase.instance.client.from('screw_spec').select('id');
     return (data as List).length;
   }
+
+  /// 判断指定中文表名是否存在对应英文表。
+  bool hasTable(String sheetName) => kTableEn.containsKey(sheetName);
+
+  /// 生成并分配下一个全局唯一 ID（调用云端 next_id RPC，跨端唯一）。
+  /// [seqName] 业务序列名（如 'die'）；[prefix] ID 前缀（如 'YB'）。
+  /// 云端不可用或 RPC 失败时返回 null，调用方可改用本地序号兜底。
+  Future<String?> nextId(String seqName, String prefix) async {
+    try {
+      await _ensure();
+      final res = await Supabase.instance.client
+          .rpc('next_id', params: {'p_seq': seqName, 'p_prefix': prefix});
+      if (res == null || res is! String || res.isEmpty) return null;
+      return res;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// upsert 单行到指定英文表（按主键 id 合并，last-write-wins）。
+  /// [columns] 只写入非空值；[updatedAt] 为 true 时附上 updated_at。
+  Future<void> upsertRow(
+    String sheetName,
+    Map<String, String> row, {
+    bool updatedAt = true,
+  }) async {
+    final tableEn = kTableEn[sheetName];
+    if (tableEn == null) throw StateError('未配置表映射: $sheetName');
+    await _ensure();
+    final payload = <String, dynamic>{...row};
+    if (updatedAt) {
+      payload['updated_at'] = DateTime.now().toUtc().toIso8601String();
+    }
+    await Supabase.instance.client.from(tableEn).upsert(payload);
+  }
+
+  /// 删除指定英文表中 id 匹配的记录。
+  Future<void> deleteRow(String sheetName, String id) async {
+    final tableEn = kTableEn[sheetName];
+    if (tableEn == null) throw StateError('未配置表映射: $sheetName');
+    await _ensure();
+    await Supabase.instance.client.from(tableEn).delete().eq('id', id);
+  }
 }

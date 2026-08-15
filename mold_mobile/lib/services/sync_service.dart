@@ -22,6 +22,12 @@ class SyncService extends ChangeNotifier {
   /// 数据版本号：每次从云端成功同步后自增，供各页面监听并刷新数据。
   int dataVersion = 0;
 
+  /// 本地录入后调用：自增版本号并通知各页面刷新数据。
+  void bumpVersion() {
+    dataVersion++;
+    notifyListeners();
+  }
+
   Future<SharedPreferences> get _sp => SharedPreferences.getInstance();
 
   Future<DateTime?> lastSyncAt() async {

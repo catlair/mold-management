@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../services/die_entry_service.dart';
 import '../services/sync_service.dart';
 import 'detail_sheet.dart';
+import 'die_form_page.dart';
+import 'die_in_form_page.dart';
+import 'die_out_form_page.dart';
 import 'theme.dart';
 
 class DiePage extends StatefulWidget {
@@ -105,7 +109,151 @@ class _DiePageState extends State<DiePage> {
           Expanded(child: _body(rows)),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _showEntryMenu,
+        backgroundColor: kPrimary,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('录入'),
+      ),
     );
+  }
+
+  /// 录入菜单：新增牙板 / 入库 / 领用。
+  void _showEntryMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('牙板录入',
+                    style: TextStyle(
+                        color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.grid_on, color: kDie),
+              title: const Text('新增牙板'),
+              subtitle: const Text('添加新的牙板主记录'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(const DieFormPage());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.south_west, color: kPrimary),
+              title: const Text('牙板入库'),
+              subtitle: const Text('记录牙板到货入库'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(const DieInFormPage());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.north_east, color: kWarn),
+              title: const Text('牙板领用'),
+              subtitle: const Text('记录牙板领用出库'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(const DieOutFormPage());
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openForm(Widget page) async {
+    final changed = await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => page));
+    if (changed == true && mounted) _load();
+  }
+
+  /// 编辑/删除已有牙板（从详情入口调用）。
+  Future<void> _editDie(Map<String, Object?> row) async {
+    final changed = await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => DieFormPage(existing: row)),
+    );
+    if (changed == true && mounted) _load();
+  }
+
+  Future<void> _deleteDie(Map<String, Object?> row) async {
+    final name = '${row['name'] ?? ''}'.trim();
+    final label = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除牙板'),
+        content: Text('确定删除「$label」？此操作不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消', style: TextStyle(color: kTextDim)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kDanger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await DieEntryService.instance.deleteDie('${row['id'] ?? ''}');
+      if (!mounted) return;
+      _toast('删除成功');
+      _load();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('删除失败：$e', error: true);
+    }
+  }
+
+  /// 长按牙板卡片：编辑 / 删除。
+  void _showCardMenu(Map<String, Object?> row) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit, color: kPrimary),
+              title: const Text('编辑牙板'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _editDie(row);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: kDanger),
+              title: const Text('删除牙板'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _deleteDie(row);
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toast(String msg, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? kDanger : kSurface,
+      duration: const Duration(seconds: 2),
+    ));
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -136,9 +284,13 @@ class _DiePageState extends State<DiePage> {
         itemCount: rows.length,
         itemBuilder: (context, i) {
           final r = rows[i];
-          return _DieCard(row: r, onTap: () {
-            showToolDetail(context, Tables.dieInfo, r);
-          });
+          return _DieCard(
+            row: r,
+            onTap: () {
+              showToolDetail(context, Tables.dieInfo, r);
+            },
+            onLongPress: () => _showCardMenu(r),
+          );
         },
       ),
     );
@@ -173,7 +325,8 @@ class _DiePageState extends State<DiePage> {
 class _DieCard extends StatelessWidget {
   final Map<String, Object?> row;
   final VoidCallback onTap;
-  const _DieCard({required this.row, required this.onTap});
+  final VoidCallback? onLongPress;
+  const _DieCard({required this.row, required this.onTap, this.onLongPress});
 
   String _s(String key) => '${row[key] ?? ''}'.trim();
 
@@ -193,6 +346,7 @@ class _DieCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Column(
