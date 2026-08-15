@@ -83,7 +83,7 @@ class SyncService extends ChangeNotifier {
       total += rows.length;
     }
 
-    progress?.call('写入本地数据库…');
+    progress?.call('备份本地数据…');
 
     // 统一使用与 main() 一致的默认数据库路径（appDir/mold-data.db），
     // 避免与启动时打开的库路径不一致导致「二次打开无内容」。
@@ -97,6 +97,9 @@ class SyncService extends ChangeNotifier {
         await DbService.instance.open(path: dbFile.path);
       }
     }
+
+    // 双保险：整表替换前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
+    await DbService.instance.backupLocalDb(keep: 10);
 
     await DbService.instance.importSupabaseData(dataByCn);
 

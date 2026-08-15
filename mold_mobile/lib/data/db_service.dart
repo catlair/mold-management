@@ -306,6 +306,39 @@ class DbService {
     return stock;
   }
 
+  /// 同步/覆盖前备份本地数据库文件（保留最近 [keep] 份）。
+  /// 双保险策略：云端拉取整表替换前先把当前本地库复制到 backups 目录，
+  /// 云端数据被误操作/损坏时仍可从本地备份恢复。
+  /// 返回备份文件路径；数据库文件不存在或备份失败返回 null。
+  Future<String?> backupLocalDb({int keep = 10}) async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final dbFile = File(p.join(dir.path, 'mold-data.db'));
+      if (!dbFile.existsSync()) return null;
+      final backupDir = Directory(p.join(dir.path, 'backups'));
+      if (!backupDir.existsSync()) await backupDir.create(recursive: true);
+      final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+      final target = p.join(backupDir.path, 'mold-data-$stamp.db');
+      // 关闭写事务的瞬时状态复制：直接文件复制（当前无并发写时足够）。
+      await dbFile.copy(target);
+      // 清理旧备份，只保留最近 keep 份。
+      final files = backupDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.db'))
+          .toList()
+        ..sort((a, b) => b.path.compareTo(a.path));
+      for (final f in files.skip(keep)) {
+        try {
+          await f.delete();
+        } catch (_) {}
+      }
+      return target;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 生成序号型 ID：前缀 + 4 位序号（如 YB0001）。
   /// 序号 = 表内「前缀 + 1~4 位数字」最大值 + 1（对齐桌面端 generate_id）。
   /// [rows] 为当前表全部行；无则传空。

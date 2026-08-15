@@ -1575,6 +1575,7 @@ async fn test_supabase_connection(state: State<'_, AppState>) -> Result<Value, S
 #[tauri::command]
 async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> {
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
     let client = state.supabase_client.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let all = excel::SHEETS
@@ -1584,6 +1585,11 @@ async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> 
         let mut result = json!({ "success": true, "tables": {}, "total": 0 });
         let mut total = 0u64;
         let mut obj = serde_json::Map::new();
+        // 双保险：云端整表替换本地前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
+        if Path::new(&file_path).exists() {
+            let backup_dir = get_backup_dir_for_file(&file_path, &config);
+            let _ = do_backup(&file_path, &backup_dir, "云端同步前备份");
+        }
         for sheet_name in &all {
             let rows = client.pull_table(sheet_name, None)?;
             // 云端为真源：整表替换本地
