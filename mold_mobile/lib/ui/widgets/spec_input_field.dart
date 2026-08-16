@@ -127,28 +127,36 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   Widget build(BuildContext context) {
     final error = widget.fieldState.errorText;
     final parsed = _parsed;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: _controller,
-          focusNode: _focusNode,
-          style: TextStyle(color: kText, fontSize: 15),
-          textInputAction: TextInputAction.done,
-          decoration: InputDecoration(
-            labelText: widget.label,
-            hintText: widget.hint,
-            errorText: error,
+    // 整个字段（输入框+快捷栏+信息区）作为同一 TapRegion：
+    // 点击组件内（如快捷栏插入符号）不触发失焦；
+    // 点击组件外部（选择器/空白处）释放焦点，触发失焦格式化 _normalizeValue，
+    // 否则焦点常驻导致格式化永不执行、键盘无法收起。
+    return TapRegion(
+      groupId: _focusNode,
+      onTapOutside: (_) => _focusNode.unfocus(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _controller,
+            focusNode: _focusNode,
+            style: TextStyle(color: kText, fontSize: 15),
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              labelText: widget.label,
+              hintText: widget.hint,
+              errorText: error,
+            ),
           ),
-        ),
-        // 公差符号快捷栏
-        _quickBar(),
-        // 信息区：解析预览 / 警告 / 文本提示
-        SizedBox(
-          height: 24,
-          child: _infoLine(parsed),
-        ),
-      ],
+          // 公差符号快捷栏
+          _quickBar(),
+          // 信息区：解析预览 / 警告 / 文本提示
+          SizedBox(
+            height: 24,
+            child: _infoLine(parsed),
+          ),
+        ],
+      ),
     );
   }
 

@@ -138,6 +138,9 @@ class _MultiSearchablePickerWidget extends StatelessWidget {
   }
 
   Future<void> _openPicker(BuildContext context) async {
+    // 先释放当前输入框焦点/键盘：否则选择器关闭后焦点会回跳到原输入框，
+    // 且 InkWell 不抢占焦点导致键盘常驻、失焦格式化不触发。
+    FocusManager.instance.primaryFocus?.unfocus();
     final picked = await showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,

@@ -791,7 +791,7 @@ fn field<'a>(record: &'a HashMap<String, String>, key: &str) -> &'a str {
     record.get(key).map(String::as_str).unwrap_or("")
 }
 
-fn business_unique_key(sheet_name: &str, record: &HashMap<String, String>) -> Option<String> {
+pub fn business_unique_key(sheet_name: &str, record: &HashMap<String, String>) -> Option<String> {
     match sheet_name {
         "冲头信息表" => Some(
             [

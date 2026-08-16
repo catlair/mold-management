@@ -312,6 +312,24 @@ pub fn delete_row(conn: &Connection, sheet_name: &str, id: &str) -> Result<bool,
     Ok(affected > 0)
 }
 
+/// 按指定列删除行（用于重建关联等场景）。返回删除行数。
+pub fn delete_where(
+    conn: &Connection,
+    sheet_name: &str,
+    column: &str,
+    value: &str,
+) -> Result<usize, String> {
+    let sql = format!(
+        "DELETE FROM {} WHERE {} = ?1",
+        sheet_table(sheet_name),
+        column_name(column)
+    );
+    let affected = conn
+        .execute(&sql, params![value])
+        .map_err(|e| format!("删除「{}」失败: {}", sheet_name, e))?;
+    Ok(affected)
+}
+
 /// 增量合并：按 id 覆盖插入（INSERT OR REPLACE），用于增量同步 upsert 云端变更行。
 pub fn upsert_rows(
     conn: &mut Connection,

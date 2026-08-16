@@ -14,6 +14,7 @@ mod webdav_sync;
 use chrono::{Local, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -3410,6 +3411,197 @@ fn apply_agent_setting(
 }
 
 /// 执行单条已归一化的 AI 变更（不负责备份与清理，由调用方统一处理）。
+/// 拆分名称列表（逗号/顿号/分号/竖线分隔）。
+fn split_tool_names(raw: &str) -> Vec<String> {
+    raw.split(|c| matches!(c, ',' | '，' | '、' | ';' | '；' | '|'))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// 按名称查找冲头/牙板（业务唯一键归一匹配），不存在则自动创建（云端+本地）。
+/// 返回 (冲头/牙板 id, 是否新建)。
+fn find_or_create_tool(
+    file_path: &str,
+    sheet_name: &str,
+    name: &str,
+) -> Result<(String, bool), String> {
+    let conn = db::connect(file_path)?;
+    let rows = db::get_all(&conn, sheet_name)?;
+    drop(conn);
+    // 用业务唯一键匹配（冲头简写/全写、牙板机型线径归一）。
+    let candidate = std::collections::HashMap::from([("name".to_string(), name.to_string())]);
+    let candidate_key = excel::business_unique_key(sheet_name, &candidate);
+    for row in &rows {
+        let key = excel::business_unique_key(sheet_name, row);
+        if key == candidate_key {
+            let id = row.get("id").cloned().unwrap_or_default();
+            if !id.is_empty() {
+                return Ok((id, false));
+            }
+        }
+    }
+    // 不存在 → 创建（名称列只填 name，其余留空由用户后续补充）
+    let mut new_row = HashMap::new();
+    new_row.insert("name".to_string(), name.to_string());
+    let created = excel::add_row(file_path, sheet_name, &new_row)?;
+    let id = created.get("id").cloned().unwrap_or_default();
+    Ok((id, true))
+}
+
+/// AI 新增螺丝规格：级联创建/查找冲头与牙板，写主表，并建立关联表。
+fn agent_add_screw_spec(
+    file_path: &str,
+    fields: &HashMap<String, String>,
+) -> Result<HashMap<String, String>, String> {
+    let punch_names = fields
+        .get("punch")
+        .map(|s| split_tool_names(s))
+        .unwrap_or_default();
+    let die_names = fields
+        .get("die")
+        .map(|s| split_tool_names(s))
+        .unwrap_or_default();
+
+    let mut created = Vec::new();
+    let mut punch_ids = Vec::new();
+    for name in &punch_names {
+        let (id, is_new) = find_or_create_tool(file_path, "冲头信息表", name)?;
+        punch_ids.push(id);
+        if is_new {
+            created.push(format!("冲头「{}」", name));
+        }
+    }
+    let mut die_ids = Vec::new();
+    for name in &die_names {
+        let (id, is_new) = find_or_create_tool(file_path, "牙板信息表", name)?;
+        die_ids.push(id);
+        if is_new {
+            created.push(format!("牙板「{}」", name));
+        }
+    }
+
+    // 写螺丝主表：punch/die 保留名称文本（供显示）。
+    let mut screw = fields.clone();
+    if punch_names.is_empty() {
+        screw.remove("punch");
+    } else {
+        screw.insert("punch".to_string(), punch_names.join("、"));
+    }
+    if die_names.is_empty() {
+        screw.remove("die");
+    } else {
+        screw.insert("die".to_string(), die_names.join("、"));
+    }
+    let mut result = excel::add_row(file_path, "螺丝规格表", &screw)?;
+    let screw_id = result.get("id").cloned().unwrap_or_default();
+
+    // 建立关联（云端 + 本地，复用 add_row 的双写）。
+    let mut punch_rel = Vec::new();
+    for pid in &punch_ids {
+        let mut rel = HashMap::new();
+        rel.insert("punchId".to_string(), pid.clone());
+        rel.insert("screwSpecId".to_string(), screw_id.clone());
+        punch_rel.push(rel);
+    }
+    for rel in punch_rel {
+        let _ = excel::add_row(file_path, "冲头-螺丝规格关联", &rel);
+    }
+    let mut die_rel = Vec::new();
+    for did in &die_ids {
+        let mut rel = HashMap::new();
+        rel.insert("dieId".to_string(), did.clone());
+        rel.insert("screwSpecId".to_string(), screw_id.clone());
+        die_rel.push(rel);
+    }
+    for rel in die_rel {
+        let _ = excel::add_row(file_path, "牙板-螺丝规格关联", &rel);
+    }
+
+    if !created.is_empty() {
+        result.insert(
+            "agentExtra".to_string(),
+            format!("自动创建：{}", created.join("、")),
+        );
+    }
+    Ok(result)
+}
+
+/// AI 更新螺丝规格：若 punch/die 名称变化，级联创建/查找工具并重建关联。
+fn agent_update_screw_spec(
+    file_path: &str,
+    id: &str,
+    fields: &HashMap<String, String>,
+) -> Result<HashMap<String, String>, String> {
+    let punch_names = fields
+        .get("punch")
+        .map(|s| split_tool_names(s))
+        .unwrap_or_default();
+    let die_names = fields
+        .get("die")
+        .map(|s| split_tool_names(s))
+        .unwrap_or_default();
+
+    let mut created = Vec::new();
+    let mut punch_ids = Vec::new();
+    for name in &punch_names {
+        let (pid, is_new) = find_or_create_tool(file_path, "冲头信息表", name)?;
+        punch_ids.push(pid);
+        if is_new {
+            created.push(format!("冲头「{}」", name));
+        }
+    }
+    let mut die_ids = Vec::new();
+    for name in &die_names {
+        let (did, is_new) = find_or_create_tool(file_path, "牙板信息表", name)?;
+        die_ids.push(did);
+        if is_new {
+            created.push(format!("牙板「{}」", name));
+        }
+    }
+
+    // 更新主表字段（punch/die 保留名称文本）。
+    let mut screw = fields.clone();
+    if punch_names.is_empty() {
+        screw.remove("punch");
+    } else {
+        screw.insert("punch".to_string(), punch_names.join("、"));
+    }
+    if die_names.is_empty() {
+        screw.remove("die");
+    } else {
+        screw.insert("die".to_string(), die_names.join("、"));
+    }
+    let mut result = excel::update_row(file_path, "螺丝规格表", id, &screw)?;
+
+    // 重建关联：先删旧关联，再建新关联。
+    let conn = db::connect(file_path)?;
+    let _ = db::delete_where(&conn, "冲头-螺丝规格关联", "screwSpecId", id);
+    let _ = db::delete_where(&conn, "牙板-螺丝规格关联", "screwSpecId", id);
+    drop(conn);
+    for pid in &punch_ids {
+        let mut rel = HashMap::new();
+        rel.insert("punchId".to_string(), pid.clone());
+        rel.insert("screwSpecId".to_string(), id.to_string());
+        let _ = excel::add_row(file_path, "冲头-螺丝规格关联", &rel);
+    }
+    for did in &die_ids {
+        let mut rel = HashMap::new();
+        rel.insert("dieId".to_string(), did.clone());
+        rel.insert("screwSpecId".to_string(), id.to_string());
+        let _ = excel::add_row(file_path, "牙板-螺丝规格关联", &rel);
+    }
+
+    if !created.is_empty() {
+        result.insert(
+            "agentExtra".to_string(),
+            format!("自动创建：{}", created.join("、")),
+        );
+    }
+    Ok(result)
+}
+
 fn apply_one_normalized_change(
     state: &State<AppState>,
     file_path: &str,
@@ -3517,7 +3709,15 @@ fn apply_one_normalized_change(
         })
         .collect();
     let result = match operation {
+        "add" if table == "螺丝规格表" => serde_json::to_value(
+            agent_add_screw_spec(file_path, &map)?,
+        )
+        .unwrap_or(json!({})),
         "add" => serde_json::to_value(excel::add_row(file_path, table, &map)?).unwrap_or(json!({})),
+        "update" if table == "螺丝规格表" => serde_json::to_value(
+            agent_update_screw_spec(file_path, id, &map)?,
+        )
+        .unwrap_or(json!({})),
         "update" => serde_json::to_value(excel::update_row(file_path, table, id, &map)?)
             .unwrap_or(json!({})),
         "delete" => {
@@ -3555,9 +3755,12 @@ fn apply_agent_changes(state: State<AppState>, changes: Vec<Value>) -> Result<Va
     }
     let backup_dir = get_backup_dir_for_file(&file_path, &config);
     do_backup(&file_path, &backup_dir, "AI 批量变更前备份")?;
+    // 去重：螺丝规格 add 已通过级联创建/关联冲头牙板，过滤掉同批同名
+    // 冲头/牙板 add，避免重复创建导致「AI 声称成功但数据不一致」。
+    let filtered_changes = dedupe_agent_changes(&changes);
     let mut applied: Vec<Value> = Vec::new();
     let mut failed: Vec<Value> = Vec::new();
-    for (index, change) in changes.iter().enumerate() {
+    for (index, change) in filtered_changes.iter().enumerate() {
         let outcome = normalize_agent_change(&file_path, change)
             .and_then(|normalized| apply_one_normalized_change(&state, &file_path, &normalized));
         match outcome {
@@ -3620,6 +3823,44 @@ mod tests {
         assert!(is_managed_backup_path(&current));
         assert!(!is_managed_backup_path(&legacy_seconds));
         assert!(!is_managed_backup_path(&legacy_old_format));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn agent_add_screw_spec_creates_missing_punch_and_links() {
+        // 新建临时数据库
+        let root =
+            std::env::temp_dir().join(format!("mold-agent-screw-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("mold-data.db").to_string_lossy().to_string();
+        let conn = db::connect(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        drop(conn);
+
+        let mut fields = HashMap::new();
+        fields.insert("name".to_string(), "M3x8 螺丝".to_string());
+        fields.insert("punch".to_string(), "JMP M20".to_string());
+        fields.insert("die".to_string(), "M3-24".to_string());
+
+        let result = agent_add_screw_spec(&db_path, &fields).unwrap();
+        assert!(!result.get("id").unwrap_or(&String::new()).is_empty());
+
+        // 冲头应被自动创建
+        let conn = db::connect(&db_path).unwrap();
+        let punches = db::get_all(&conn, "冲头信息表").unwrap();
+        assert_eq!(punches.len(), 1);
+        assert_eq!(punches[0].get("name").map(String::as_str), Some("JMP M20"));
+        // 牙板应被自动创建
+        let dies = db::get_all(&conn, "牙板信息表").unwrap();
+        assert_eq!(dies.len(), 1);
+        assert_eq!(dies[0].get("name").map(String::as_str), Some("M3-24"));
+        // 关联应建立
+        let punch_rels = db::get_all(&conn, "冲头-螺丝规格关联").unwrap();
+        assert_eq!(punch_rels.len(), 1);
+        assert_eq!(punch_rels[0].get("screwSpecId"), result.get("id"));
+        let die_rels = db::get_all(&conn, "牙板-螺丝规格关联").unwrap();
+        assert_eq!(die_rels.len(), 1);
+        drop(conn);
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -563,6 +563,9 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: (_) => setState(() {}),
       validator: validator,
+      // 点击输入框外部（选择器/空白处）时收起焦点与键盘。
+      onTapOutside: (_) =>
+          FocusManager.instance.primaryFocus?.unfocus(),
     );
   }
 }

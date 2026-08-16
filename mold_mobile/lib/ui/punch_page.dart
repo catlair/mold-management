@@ -75,8 +75,9 @@ class _PunchPageState extends State<PunchPage> {
     return _rows
         .where((r) =>
             rowMatches(r, kw, fields: ['name', 'spec', 'material', 'id']) ||
-            // 冲头简写↔全写兼容：搜「20P」能命中「JMP M20」。
-            matchPunchNames('${r['name'] ?? ''}', kw))
+            // 冲头简写↔全写兼容 + 部分包含：搜「20P」能命中「JMP M20-5」。
+            // 与选择器（screw_spec_form_page）用同一 punchNameContains，保持行为一致。
+            punchNameContains('${r['name'] ?? ''}', kw))
         .toList();
   }
 
