@@ -536,3 +536,63 @@ alter table public.attachments_meta enable row level security;
 insert into storage.buckets (id, name, public)
 values ('mold-attachments', 'mold-attachments', true)
 on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 12. updated_at 自动更新触发器（同步正确性的基石）
+-- ---------------------------------------------------------------------------
+-- 所有带 updated_at 的业务表，UPDATE 时自动刷新 updated_at = now()。
+-- 这样无论变更来自桌面端推送、移动端推送、还是直接 SQL，时间戳都准确，
+-- 增量拉取（updated_at > 上次同步水位）才不会漏掉被编辑过的行。
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+    new.updated_at := now();
+    return new;
+end;
+$$;
+
+-- 幂等：先清理本脚本曾创建的触发器，再对带 updated_at 的业务表统一重建。
+do $$
+declare
+    t text;
+begin
+    for t in
+        select c.relname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r'
+          and exists (
+              select 1 from pg_trigger tr
+              where tr.tgrelid = c.oid and tr.tgname = 'trg_' || c.relname || '_updated'
+          )
+    loop
+        execute format('drop trigger if exists %I on public.%I',
+            'trg_' || t || '_updated', t);
+    end loop;
+end;
+$$;
+
+do $$
+declare
+    t text;
+begin
+    for t in
+        select c.relname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        join pg_attribute a on a.attrelid = c.oid
+        where n.nspname = 'public'
+          and c.relkind = 'r'
+          and a.attname = 'updated_at'
+          and not a.attisdropped
+    loop
+        execute format(
+            'create trigger trg_%s_updated before update on public.%I
+             for each row execute function public.set_updated_at()',
+            t, t
+        );
+    end loop;
+end;
+$$;

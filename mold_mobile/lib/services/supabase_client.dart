@@ -75,12 +75,18 @@ class SupabaseClient {
 
   Future<void> _ensure() => ensureInitialized();
 
-  /// 拉取单张表全部数据（camelCase 列名）。
-  Future<List<Map<String, String>>> pullTable(String sheetName) async {
+  /// 拉取单张表数据（camelCase 列名）。
+  /// [since] 非空时增量拉取：只取 updated_at 严格大于 since 的行（增量同步）。
+  Future<List<Map<String, String>>> pullTable(
+      String sheetName, {String? since}) async {
     final tableEn = kTableEn[sheetName];
     if (tableEn == null) return const [];
     await _ensure();
-    final data = await Supabase.instance.client.from(tableEn).select();
+    var query = Supabase.instance.client.from(tableEn).select();
+    if (since != null && since.isNotEmpty) {
+      query = query.gt('updated_at', since);
+    }
+    final data = await query;
     final out = <Map<String, String>>[];
     for (final item in data) {
       final row = <String, String>{};

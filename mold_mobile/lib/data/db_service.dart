@@ -221,6 +221,34 @@ class DbService {
     await db.rawDelete('DELETE FROM "${table.name}" WHERE id = ?', [id]);
   }
 
+  /// 批量按 id 覆盖插入（增量同步 upsert 语义）：与 [insertRow] 同列过滤，
+  /// 忽略 updated_at 等云端同步字段。
+  Future<void> upsertRows(
+      String tableName, List<Map<String, String>> rows) async {
+    final db = _require();
+    final allowed = _allowedKeys(tableName);
+    final quotedTable = '"$tableName"';
+    final tx = await db.transaction();
+    try {
+      for (final row in rows) {
+        if (row.isEmpty) continue;
+        final filtered =
+            row.entries.where((e) => allowed.contains(e.key)).toList();
+        if (filtered.isEmpty) continue;
+        final cols = filtered.map((e) => '"${e.key}"').join(', ');
+        final placeholders = filtered.map((_) => '?').join(', ');
+        await tx.rawInsert(
+          'INSERT OR REPLACE INTO $quotedTable ($cols) VALUES ($placeholders)',
+          filtered.map((e) => e.value).toList(),
+        );
+      }
+      await tx.commit();
+    } catch (e) {
+      await tx.rollback();
+      rethrow;
+    }
+  }
+
   /// 执行一条 DELETE 语句（用于清理库存汇总等场景）。
   Future<int> rawDelete(String sql, [List<Object?>? args]) async {
     final db = _require();

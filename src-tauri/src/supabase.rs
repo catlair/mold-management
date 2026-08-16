@@ -218,6 +218,11 @@ impl SupabaseClient {
         *self.inner.config.lock().unwrap() = config;
     }
 
+    /// 当前是否已配置可用（url 与密钥均非空）。
+    pub fn is_configured(&self) -> bool {
+        self.cfg().is_configured()
+    }
+
     fn cfg(&self) -> SupabaseConfig {
         self.inner.config.lock().unwrap().clone()
     }
@@ -396,7 +401,7 @@ impl SupabaseClient {
                     }
                 }
             }
-            map.remove("updated_at");
+            // 保留 updated_at（增量同步需用它计算水位；写入本地表时会被 schema 过滤丢弃）。
             out.push(map);
         }
         Ok(out)

@@ -13,6 +13,7 @@ src-tauri/target-*/
 artifacts/
 .dev
 data/backups/
+backup-design-v2/
 data/*.xlsx
 data/*.json
 data/*.md

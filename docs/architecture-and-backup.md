@@ -4,7 +4,7 @@
 > 同步时序与已知坑位，防止 AI 协作中因上下文丢失导致前后行为不一致。
 > **任何改动涉及同步/ID/备份时，请先阅读本文档。**
 
-- 最后更新：2026-08-15
+- 最后更新：2026-08-16（schema v2 增量同步）
 - 项目根：`c:/Users/Administrator/mold-management`
 - PC 端：Tauri 2 + Vue 3（`src/`、`src-tauri/`）
 - 移动端：Flutter（`mold_mobile/`）
@@ -208,24 +208,44 @@ python scripts/supabase_mgmt.py exec scripts/fix_id_sequences.sql
 
 ## 5. 同步机制
 
-### 5.1 PC 端（`src-tauri/src/supabase.rs` + `lib.rs`）
+> **2026-08-16 起改为增量同步**（schema v2）。核心前提：云端业务表已部署
+> `updated_at` 自动更新触发器（`supabase/migrate_incremental_sync.sql`），
+> 任何写入（PC 推送 / 移动端推送 / 直接 SQL）都会自动刷新 `updated_at`，
+> 增量拉取（`updated_at > 水位`）才不会漏行。
 
-- **拉取** `pull_supabase_now`：遍历全部表 → `pull_table(sheet_name, None)` → `db::replace_all` 整表替换本地。**2026-08-15 起：同步前先 `do_backup`**。
-- **推送** `push_change`/`push_row`：本地改动写 outbox 后推送云端（`merge-duplicates` 覆盖）。
-- **AI 会话/记忆/知识库**：Agent 相关走云端优先（`agent_conversation_store` 等）。
-- 本地是副本，云端是真源。
+### 5.1 云端 schema v2（增量同步基石）
 
-### 5.2 移动端（`SyncService.syncFromSupabase`）
+- 所有带 `updated_at` 的业务表新增 `BEFORE UPDATE` 触发器（`set_updated_at()`）。
+- 迁移脚本 `supabase/migrate_incremental_sync.sql`：建触发器 + **存量行 updated_at 重置为 now()**。
+- `supabase/schema.sql` 已含同样的触发器逻辑，新库直接建表即带。
 
-- 遍历 `kTableEn` 全部表 → `pullTable` 拉取 → `importSupabaseData` **整表替换**本地 SQLite。
-- **2026-08-15 起：整表替换前先 `backupLocalDb()`**。
+### 5.2 PC 端（`src-tauri/src/supabase.rs` + `lib.rs`）
+
+- **增量拉取** `sync_from_cloud`（启动自动同步调用）：
+  - 无水位（首次）→ `pull_table(sheet, None)` 全量拉取 + 记录水位 `last_sync_at`（meta 表）。
+  - 有水位 → 每表拉 `updated_at > 水位` 的行 → `upsert_rows` 按 id 覆盖合并 → 水位推进到本次最新 `updated_at`。
+  - **删除很少见**：增量不感知云端已删行；删除靠手动「拉取云端到本地」全量按钮（`pull_supabase_now`）收敛。
+- **手动全量** `pull_supabase_now`：遍历全部表 → `pull_table(sheet_name, None)` → `db::replace_all` 整表替换本地。同步前先 `do_backup`。
+- **推送** `push_change`/`push_row`：本地改动写成功后推送云端（`merge-duplicates` 覆盖，payload 不带 `updated_at`，由云端触发器刷新）。
+- **推送失败重试**：云端推送失败入 outbox 表（`src-tauri/src/outbox.rs`），启动自动重放 + 设置页「补推待同步」按钮。
+- **启动自动同步**：`RunEvent::Ready` 延迟 2 秒异步执行——先重放 outbox，确认无未同步改动（pending==0）才增量拉取，防覆盖本地未同步内容。
+- AI 会话/记忆/知识库：Agent 相关走云端优先（`agent_conversation_store` 等）。
+
+### 5.3 移动端（`SyncService.syncFromSupabase`）
+
+- **增量优先**：
+  - 无水位（首次）→ `pullTable` 全量拉取 → `importSupabaseData` 整表替换。
+  - 有水位 → 每表 `pullTable(since: watermark)` 增量拉取 → `upsertRows` 按 id 覆盖合并 → 水位推进。
+  - 水位存 SharedPreferences `last_sync_at`。
+- **同步前先 `backupLocalDb()`**（2026-08-15 起）。
 - 录入/编辑：`upsertRow`（云端 upsert）→ 成功后本地 `insertRow`（`INSERT OR REPLACE`）。
 - 数据版本号 `dataVersion` 自增触发各页面刷新。
 
-### 5.3 同步一致性注意
+### 5.4 同步一致性注意
 
-- **云端永远是真源**，本地整表替换意味着「云端有的会覆盖本地，云端删的本地也会删」。
-- 因此**任何对云端数据的批量操作前，必须先在 PC 端或云端做备份**。
+- **云端永远是真源**。增量同步是「云端新增/修改 → 本地合并」，不做删除对账；
+  云端已删的行由手动全量拉取收敛。
+- **任何对云端数据的批量操作前，必须先在 PC 端或云端做备份**。
 
 ---
 

@@ -189,8 +189,11 @@ gh release create v0.2.0 mold-management-arm64.apk ^
 
 ---
 
-## 8. 根目录参考文档（历史功能说明）
+## 8. 参考文档（功能说明）
 
-- `overview.md` — 螺丝附件与标注功能实施概览
-- `anti-duplicate-design.md` — 冲头/牙板防重复设计
-- `backup-table-column-layout-overview.md` / `column-resize-overview.md` / `fixed-operation-columns-overview.md` / `table-row-hover-fix-overview.md` / `page-management-dark-theme-overview.md` — 桌面端各功能实现说明
+统一收拢在 `docs/` 下：
+
+- `docs/architecture-and-backup.md` — 双端架构、数据流、备份策略、同步时序
+- `docs/features/screw-attachments.md` — 螺丝附件与标注功能实施概览
+- `docs/features/punch-die-deduplication.md` — 冲头/牙板防重复设计
+- `docs/features/backup-table-layout.md` / `table-column-resize.md` / `fixed-operation-columns.md` / `table-row-hover.md` / `page-dark-theme.md` — 桌面端各功能实现说明

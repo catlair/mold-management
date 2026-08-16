@@ -1572,6 +1572,37 @@ async fn test_supabase_connection(state: State<'_, AppState>) -> Result<Value, S
     .map_err(|e| format!("执行 Supabase 连接测试失败: {}", e))?
 }
 
+/// 从云端拉取全部业务表并替换本地（云端为真源）。返回拉取到的行数统计。
+fn pull_supabase_to_local(
+    client: &supabase::SupabaseClient,
+    file_path: &str,
+    config: &Config,
+) -> Result<Value, String> {
+    let all = excel::SHEETS
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>();
+    let mut result = json!({ "success": true, "tables": {}, "total": 0 });
+    let mut total = 0u64;
+    let mut obj = serde_json::Map::new();
+    // 双保险：云端整表替换本地前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
+    if Path::new(file_path).exists() {
+        let backup_dir = get_backup_dir_for_file(file_path, config);
+        let _ = do_backup(file_path, &backup_dir, "云端同步前备份");
+    }
+    for sheet_name in &all {
+        let rows = client.pull_table(sheet_name, None)?;
+        // 云端为真源：整表替换本地
+        let mut conn = db::connect(file_path)?;
+        db::replace_all(&mut conn, sheet_name, &rows)?;
+        total += rows.len() as u64;
+        obj.insert(sheet_name.to_string(), json!(rows.len()));
+    }
+    result["tables"] = Value::Object(obj);
+    result["total"] = json!(total);
+    Ok(result)
+}
+
 /// 从云端拉取全部业务表并合并到本地 SQLite（云端为真源）。
 #[tauri::command]
 async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> {
@@ -1579,32 +1610,100 @@ async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> 
     let config = state.config.lock().map_err(|e| e.to_string())?.clone();
     let client = state.supabase_client.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let all = excel::SHEETS
-            .iter()
-            .map(|(name, _)| *name)
-            .collect::<Vec<_>>();
-        let mut result = json!({ "success": true, "tables": {}, "total": 0 });
-        let mut total = 0u64;
-        let mut obj = serde_json::Map::new();
-        // 双保险：云端整表替换本地前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
-        if Path::new(&file_path).exists() {
-            let backup_dir = get_backup_dir_for_file(&file_path, &config);
-            let _ = do_backup(&file_path, &backup_dir, "云端同步前备份");
-        }
-        for sheet_name in &all {
-            let rows = client.pull_table(sheet_name, None)?;
-            // 云端为真源：整表替换本地
-            let mut conn = db::connect(&file_path)?;
-            db::replace_all(&mut conn, sheet_name, &rows)?;
-            total += rows.len() as u64;
-            obj.insert(sheet_name.to_string(), json!(rows.len()));
-        }
-        result["tables"] = Value::Object(obj);
-        result["total"] = json!(total);
-        Ok::<Value, String>(result)
+        pull_supabase_to_local(&client, &file_path, &config)
     })
     .await
     .map_err(|e| format!("执行 Supabase 拉取失败: {}", e))?
+}
+
+/// 增量同步：从云端拉取自上次水位以来变更的行，合并到本地。
+/// - 无水位（首次）→ 全量拉取 + 记录水位
+/// - 有水位 → 每表拉 `updated_at > 水位` 的行 upsert
+/// 删除很少见：不做删除对账，云端已删的行由「手动拉取云端到本地」全量同步清理。
+fn sync_from_cloud(
+    client: &supabase::SupabaseClient,
+    file_path: &str,
+) -> Result<Value, String> {
+    let conn = db::connect(file_path)?;
+    let watermark = db::meta_get(&conn, "last_sync_at")?;
+    drop(conn);
+    let all = excel::SHEETS
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>();
+    let mut total = 0u64;
+    let mut obj = serde_json::Map::new();
+    let mut max_updated: Option<String> = None;
+
+    for sheet_name in &all {
+        let rows = client.pull_table(sheet_name, watermark.as_deref())?;
+        total += rows.len() as u64;
+        obj.insert(sheet_name.to_string(), json!(rows.len()));
+        if !rows.is_empty() {
+            let mut conn = db::connect(file_path)?;
+            db::upsert_rows(&mut conn, sheet_name, &rows)?;
+        }
+        // 记录本次同步中云端最新的 updated_at 作为新水位。
+        for row in &rows {
+            if let Some(ts) = row.get("updated_at") {
+                if max_updated.as_deref().map_or(true, |cur| ts.as_str() > cur) {
+                    max_updated = Some(ts.clone());
+                }
+            }
+        }
+    }
+
+    // 更新水位（仅当有变更行或尚未建立水位时推进）。
+    if max_updated.is_some() || watermark.is_none() {
+        let conn = db::connect(file_path)?;
+        if let Some(ts) = &max_updated {
+            let _ = db::meta_set(&conn, "last_sync_at", ts);
+        } else if watermark.is_none() {
+            // 首次全量拉取但云端为空表时，水位置为 now，避免每次启动都重复全量拉。
+            let now = chrono::Utc::now().to_rfc3339();
+            let _ = db::meta_set(&conn, "last_sync_at", &now);
+        }
+    }
+    let mut result = json!({ "success": true, "total": total, "incremental": watermark.is_some() });
+    result["tables"] = Value::Object(obj);
+    Ok(result)
+}
+
+/// 启动时自动从云端拉取最新数据（桌面端为主端，上云即实时同步）。
+/// 安全策略：先重放本地待推送队列（outbox），仅当本地改动已全部上云
+/// （pending == 0）才拉取合并；否则本地有未同步的改动，跳过拉取防覆盖丢失。
+fn auto_pull_supabase(file_path: &str) {
+    let Some(client) = supabase::global() else {
+        return;
+    };
+    if !client.is_configured() {
+        return;
+    }
+    // 先补推本地未上云的改动。
+    match outbox::retry_all(file_path) {
+        Ok((_, remain)) if remain > 0 => {
+            eprintln!("启动自动同步跳过：仍有 {} 条本地改动未推送云端，防止拉取覆盖丢失。", remain);
+            return;
+        }
+        Ok(_) => {}
+        Err(error) => {
+            eprintln!("启动自动同步失败（outbox 重放错误）: {}", error);
+            return;
+        }
+    }
+    // 本地改动已全部上云，从云端增量拉取最新数据合并到本地。
+    match sync_from_cloud(&client, file_path) {
+        Ok(result) => {
+            eprintln!(
+                "启动自动同步完成：共 {} 行，增量模式 {}",
+                result["total"],
+                result["incremental"]
+            );
+        }
+        Err(error) => {
+            eprintln!("启动自动同步拉取失败（云端不可用），保留本地数据: {}", error);
+        }
+    }
 }
 
 /// 重放本地待推送队列（outbox）：上次云端推送失败的变更在此补推。
@@ -3731,6 +3830,18 @@ pub fn run() {
                             if let Err(error) = upload_webdav_snapshot(&state, false) {
                                 eprintln!("启动 WebDAV 同步失败: {}", error);
                             }
+                        }
+                    });
+                }
+                // 桌面端为主端：启动即从云端拉取最新数据（先补推本地改动，确认无
+                // 未同步内容后才整表拉取，避免覆盖丢失）。与 WebDAV 上传错开。
+                {
+                    let app = app_handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        if let Some(state) = app.try_state::<AppState>() {
+                            let fp = state.file_path.lock().unwrap().clone();
+                            auto_pull_supabase(&fp);
                         }
                     });
                 }

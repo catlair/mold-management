@@ -1,7 +1,7 @@
 use crate::excel;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -312,6 +312,62 @@ pub fn delete_row(conn: &Connection, sheet_name: &str, id: &str) -> Result<bool,
     Ok(affected > 0)
 }
 
+/// 增量合并：按 id 覆盖插入（INSERT OR REPLACE），用于增量同步 upsert 云端变更行。
+pub fn upsert_rows(
+    conn: &mut Connection,
+    sheet_name: &str,
+    rows: &[HashMap<String, String>],
+) -> Result<(), String> {
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启事务失败: {}", e))?;
+    for row in rows {
+        insert_row(&tx, sheet_name, row)?;
+    }
+    tx.commit()
+        .map_err(|e| format!("提交「{}」增量合并失败: {}", sheet_name, e))?;
+    Ok(())
+}
+
+/// 删除对账：删除本地存在但云端已无的 id 行（云端为真源）。
+pub fn prune_absent_ids(
+    conn: &mut Connection,
+    sheet_name: &str,
+    cloud_ids: &HashSet<String>,
+) -> Result<usize, String> {
+    let keys = column_keys(sheet_name);
+    if !keys.contains(&"id") {
+        return Ok(0);
+    }
+    let local_ids: Vec<String> = {
+        let sql = format!("SELECT {} FROM {}", column_name("id"), sheet_table(sheet_name));
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("读取「{}」id 集合失败: {}", sheet_name, e))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("读取「{}」id 集合失败: {}", sheet_name, e))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| format!("解析「{}」id 失败: {}", sheet_name, e))?);
+        }
+        out
+    };
+    let missing: Vec<String> = local_ids
+        .into_iter()
+        .filter(|id| !cloud_ids.contains(id))
+        .collect();
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启事务失败: {}", e))?;
+    for id in &missing {
+        delete_row(&tx, sheet_name, id)?;
+    }
+    tx.commit()
+        .map_err(|e| format!("提交「{}」删除对账失败: {}", sheet_name, e))?;
+    Ok(missing.len())
+}
+
 /// 整表替换（独立事务）。
 pub fn replace_all(
     conn: &mut Connection,
@@ -426,6 +482,24 @@ pub fn content_sha256(db_path: &str) -> Result<String, String> {
         hasher.update([0xfe]);
     }
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// 读取 meta 键值（不存在返回 None）。
+pub fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>, String> {
+    let sql = "SELECT value FROM meta WHERE key = ?1";
+    conn.query_row(sql, params![key], |row| row.get(0))
+        .optional()
+        .map_err(|e| format!("读取元数据「{}」失败: {}", key, e))
+}
+
+/// 写入 meta 键值。
+pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![key, value],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("写入元数据「{}」失败: {}", key, e))
 }
 
 /// 收敛 WAL 文件：执行 TRUNCATE checkpoint，把 WAL 合并回主库并清空 -wal 文件。
@@ -668,6 +742,71 @@ mod tests {
         }
         assert_eq!(max_sequential_id(&conn, "冲头信息表", "CT").unwrap(), 33);
         assert_eq!(max_sequential_id(&conn, "冲头信息表", "LS").unwrap(), 0);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn meta_get_set_roundtrip() {
+        let path = temp_db_path("meta");
+        let conn = connect(&path).unwrap();
+        init_schema(&conn).unwrap();
+        assert!(meta_get(&conn, "last_sync_at").unwrap().is_none());
+        meta_set(&conn, "last_sync_at", "2026-08-16T10:00:00Z").unwrap();
+        assert_eq!(
+            meta_get(&conn, "last_sync_at").unwrap().as_deref(),
+            Some("2026-08-16T10:00:00Z")
+        );
+        // 覆盖写入
+        meta_set(&conn, "last_sync_at", "2026-08-16T11:00:00Z").unwrap();
+        assert_eq!(
+            meta_get(&conn, "last_sync_at").unwrap().as_deref(),
+            Some("2026-08-16T11:00:00Z")
+        );
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn upsert_rows_inserts_and_replaces_by_id() {
+        let path = temp_db_path("upsert");
+        let mut conn = connect(&path).unwrap();
+        init_schema(&conn).unwrap();
+        let mut row = HashMap::new();
+        row.insert("id".to_string(), "LS0001".to_string());
+        row.insert("name".to_string(), "M3x8".to_string());
+        upsert_rows(&mut conn, "螺丝规格表", &[row.clone()]).unwrap();
+        // 同名 id 新值覆盖（增量同步 upsert 语义）
+        row.insert("name".to_string(), "M3x10".to_string());
+        upsert_rows(&mut conn, "螺丝规格表", &[row]).unwrap();
+        let all = get_all(&conn, "螺丝规格表").unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].get("name").map(String::as_str), Some("M3x10"));
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn prune_absent_ids_removes_only_missing_rows() {
+        let path = temp_db_path("prune");
+        let mut conn = connect(&path).unwrap();
+        init_schema(&conn).unwrap();
+        for id in ["LS0001", "LS0002", "LS0003"] {
+            let mut row = HashMap::new();
+            row.insert("id".to_string(), id.to_string());
+            row.insert("name".to_string(), format!("N{}", id));
+            insert_row(&conn, "螺丝规格表", &row).unwrap();
+        }
+        // 云端只剩 LS0001、LS0003（LS0002 已删）
+        let cloud: HashSet<String> = ["LS0001", "LS0003"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let removed = prune_absent_ids(&mut conn, "螺丝规格表", &cloud).unwrap();
+        assert_eq!(removed, 1);
+        let all = get_all(&conn, "螺丝规格表").unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|r| r.get("id").map(String::as_str) != Some("LS0002")));
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }
