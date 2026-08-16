@@ -52,6 +52,9 @@ class MoldMobileApp extends StatelessWidget {
           theme: buildLightTheme(),
           darkTheme: buildDarkTheme(),
           themeMode: mode,
+          // 关闭主题切换动画：全局颜色 getter 是立即跳变的，
+          // Material 组件若做渐变过渡会导致切换瞬间黑白混色（过渡期）。
+          themeAnimationDuration: Duration.zero,
           home: const HomeShell(),
         );
       },
