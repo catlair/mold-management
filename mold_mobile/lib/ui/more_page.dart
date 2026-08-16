@@ -1,15 +1,11 @@
-/// 更多页：业务模块入口 + 云端同步 + 关于。
+/// 更多页：云端同步 + 外观主题 + 错误日志 + 关于。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/constants.dart';
-import '../data/db_service.dart';
 import '../services/error_log.dart';
 import '../services/sync_service.dart';
-import 'business_list_page.dart';
-import 'punch_page.dart';
 import 'supabase_settings_page.dart';
 import 'theme.dart';
 
@@ -25,7 +21,6 @@ class MorePage extends StatefulWidget {
 const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '');
 
 class _MorePageState extends State<MorePage> {
-  Map<String, int> _counts = {};
   bool _supabaseConfigured = false;
 
   @override
@@ -36,15 +31,8 @@ class _MorePageState extends State<MorePage> {
 
   Future<void> _refresh() async {
     final s = await SyncService.instance.loadSupabaseCredential();
-    Map<String, int> counts = {};
-    if (DbService.instance.hasDatabase) {
-      try {
-        counts = await DbService.instance.overviewCounts();
-      } catch (_) {}
-    }
     if (!mounted) return;
     setState(() {
-      _counts = counts;
       _supabaseConfigured = s != null;
     });
   }
@@ -57,24 +45,6 @@ class _MorePageState extends State<MorePage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
         children: [
-          _section('业务模块'),
-          Card(
-            child: Column(
-              children: [
-                _moduleTile('冲头管理', Tables.punchInfo, Icons.gesture),
-                _divider(),
-                _moduleTile('皮带管理', Tables.beltInfo, Icons.linear_scale),
-                _divider(),
-                _moduleTile(
-                    '主模具管理', Tables.mainMoldInfo, Icons.precision_manufacturing),
-                _divider(),
-                _moduleTile('剪刀管理', Tables.scissorInfo, Icons.content_cut),
-                _divider(),
-                _moduleTile('上冲管理', Tables.upperPunchInfo, Icons.vertical_align_top),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
           _section('设置'),
           Card(
             child: Column(
@@ -252,23 +222,4 @@ class _MorePageState extends State<MorePage> {
   }
 
   Widget _divider() => const Divider(height: 1, indent: 52);
-
-  Widget _moduleTile(String label, TableDef table, IconData icon) {
-    final count = _counts[table.name] ?? 0;
-    return ListTile(
-      leading: Icon(icon, color: kPrimary),
-      title: Text(label,
-          style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-      subtitle: Text('共 $count 条', style: TextStyle(color: kTextDim, fontSize: 12)),
-      trailing: Icon(Icons.chevron_right, color: kTextDim, size: 20),
-      onTap: () {
-        // 冲头有专用页面（含录入）；其余走通用列表页（皮带/主模具/剪刀/上冲含录入）
-        final page = table.name == '冲头信息表'
-            ? const PunchPage()
-            : BusinessListPage(table: table, searchKey: 'name');
-        Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => page));
-      },
-    );
-  }
 }
