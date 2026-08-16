@@ -204,17 +204,15 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
     final items = widget.items;
     if (_kw.trim().isEmpty) return items;
     final k = normalizeSearch(_kw);
+    // 调用方提供语义匹配器（如冲头简写↔全写）时，完全由它决定命中
+    // （调用方自行控制匹配范围，如只匹配名称）；否则退回文本包含匹配。
+    if (widget.matchFilter != null) {
+      return items.where((item) => widget.matchFilter!(item, _kw)).toList();
+    }
     return items.where((item) {
       final text = widget.searchTextOf != null
           ? widget.searchTextOf!(item)
           : widget.labelOf(item);
-      // 若调用方提供了语义匹配器（如冲头简写↔全写），优先用它判断，
-      // 否则退回文本包含匹配。
-      if (widget.matchFilter != null) {
-        if (widget.matchFilter!(item, _kw)) {
-          return true;
-        }
-      }
       return normalizeSearch(text).contains(k);
     }).toList();
   }

@@ -440,6 +440,14 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       hintText: '多选牙板，可输入新值',
       initialValue: _dieNames,
       onChanged: (v) => setState(() => _dieNames = v),
+      // 搜索只匹配名称字段（机型/线径不参与命中）。
+      matchFilter: (item, keyword) {
+        final row = (item as Map?) ?? const {};
+        final name = '${row['name'] ?? ''}'.trim();
+        final k = normalizeSearch(keyword);
+        if (k.isEmpty) return true;
+        return normalizeSearch(name).contains(k);
+      },
     );
   }
 
