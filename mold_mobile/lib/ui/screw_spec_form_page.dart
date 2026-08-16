@@ -396,12 +396,12 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       hintText: '多选冲头，可输入新值',
       initialValue: _punchNames,
       onChanged: (v) => setState(() => _punchNames = v),
-      // 搜索兼容简写↔全写：搜「20P」能命中「JMP M20」。
-      // 只比较名称字段（规格/材质不参与简写匹配；名称本身可能是全写含空格）。
+      // 搜索兼容简写↔全写 + 模糊包含：搜「20」「20P」「M20」「JMP」均能命中「JMP M20」。
+      // 只比较名称字段（规格/材质不参与命中；名称本身可能是全写含空格）。
       matchFilter: (item, keyword) {
         final row = (item as Map?) ?? const {};
         final name = '${row['name'] ?? ''}'.trim();
-        return matchPunchNames(name, keyword);
+        return punchNameContains(name, keyword);
       },
     );
   }

@@ -240,21 +240,36 @@ String punchShortDisplay(String? name) {
   return punchToShortCode(raw) ?? raw;
 }
 
-/// 搜索用归一键（只用于匹配容错，不用于显示）：规则转简写后统一小写，
-/// 使 20P / 20p / JMP M20 / jmp m20 归并为同一搜索键；无法识别则小写化原样。
-String _punchSearchKey(String name) {
-  final raw = name.trim();
-  if (raw.isEmpty) return '';
-  final short = punchToShortCode(raw) ?? raw;
-  return short.toLowerCase();
+/// 冲头名称搜索匹配（模糊匹配 + 简写/全写兼容 + 大小写容错）：
+/// 名称 JMP M20 同时按全写（jmp m20）与简写（20p）参与「包含」判断，
+/// 关键字命中任一形式即通过。如 20 / 20P / 20p / M20 / JMP / jmp m20 均命中。
+/// 无法识别的名称按原样小写包含匹配。空关键字视为全部命中。
+bool punchNameContains(String? name, String? keyword) {
+  final raw = name?.trim() ?? '';
+  final kw = keyword?.trim() ?? '';
+  if (raw.isEmpty) return false;
+  if (kw.isEmpty) return true;
+  final k = normalizeSearch(kw);
+  // 名称的两种形式：全写（如 jmp m20）与简写（如 20p）
+  final full = normalizeSearch(punchToFullName(raw) ?? raw);
+  final short = normalizeSearch(punchToShortCode(raw) ?? raw);
+  // 关键字的两种形式：简写（20p）与全写（jmp m20）
+  final kShort = normalizeSearch(punchToShortCode(kw) ?? kw);
+  final kFull = normalizeSearch(punchToFullName(kw) ?? kw);
+  return full.contains(k) ||
+      full.contains(kShort) ||
+      short.contains(k) ||
+      short.contains(kFull);
 }
 
-/// 判断两个冲头名称是否匹配（搜索用途，大小写容错）：
+/// 判断两个冲头名称是否等价（搜索用途，大小写容错）：
 /// 20P / 20p / JMP M20 / jmp m20 均等价命中；无法识别按小写原样比较。
+/// 与 [punchNameContains] 的区别：此处要求整串等价，不做部分包含。
 bool matchPunchNames(String a, String b) {
-  final ka = _punchSearchKey(a);
-  final kb = _punchSearchKey(b);
-  return ka.isNotEmpty && kb.isNotEmpty && ka == kb;
+  if (a.isEmpty || b.isEmpty) return false;
+  final sa = normalizeSearch(punchToShortCode(a) ?? a);
+  final sb = normalizeSearch(punchToShortCode(b) ?? b);
+  return sa.isNotEmpty && sb.isNotEmpty && sa == sb;
 }
 
 /// 冲头唯一键（名称|规格|材质），对齐桌面端 business_unique_key 的「冲头信息表」。
