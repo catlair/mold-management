@@ -173,12 +173,14 @@ String normalizePunchName(String? value) {
 // ---------------------------------------------------------------------------
 
 /// 简写 → 全写：30R → JMR M30, 30R特 → JMR M30 特, 40P-5 → JMP M40-5
+/// 属性后缀保留原始大小写（60T D=14.5 → JMT M60 D=14.5，D 不得小写化）。
 String? punchToFullName(String? shortCode) {
-  final trimmed = normalizeText(shortCode);
-  if (trimmed.isEmpty) return null;
-  final match =
-      RegExp(r'^(\d+)([pbtfxr])(?:(特)|([-×x*×].*)|(?:\s+(.+)))?$', caseSensitive: false)
-          .firstMatch(trimmed);
+  final raw = shortCode?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  final match = RegExp(
+          r'^(\d+)([pbtfxr])(?:(特)|([-×x*×].*)|(?:\s+(.+)))?$',
+          caseSensitive: false)
+      .firstMatch(raw);
   if (match == null) return null;
   final num = match.group(1)!;
   final letter = match.group(2)!;
@@ -194,11 +196,13 @@ String? punchToFullName(String? shortCode) {
 }
 
 /// 全写 → 简写：JMR M30 → 30R, JMR M30 特 → 30R特, JMP M40-5 → 40P-5
+/// 属性后缀保留原始大小写（JMT M60 D=14.5 → 60T D=14.5，D 不得小写化）。
 String? punchToShortCode(String? fullName) {
-  final trimmed = normalizeText(fullName);
-  if (trimmed.isEmpty) return null;
+  final raw = fullName?.trim() ?? '';
+  if (raw.isEmpty) return null;
   final match =
-      RegExp(r'^jm([pbtfxr])\s*m(\d+)(.*)$', caseSensitive: false).firstMatch(trimmed);
+      RegExp(r'^jm([pbtfxr])\s*m(\d+)(.*)$', caseSensitive: false)
+          .firstMatch(raw);
   if (match == null) return null;
   final letter = match.group(1)!;
   final num = match.group(2)!;
@@ -206,31 +210,37 @@ String? punchToShortCode(String? fullName) {
   if (tail.isEmpty) return '$num${letter.toUpperCase()}';
   if (tail == '特') return '$num${letter.toUpperCase()}特';
   if (RegExp(r'^[-×x*×]').hasMatch(tail)) {
-    return '$num${letter.toUpperCase()}${tail}';
+    return '$num${letter.toUpperCase()}$tail';
   }
   return '$num${letter.toUpperCase()} $tail';
 }
 
-/// 判断两个冲头名称是否匹配（兼容简写和全写）。
-bool matchPunchNames(String a, String b) {
-  if (a.isEmpty || b.isEmpty) return false;
-  final na = a.trim();
-  final nb = b.trim();
-  if (na == nb) return true;
-  final aFull = punchToFullName(na);
-  if (aFull != null && aFull == nb) return true;
-  final bFull = punchToFullName(nb);
-  if (bFull != null && bFull != null && na == bFull) return true;
-  final aShort = punchToShortCode(na);
-  final bShort = punchToShortCode(nb);
-  if (aShort != null && bShort != null && aShort == bShort) return true;
-  return false;
+/// 把冲头名称统一为标准简写（兼容简写与全写，头型字母固定大写）：
+/// 20P / 20p / JMP M20 / jmp m20 → 20P；无法识别的返回原样。
+String punchCanonicalShort(String? name) {
+  final raw = name?.trim() ?? '';
+  if (raw.isEmpty) return '';
+  // 已是简写（数字+头型字母开头）→ 先转全写再回简写，规整大写。
+  if (RegExp(r'^\d+[pbtfxr](?:\D.*)?$', caseSensitive: false).hasMatch(raw)) {
+    final full = punchToFullName(raw);
+    if (full != null) return punchToShortCode(full) ?? raw;
+    return raw;
+  }
+  return punchToShortCode(raw) ?? raw;
 }
 
-/// 显示用简写：全写转简写，无法简写则返回原样。
+/// 判断两个冲头名称是否匹配（兼容简写和全写、大小写不敏感）。
+/// 统一转标准简写后比较：20P / 20p / JMP M20 / jmp m20 均等价。
+bool matchPunchNames(String a, String b) {
+  if (a.isEmpty || b.isEmpty) return false;
+  return punchCanonicalShort(a) == punchCanonicalShort(b) &&
+      punchCanonicalShort(a).isNotEmpty;
+}
+
+/// 显示用简写：统一转标准简写（JMP M20 → 20P，20p → 20P），无法简写返回原样。
 String punchShortDisplay(String? name) {
-  final short = punchToShortCode(name);
-  return short ?? (normalizeText(name).isEmpty ? '' : name!.trim());
+  final short = punchCanonicalShort(name);
+  return short.isNotEmpty ? short : '';
 }
 
 /// 冲头唯一键（名称|规格|材质），对齐桌面端 business_unique_key 的「冲头信息表」。
