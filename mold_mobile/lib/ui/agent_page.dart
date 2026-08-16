@@ -590,7 +590,7 @@ class _AgentPageState extends State<AgentPage> {
         builder: (ctx) => _SessionSheet(
           sessions: _sessions,
           currentId: _currentSessionId,
-          onNew: () => Navigator.pop(ctx, _SessionAction.newSession),
+          onNew: () => Navigator.pop(ctx, _SessionAction.newSession()),
           onSwitch: (id) => Navigator.pop(ctx, _SessionAction.switchTo(id)),
           onDelete: (s) async {
             Navigator.pop(ctx);
