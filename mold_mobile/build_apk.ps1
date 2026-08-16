@@ -32,7 +32,13 @@ $flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
 $args = @("build", "apk", "--release",
           "--dart-define=SUPABASE_URL=$url",
           "--dart-define=SUPABASE_KEY=$key")
-# AI 助手配置（可选）：.dev 中有 AGENT_ENDPOINT / AGENT_MODEL / AGENT_API_KEY 才注入
+
+$vLine = Select-String -Path "C:/Users/Administrator/mold-management/mold_mobile/pubspec.yaml" -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
+if ($vLine) {
+    $appVer = $vLine.Matches[0].Groups[1].Value
+    $args += "--dart-define=APP_VERSION=$appVer"
+    Write-Host "inject APP_VERSION=$appVer"
+}
 $agentEndpoint = $env["AGENT_ENDPOINT"]
 if ($agentEndpoint) {
     $args += "--dart-define=AGENT_ENDPOINT=$agentEndpoint"
