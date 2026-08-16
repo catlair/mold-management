@@ -399,6 +399,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               rows: _punches,
               fallback: _s('punch'),
               emptyHint: '无关联冲头',
+              noneTitle: '无需冲头',
+              noneHint: '该螺丝无需额外冲头',
               itemBuilder: (r) => _punchTile(r),
             ),
             const SizedBox(height: 10),
@@ -409,6 +411,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               rows: _dies,
               fallback: _s('die'),
               emptyHint: '无关联牙板',
+              noneTitle: '无需牙板',
+              noneHint: '该螺丝无需额外牙板',
               itemBuilder: (r) => _dieTile(r),
             ),
             const SizedBox(height: 10),
@@ -525,10 +529,15 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     required List<Map<String, Object?>> rows,
     required String fallback,
     required String emptyHint,
+    // 当主表配置为「无」（无需）时：表头改为「无需冲头/无需牙板」，
+    // 内容提示「该螺丝无需额外冲头/牙板」，与「无关联(未配置)」明确区分。
+    required String noneTitle,
+    required String noneHint,
     required Widget Function(Map<String, Object?>) itemBuilder,
   }) {
+    final isNone = fallback == '无';
     final hasRows = rows.isNotEmpty;
-    final hasFallback = fallback.isNotEmpty && fallback != '无';
+    final hasFallback = fallback.isNotEmpty && !isNone;
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
@@ -539,7 +548,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               children: [
                 Icon(icon, color: color, size: 18),
                 const SizedBox(width: 6),
-                Text(title,
+                Text(isNone ? noneTitle : title,
                     style: const TextStyle(
                         color: kText,
                         fontSize: 15,
@@ -568,6 +577,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _fallbackTile(fallback),
+              )
+            else if (isNone)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(noneHint,
+                    style: const TextStyle(color: kTextDim, fontSize: 13)),
               )
             else
               Padding(

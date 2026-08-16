@@ -26,7 +26,7 @@
         <ConfigurableTable field="headType" title="头型" width="120" sortable :filters="headTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
           <template #default="{ row }">
-            <span v-if="row.punch === NONE_OPTION">无</span>
+            <span v-if="row.punch === NONE_OPTION">无需冲头</span>
             <el-link v-else-if="row.punch" type="primary" :underline="false" @click="showPunchDialog(row)">{{ row.punch }}</el-link>
             <span v-else class="unselected-text">未选择</span>
           </template>
@@ -34,7 +34,7 @@
         <ConfigurableTable field="threadType" title="牙型" width="120" sortable :filters="threadTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="die" title="牙板" width="120" sortable>
           <template #default="{ row }">
-            <span v-if="row.die === NONE_OPTION">无</span>
+            <span v-if="row.die === NONE_OPTION">无需牙板</span>
             <el-link v-else-if="row.die" type="success" :underline="false" @click="showDieDialog(row)">{{ row.die }}</el-link>
             <span v-else class="unselected-text">未选择</span>
           </template>
@@ -102,7 +102,7 @@
           <el-col :span="12">
             <el-form-item label="冲头" prop="punch">
               <el-select v-model="form.punch" placeholder="请选择冲头" filterable allow-create multiple collapse-tags style="width: 100%" @change="handleNoneSelection('punch', $event)">
-                <el-option label="无" :value="NONE_OPTION" />
+                <el-option label="无需冲头" :value="NONE_OPTION" />
                 <el-option v-for="item in punchOptions" :key="item.name" :label="item.name" :value="item.name">
                   <span>{{ item.name }}</span>
                   <span style="float: right; color: #8492a6; font-size: 12px">{{ item.specs }}</span>
@@ -124,7 +124,7 @@
           <el-col :span="12">
             <el-form-item label="牙板" prop="die">
               <el-select v-model="form.die" placeholder="请选择牙板" filterable allow-create multiple collapse-tags style="width: 100%" @change="handleNoneSelection('die', $event)">
-                <el-option label="无" :value="NONE_OPTION" />
+                <el-option label="无需牙板" :value="NONE_OPTION" />
                 <el-option v-for="item in dieOptions" :key="item.id" :label="item.label" :value="item.value">
                   <span>{{ item.shortName }}</span>
                   <span v-if="item.specs" style="float: right; color: #8492a6; font-size: 12px">{{ item.specs }}</span>
