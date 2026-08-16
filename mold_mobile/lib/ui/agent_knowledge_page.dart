@@ -68,11 +68,11 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除', style: TextStyle(color: kWarn)),
+            child: Text('删除', style: TextStyle(color: kWarn)),
           ),
         ],
       ),
@@ -96,10 +96,10 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
         children: [
           Expanded(
             child: _loading
-                ? const Center(
+                ? Center(
                     child: CircularProgressIndicator(color: kPrimary))
                 : _items.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Text('暂无内容，下方添加知识条目。',
                             style: TextStyle(color: kTextDim)),
                       )
@@ -137,13 +137,13 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(entry,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           color: kText,
                                           fontSize: 13.5,
                                           height: 1.6)),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline,
+                                  icon: Icon(Icons.delete_outline,
                                       color: kTextDim, size: 20),
                                   onPressed: () => _remove(entry),
                                 ),
@@ -155,7 +155,7 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: kSurface,
               border: Border(top: BorderSide(color: kBorder)),
             ),
@@ -167,12 +167,12 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
                   Expanded(
                     child: TextField(
                       controller: _input,
-                      style: const TextStyle(color: kText, fontSize: 14),
+                      style: TextStyle(color: kText, fontSize: 14),
                       minLines: 1,
                       maxLines: 3,
                       decoration: InputDecoration(
                         hintText: '输入要保存的知识，例如：ST2.0 最接近 ST1.9 与 ST2.2',
-                        hintStyle: const TextStyle(color: kTextDim),
+                        hintStyle: TextStyle(color: kTextDim),
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 10),

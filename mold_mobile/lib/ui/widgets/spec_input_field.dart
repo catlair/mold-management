@@ -133,7 +133,7 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
         TextField(
           controller: _controller,
           focusNode: _focusNode,
-          style: const TextStyle(color: kText, fontSize: 15),
+          style: TextStyle(color: kText, fontSize: 15),
           textInputAction: TextInputAction.done,
           decoration: InputDecoration(
             labelText: widget.label,
@@ -175,7 +175,7 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
               ),
               alignment: Alignment.center,
               child: Text(key,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: kPrimary,
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600)),
@@ -191,18 +191,18 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     if (parsed.warning != null) {
       return Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: kWarn, size: 14),
+          Icon(Icons.warning_amber_rounded, color: kWarn, size: 14),
           const SizedBox(width: 4),
           Expanded(
             child: Text(parsed.warning!,
-                style: const TextStyle(color: kWarn, fontSize: 12),
+                style: TextStyle(color: kWarn, fontSize: 12),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         ],
       );
     }
     if (parsed.kind == SpecKind.text && raw.trim().isNotEmpty) {
-      return const Align(
+      return Align(
         alignment: Alignment.centerLeft,
         child: Text('将以原文保存（未识别为尺寸/公差格式）',
             style: TextStyle(color: kTextDim, fontSize: 12)),
@@ -211,12 +211,12 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     if (parsed.display.isNotEmpty && raw.trim() != parsed.display) {
       return Row(
         children: [
-          const Text('将保存为',
+          Text('将保存为',
               style: TextStyle(color: kTextDim, fontSize: 12)),
           const SizedBox(width: 6),
           Expanded(
             child: Text(parsed.display,
-                style: const TextStyle(
+                style: TextStyle(
                     color: kPrimary, fontSize: 12, fontWeight: FontWeight.w600),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
           ),

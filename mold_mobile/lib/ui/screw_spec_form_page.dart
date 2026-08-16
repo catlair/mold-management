@@ -512,7 +512,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('返回修改', style: TextStyle(color: kTextDim)),
+            child: Text('返回修改', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -558,7 +558,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   }) {
     return TextFormField(
       controller: c,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       maxLines: multiline ? 3 : 1,
       decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: (_) => setState(() {}),
@@ -604,12 +604,12 @@ class _DuplicateBanner extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.warning_amber_rounded, color: kWarn, size: 18),
+              Icon(Icons.warning_amber_rounded, color: kWarn, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '检测到 ${dup.reasons.length} 处重复，保存前请确认',
-                  style: const TextStyle(color: kWarn, fontSize: 13),
+                  style: TextStyle(color: kWarn, fontSize: 13),
                 ),
               ),
             ],

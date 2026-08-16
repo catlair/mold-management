@@ -109,7 +109,7 @@ class _GenericFormPageState extends State<GenericFormPage> {
     final isRemark = c.key == 'remark';
     return TextFormField(
       controller: controller,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       keyboardType:
           isSafety ? TextInputType.number : TextInputType.text,
       maxLines: isRemark ? 3 : 1,

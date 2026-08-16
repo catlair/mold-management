@@ -68,7 +68,7 @@ class _PunchInFormPageState extends State<PunchInFormPage> {
       backgroundColor: kBg,
       appBar: AppBar(title: const Text('冲头入库')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kPrimary))
+          ? Center(child: CircularProgressIndicator(color: kPrimary))
           : Form(
               key: _formKey,
               child: ListView(
@@ -144,9 +144,9 @@ class _PunchInFormPageState extends State<PunchInFormPage> {
   Widget _dateField() {
     return TextFormField(
       controller: _orderDate,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       readOnly: true,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         labelText: '入库时间 *',
         suffixIcon: Icon(Icons.calendar_today, color: kTextDim, size: 18),
       ),
@@ -158,7 +158,7 @@ class _PunchInFormPageState extends State<PunchInFormPage> {
     return DropdownButtonFormField<String>(
       initialValue: _status,
       isExpanded: true,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       dropdownColor: kSurface,
       decoration: const InputDecoration(labelText: '到货状态'),
       items: _statusOptions
@@ -239,7 +239,7 @@ class _PunchInFormPageState extends State<PunchInFormPage> {
   }) {
     return TextFormField(
       controller: c,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       keyboardType: number ? TextInputType.number : TextInputType.text,
       decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: (_) => setState(() {}),

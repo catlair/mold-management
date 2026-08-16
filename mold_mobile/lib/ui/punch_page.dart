@@ -92,14 +92,14 @@ class _PunchPageState extends State<PunchPage> {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: TextField(
               controller: _search,
-              style: const TextStyle(color: kText),
+              style: TextStyle(color: kText),
               decoration: InputDecoration(
                 hintText: '搜索名称 / 规格 / 材质',
-                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                prefixIcon: Icon(Icons.search, color: kTextDim),
                 suffixIcon: _kw.isEmpty
                     ? null
                     : IconButton(
-                        icon: const Icon(Icons.clear, color: kTextDim),
+                        icon: Icon(Icons.clear, color: kTextDim),
                         onPressed: () {
                           _search.clear();
                           setState(() => _kw = '');
@@ -130,8 +130,8 @@ class _PunchPageState extends State<PunchPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text('冲头录入',
@@ -140,7 +140,7 @@ class _PunchPageState extends State<PunchPage> {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.gesture, color: kPunch),
+              leading: Icon(Icons.gesture, color: kPunch),
               title: const Text('新增冲头'),
               subtitle: const Text('添加新的冲头主记录'),
               onTap: () {
@@ -149,7 +149,7 @@ class _PunchPageState extends State<PunchPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.south_west, color: kPrimary),
+              leading: Icon(Icons.south_west, color: kPrimary),
               title: const Text('冲头入库'),
               subtitle: const Text('记录冲头到货入库'),
               onTap: () {
@@ -158,7 +158,7 @@ class _PunchPageState extends State<PunchPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.north_east, color: kWarn),
+              leading: Icon(Icons.north_east, color: kWarn),
               title: const Text('冲头领用'),
               subtitle: const Text('记录冲头领用出库'),
               onTap: () {
@@ -188,7 +188,7 @@ class _PunchPageState extends State<PunchPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.edit, color: kPrimary),
+              leading: Icon(Icons.edit, color: kPrimary),
               title: const Text('编辑冲头'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -196,7 +196,7 @@ class _PunchPageState extends State<PunchPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.delete_outline, color: kDanger),
+              leading: Icon(Icons.delete_outline, color: kDanger),
               title: const Text('删除冲头'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -228,7 +228,7 @@ class _PunchPageState extends State<PunchPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: kDanger),
@@ -260,18 +260,18 @@ class _PunchPageState extends State<PunchPage> {
 
   Widget _body(List<Map<String, Object?>> rows) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: kPrimary));
+      return Center(child: CircularProgressIndicator(color: kPrimary));
     }
     if (_error.isNotEmpty) {
       return _errorView();
     }
     if (rows.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Text('暂无数据', style: TextStyle(color: kTextDim)),
           ],
         ),
@@ -303,12 +303,12 @@ class _PunchPageState extends State<PunchPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline, color: kWarn, size: 40),
+          Icon(Icons.error_outline, color: kWarn, size: 40),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32),
             child: Text(_error,
-                style: const TextStyle(color: kTextDim),
+                style: TextStyle(color: kTextDim),
                 textAlign: TextAlign.center),
           ),
           const SizedBox(height: 12),
@@ -358,14 +358,14 @@ class _PunchCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(name,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: kText,
                             fontSize: 15.5,
                             fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
-                  const Icon(Icons.chevron_right, color: kTextDim, size: 22),
+                  Icon(Icons.chevron_right, color: kTextDim, size: 22),
                 ],
               ),
               if (spec.isNotEmpty || material.isNotEmpty) ...[
@@ -379,8 +379,8 @@ class _PunchCard extends StatelessWidget {
                   ],
                 ),
               ],
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Divider(color: kBorder, height: 1),
               ),
               Row(
@@ -427,7 +427,7 @@ class _PunchCard extends StatelessWidget {
         border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
       ),
       child: Text(text,
-          style: const TextStyle(
+          style: TextStyle(
               color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
     );
   }
@@ -438,7 +438,7 @@ class _PunchCard extends StatelessWidget {
         children: [
           TextSpan(
               text: '$label ',
-              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+              style: TextStyle(color: kTextDim, fontSize: 12.5)),
           TextSpan(
               text: value,
               style: TextStyle(

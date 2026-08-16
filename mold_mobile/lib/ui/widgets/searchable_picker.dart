@@ -110,7 +110,7 @@ class _SearchablePickerWidget extends StatelessWidget {
               labelText: labelText,
               hintText: hintText,
               errorText: error,
-              suffixIcon: const Icon(Icons.arrow_drop_down, color: kTextDim),
+              suffixIcon: Icon(Icons.arrow_drop_down, color: kTextDim),
             ),
             child: Text(
               displayText.isEmpty ? hintText : displayText,
@@ -211,14 +211,14 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
                   Expanded(
                     child: Text(
                       '选择${widget.labelText.replaceAll(' *', '')}',
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: kText,
                           fontSize: 16,
                           fontWeight: FontWeight.w600),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: kTextDim),
+                    icon: Icon(Icons.close, color: kTextDim),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -229,14 +229,14 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
               child: TextField(
                 controller: _search,
                 autofocus: true,
-                style: const TextStyle(color: kText),
+                style: TextStyle(color: kText),
                 decoration: InputDecoration(
                   hintText: '搜索…',
-                  prefixIcon: const Icon(Icons.search, color: kTextDim),
+                  prefixIcon: Icon(Icons.search, color: kTextDim),
                   suffixIcon: _kw.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(Icons.clear, color: kTextDim),
+                          icon: Icon(Icons.clear, color: kTextDim),
                           onPressed: () {
                             _search.clear();
                             setState(() => _kw = '');
@@ -246,7 +246,7 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
                 onChanged: (v) => setState(() => _kw = v.trim()),
               ),
             ),
-            const Divider(color: kBorder, height: 1),
+            Divider(color: kBorder, height: 1),
             Expanded(
               child: filtered.isEmpty
                   ? _emptyView()
@@ -261,10 +261,10 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
                         return ListTile(
                           title: Text(
                             widget.labelOf(item),
-                            style: const TextStyle(color: kText),
+                            style: TextStyle(color: kText),
                           ),
                           trailing: selected
-                              ? const Icon(Icons.check,
+                              ? Icon(Icons.check,
                                   color: kPrimary, size: 20)
                               : null,
                           onTap: () => Navigator.of(context).pop(value),
@@ -274,13 +274,13 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
             ),
             // 自由输入模式：底部提供「使用输入的新值」
             if (widget.allowCreate && _kw.trim().isNotEmpty) ...[
-              const Divider(color: kBorder, height: 1),
+              Divider(color: kBorder, height: 1),
               ListTile(
-                leading: const Icon(Icons.add_circle_outline,
+                leading: Icon(Icons.add_circle_outline,
                     color: kPrimary, size: 20),
                 title: Text(
                   '使用「${_kw.trim()}」',
-                  style: const TextStyle(color: kPrimary),
+                  style: TextStyle(color: kPrimary),
                 ),
                 onTap: () => Navigator.of(context).pop(_kw.trim()),
               ),
@@ -296,14 +296,14 @@ class _SearchPickerSheetState extends State<_SearchPickerSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.search_off, color: kTextDim, size: 40),
+          Icon(Icons.search_off, color: kTextDim, size: 40),
           const SizedBox(height: 8),
-          const Text('无匹配项', style: TextStyle(color: kTextDim)),
+          Text('无匹配项', style: TextStyle(color: kTextDim)),
           if (widget.allowCreate && _kw.trim().isNotEmpty)
             TextButton(
               onPressed: () => Navigator.of(context).pop(_kw.trim()),
               child: Text('使用「${_kw.trim()}」',
-                  style: const TextStyle(color: kPrimary)),
+                  style: TextStyle(color: kPrimary)),
             ),
         ],
       ),

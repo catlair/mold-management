@@ -219,7 +219,7 @@ class _PunchFormPageState extends State<PunchFormPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -264,7 +264,7 @@ class _PunchFormPageState extends State<PunchFormPage> {
   }) {
     return TextFormField(
       controller: c,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: (_) => setState(() {}),
       validator: validator,

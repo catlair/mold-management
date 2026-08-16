@@ -39,7 +39,7 @@ class _GenericInOutPageState extends State<GenericInOutPage> {
 
   bool get _isIn => widget.mode == InOutMode.in_;
 
-  String get _title => '${_isIn ? widget.config.inLabel : widget.config.outLabel}';
+  String get _title => _isIn ? widget.config.inLabel : widget.config.outLabel;
 
   @override
   void initState() {
@@ -81,7 +81,7 @@ class _GenericInOutPageState extends State<GenericInOutPage> {
       backgroundColor: kBg,
       appBar: AppBar(title: Text(_title)),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kPrimary))
+          ? Center(child: CircularProgressIndicator(color: kPrimary))
           : Form(
               key: _formKey,
               child: ListView(
@@ -176,7 +176,7 @@ class _GenericInOutPageState extends State<GenericInOutPage> {
   Widget _dateField(String label) {
     return TextFormField(
       controller: _date,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       readOnly: true,
       decoration: InputDecoration(
         labelText: label,
@@ -190,7 +190,7 @@ class _GenericInOutPageState extends State<GenericInOutPage> {
     return DropdownButtonFormField<String>(
       initialValue: _status,
       isExpanded: true,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       dropdownColor: kSurface,
       decoration: const InputDecoration(labelText: '到货状态'),
       items: _statusOptions
@@ -283,7 +283,7 @@ class _GenericInOutPageState extends State<GenericInOutPage> {
   }) {
     return TextFormField(
       controller: c,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       keyboardType: number ? TextInputType.number : TextInputType.text,
       decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: (_) => setState(() {}),

@@ -124,14 +124,14 @@ class _InventoryPageState extends State<InventoryPage> {
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
             child: TextField(
               controller: _search,
-              style: const TextStyle(color: kText),
+              style: TextStyle(color: kText),
               decoration: InputDecoration(
                 hintText: '搜索名称 / 库存数量 / 状态',
-                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                prefixIcon: Icon(Icons.search, color: kTextDim),
                 suffixIcon: _kw.isEmpty
                     ? null
                     : IconButton(
-                        icon: const Icon(Icons.clear, color: kTextDim),
+                        icon: Icon(Icons.clear, color: kTextDim),
                         onPressed: () {
                           _search.clear();
                           setState(() => _kw = '');
@@ -149,7 +149,7 @@ class _InventoryPageState extends State<InventoryPage> {
 
   Widget _body(List<Map<String, Object?>> rows) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: kPrimary));
+      return Center(child: CircularProgressIndicator(color: kPrimary));
     }
     if (_error.isNotEmpty) {
       return Center(
@@ -158,10 +158,10 @@ class _InventoryPageState extends State<InventoryPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, color: kWarn, size: 40),
+              Icon(Icons.error_outline, color: kWarn, size: 40),
               const SizedBox(height: 12),
               Text(_error,
-                  style: const TextStyle(color: kTextDim),
+                  style: TextStyle(color: kTextDim),
                   textAlign: TextAlign.center),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -175,12 +175,12 @@ class _InventoryPageState extends State<InventoryPage> {
       );
     }
     if (rows.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Text('暂无数据', style: TextStyle(color: kTextDim)),
           ],
         ),
@@ -271,7 +271,7 @@ class _StockCard extends StatelessWidget {
                   children: [
                     Text(
                       displayName,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: kText,
                           fontSize: 15.5,
                           fontWeight: FontWeight.w600),
@@ -281,7 +281,7 @@ class _StockCard extends StatelessWidget {
                     if (safety.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text('安全库存：$safety',
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: kTextDim, fontSize: 12.5)),
                     ],
                     if (statusText.isNotEmpty) ...[
@@ -291,7 +291,7 @@ class _StockCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: kTextDim, size: 22),
+              Icon(Icons.chevron_right, color: kTextDim, size: 22),
             ],
           ),
         ),

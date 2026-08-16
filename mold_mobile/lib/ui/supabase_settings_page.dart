@@ -77,7 +77,7 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: kPrimary.withValues(alpha: 0.3)),
             ),
-            child: const Text(
+            child: Text(
               '云端真源配置已内置（内部员工专用），无需手动设置。点击「同步数据到本地」从云端拉取全部业务数据到本地供离线浏览；云端不可用时本地数据仍可用。',
               style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5),
             ),
@@ -93,7 +93,7 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
           FilledButton.tonalIcon(
             onPressed: _syncing ? null : _sync,
             icon: _syncing
-                ? const SizedBox(
+                ? SizedBox(
                     width: 16, height: 16,
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: kPrimary))
@@ -110,7 +110,7 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
                 border: Border.all(color: kBorder),
               ),
               child: Text(_status!,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: kText, fontSize: 13, height: 1.4)),
             ),
           ],
@@ -130,12 +130,12 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
       child: Row(
         children: [
           Text(label,
-              style: const TextStyle(
+              style: TextStyle(
                   color: kTextDim, fontSize: 12.5, fontWeight: FontWeight.w500)),
           const SizedBox(width: 12),
           Expanded(
             child: Text(value,
-                style: const TextStyle(
+                style: TextStyle(
                     color: kText, fontSize: 13, fontWeight: FontWeight.w500)),
           ),
         ],

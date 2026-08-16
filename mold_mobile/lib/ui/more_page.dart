@@ -80,14 +80,14 @@ class _MorePageState extends State<MorePage> {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.storage_outlined, color: kPrimary),
-                  title: const Text('Supabase 云端同步',
+                  leading: Icon(Icons.storage_outlined, color: kPrimary),
+                  title: Text('Supabase 云端同步',
                       style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
                   subtitle: Text(
                     _supabaseConfigured ? '已配置云端真源' : '未配置，点此设置 Supabase 同步',
-                    style: const TextStyle(color: kTextDim, fontSize: 12),
+                    style: TextStyle(color: kTextDim, fontSize: 12),
                   ),
-                  trailing: const Icon(Icons.chevron_right,
+                  trailing: Icon(Icons.chevron_right,
                       color: kTextDim, size: 20),
                   onTap: () async {
                     await Navigator.of(context).push(MaterialPageRoute(
@@ -96,6 +96,19 @@ class _MorePageState extends State<MorePage> {
                     _refresh();
                   },
                 ),
+                _divider(),
+                ListTile(
+                  leading: Icon(Icons.dark_mode_outlined, color: kPrimary),
+                  title: Text('外观主题',
+                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    _themeLabel(),
+                    style: TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                  trailing: Icon(Icons.chevron_right,
+                      color: kTextDim, size: 20),
+                  onTap: _pickTheme,
+                ),
               ],
             ),
           ),
@@ -103,13 +116,13 @@ class _MorePageState extends State<MorePage> {
           _section('诊断'),
           Card(
             child: ListTile(
-              leading: const Icon(Icons.bug_report_outlined, color: kWarn),
-              title: const Text('查看错误日志',
+              leading: Icon(Icons.bug_report_outlined, color: kWarn),
+              title: Text('查看错误日志',
                   style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-              subtitle: const Text('同步失败等错误记录，可查看和复制',
+              subtitle: Text('同步失败等错误记录，可查看和复制',
                   style: TextStyle(color: kTextDim, fontSize: 12)),
               trailing:
-                  const Icon(Icons.chevron_right, color: kTextDim, size: 20),
+                  Icon(Icons.chevron_right, color: kTextDim, size: 20),
               onTap: () async {
                 final content = await ErrorLog.instance.readAll();
                 if (!context.mounted) return;
@@ -122,7 +135,7 @@ class _MorePageState extends State<MorePage> {
                       child: SingleChildScrollView(
                         child: SelectableText(
                           content,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: kText, fontSize: 12.5, height: 1.4),
                         ),
                       ),
@@ -152,19 +165,19 @@ class _MorePageState extends State<MorePage> {
           _section('关于'),
           Card(
             child: Padding(
-              padding: EdgeInsets.all(14),
+              padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('螺丝管理 · 移动版',
+                  Text('螺丝管理 · 移动版',
                       style: TextStyle(
                           color: kText,
                           fontSize: 15,
                           fontWeight: FontWeight.w600)),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(kAppVersion.isEmpty ? '移动版' : 'v$kAppVersion · 移动版',
                       style: TextStyle(color: kTextDim, fontSize: 12.5)),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'
                       '库存实时计算，与桌面版通过云端同步互通。',
                       style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5)),
@@ -181,8 +194,60 @@ class _MorePageState extends State<MorePage> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
       child: Text(title,
-          style: const TextStyle(
+          style: TextStyle(
               color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  String _themeLabel() {
+    return switch (ThemeController.instance.mode) {
+      ThemeMode.system => '跟随系统',
+      ThemeMode.light => '浅色',
+      _ => '深色',
+    };
+  }
+
+  Future<void> _pickTheme() async {
+    final current = ThemeController.instance.mode;
+    final mode = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      backgroundColor: kSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text('外观主题',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            _themeOption(ctx, ThemeMode.system, '跟随系统', current),
+            _themeOption(ctx, ThemeMode.light, '浅色', current),
+            _themeOption(ctx, ThemeMode.dark, '深色', current),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (mode != null) {
+      await ThemeController.instance.setMode(mode);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Widget _themeOption(
+      BuildContext ctx, ThemeMode mode, String label, ThemeMode current) {
+    final selected = current == mode;
+    return ListTile(
+      leading: Icon(
+        selected ? Icons.radio_button_checked : Icons.radio_button_off,
+        color: selected ? kPrimary : kTextDim,
+      ),
+      title: Text(label, style: TextStyle(color: kText)),
+      onTap: () => Navigator.pop(ctx, mode),
     );
   }
 
@@ -193,9 +258,9 @@ class _MorePageState extends State<MorePage> {
     return ListTile(
       leading: Icon(icon, color: kPrimary),
       title: Text(label,
-          style: const TextStyle(color: kText, fontWeight: FontWeight.w500)),
-      subtitle: Text('共 $count 条', style: const TextStyle(color: kTextDim, fontSize: 12)),
-      trailing: const Icon(Icons.chevron_right, color: kTextDim, size: 20),
+          style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+      subtitle: Text('共 $count 条', style: TextStyle(color: kTextDim, fontSize: 12)),
+      trailing: Icon(Icons.chevron_right, color: kTextDim, size: 20),
       onTap: () {
         // 冲头有专用页面（含录入）；其余走通用列表页（皮带/主模具/剪刀/上冲含录入）
         final page = table.name == '冲头信息表'

@@ -96,14 +96,14 @@ class _BusinessListPageState extends State<BusinessListPage> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
               child: TextField(
                 controller: _search,
-                style: const TextStyle(color: kText),
+                style: TextStyle(color: kText),
                 decoration: InputDecoration(
                   hintText: '搜索 ${_labelOf(widget.searchKey!)}',
-                  prefixIcon: const Icon(Icons.search, color: kTextDim),
+                  prefixIcon: Icon(Icons.search, color: kTextDim),
                   suffixIcon: _kw.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(Icons.clear, color: kTextDim),
+                          icon: Icon(Icons.clear, color: kTextDim),
                           onPressed: () {
                             _search.clear();
                             setState(() => _kw = '');
@@ -152,14 +152,14 @@ class _BusinessListPageState extends State<BusinessListPage> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text('${config.resourceName}录入',
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: kText,
                         fontSize: 16,
                         fontWeight: FontWeight.w600)),
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.add_circle_outline, color: kPrimary),
+              leading: Icon(Icons.add_circle_outline, color: kPrimary),
               title: const Text('新增'),
               subtitle: Text('添加新的${config.resourceName}主记录'),
               onTap: () {
@@ -168,7 +168,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.south_west, color: kPrimary),
+              leading: Icon(Icons.south_west, color: kPrimary),
               title: Text(config.inLabel),
               subtitle: const Text('记录到货入库'),
               onTap: () {
@@ -178,7 +178,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.north_east, color: kWarn),
+              leading: Icon(Icons.north_east, color: kWarn),
               title: Text(config.outLabel),
               subtitle: const Text('记录使用出库'),
               onTap: () {
@@ -210,7 +210,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.edit, color: kPrimary),
+              leading: Icon(Icons.edit, color: kPrimary),
               title: Text('编辑${config.resourceName}'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -218,7 +218,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.delete_outline, color: kDanger),
+              leading: Icon(Icons.delete_outline, color: kDanger),
               title: Text('删除${config.resourceName}'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -252,7 +252,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: kDanger),
@@ -284,7 +284,7 @@ class _BusinessListPageState extends State<BusinessListPage> {
 
   Widget _body(List<Map<String, Object?>> rows) {
     if (_loading) {
-      return const Center(
+      return Center(
           child: CircularProgressIndicator(color: kPrimary));
     }
     if (_error.isNotEmpty) {
@@ -294,10 +294,10 @@ class _BusinessListPageState extends State<BusinessListPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, color: kWarn, size: 40),
+              Icon(Icons.error_outline, color: kWarn, size: 40),
               const SizedBox(height: 12),
               Text(_error,
-                  style: const TextStyle(color: kTextDim), textAlign: TextAlign.center),
+                  style: TextStyle(color: kTextDim), textAlign: TextAlign.center),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: _load,
@@ -314,12 +314,12 @@ class _BusinessListPageState extends State<BusinessListPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
+            Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
             const SizedBox(height: 12),
             Text(_kw.isEmpty ? '暂无数据' : '无匹配结果',
-                style: const TextStyle(color: kTextDim)),
+                style: TextStyle(color: kTextDim)),
             const SizedBox(height: 8),
-            const Text('点击右上角同步按钮从坚果云拉取数据',
+            Text('点击右上角同步按钮从坚果云拉取数据',
                 style: TextStyle(color: kTextDim, fontSize: 12)),
           ],
         ),
@@ -401,20 +401,20 @@ class _BusinessCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(title,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: kText,
                             fontSize: 15.5,
                             fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
-                  const Icon(Icons.chevron_right,
+                  Icon(Icons.chevron_right,
                       color: kTextDim, size: 22),
                 ],
               ),
               if (fields.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Divider(color: kBorder, height: 1),
                 ),
                 _fieldGrid(fields),
@@ -452,10 +452,10 @@ class _BusinessCard extends StatelessWidget {
         children: [
           TextSpan(
               text: '$label ',
-              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+              style: TextStyle(color: kTextDim, fontSize: 12.5)),
           TextSpan(
               text: value,
-              style: const TextStyle(
+              style: TextStyle(
                   color: kText, fontSize: 13, fontWeight: FontWeight.w500)),
         ],
       ),

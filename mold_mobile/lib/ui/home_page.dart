@@ -141,7 +141,7 @@ class _HomePageState extends State<HomePage> {
         content: SingleChildScrollView(
           child: SelectableText(
             '$error',
-            style: const TextStyle(color: kText, fontSize: 13.5),
+            style: TextStyle(color: kText, fontSize: 13.5),
           ),
         ),
         actions: [
@@ -215,12 +215,12 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: syncing
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
+                  ? Padding(
+                      padding: const EdgeInsets.all(12),
                       child: CircularProgressIndicator(
                           strokeWidth: 2.5, color: kPrimary),
                     )
-                  : const Icon(Icons.cloud_sync, color: kPrimary, size: 24),
+                  : Icon(Icons.cloud_sync, color: kPrimary, size: 24),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -229,7 +229,7 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Text(
                     syncing ? _syncMsg : _statusLine(has),
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: kText, fontSize: 15, fontWeight: FontWeight.w500),
                   ),
                   const SizedBox(height: 3),
@@ -275,7 +275,7 @@ class _HomePageState extends State<HomePage> {
   Widget _sectionTitle(String title) {
     return Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
           color: kText, fontSize: 14, fontWeight: FontWeight.w600),
     );
   }
@@ -334,13 +334,13 @@ class _HomePageState extends State<HomePage> {
                 Icon(e.$2, color: kPrimary, size: 22),
                 const SizedBox(height: 6),
                 Text('$count',
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: kText,
                         fontSize: 16,
                         fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(_shortName(name),
-                    style: const TextStyle(color: kTextDim, fontSize: 10.5),
+                    style: TextStyle(color: kTextDim, fontSize: 10.5),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ],
@@ -391,11 +391,11 @@ class _HomePageState extends State<HomePage> {
             .map((e) => ListTile(
                   leading: Icon(e.$3, color: kPrimary),
                   title: Text(e.$2.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: kText, fontWeight: FontWeight.w500)),
                   subtitle: Text('共 ${_counts[e.$2.name] ?? 0} 条',
-                      style: const TextStyle(color: kTextDim, fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_right,
+                      style: TextStyle(color: kTextDim, fontSize: 12)),
+                  trailing: Icon(Icons.chevron_right,
                       color: kTextDim, size: 20),
                   onTap: () {
                     Navigator.of(context).push(MaterialPageRoute(

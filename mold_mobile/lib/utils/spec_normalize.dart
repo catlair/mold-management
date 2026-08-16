@@ -44,13 +44,13 @@ class ParsedSpec {
 final _numRe = RegExp(r'\d+(?:\.\d+)?');
 final _signedNumRe = RegExp(r'[+-]?\d+(?:\.\d+)?');
 final _sepRe = RegExp(r'[±~×*xX+/\-−‐]');
-final _bodySource = '[+-]?\\d+(?:\\.\\d+)?(?:\\s*[±~×*xX+/\\-−‐]\\s*[+-]?\\d+(?:\\.\\d+)?)*';
+const _bodySource = '[+-]?\\d+(?:\\.\\d+)?(?:\\s*[±~×*xX+/\\-−‐]\\s*[+-]?\\d+(?:\\.\\d+)?)*';
 final _prefixRe = RegExp(r'^(?:[Φφ∅]|(?:[A-Za-z]{1,3}\s*[=：:]\s*)|(?:介|垫)\s*)+');
 
 /// 格式化数字：消除浮点误差、去多余尾零。
 String fmtNumber(double value, {int maxDecimals = 3}) {
   if (!value.isFinite) return value.toString();
-  final scale = 1000.0; // 10^3
+  const scale = 1000.0; // 10^3
   final rounded = (value * scale).round() / scale;
   var text = rounded.toString();
   if (text.contains('.')) {
@@ -96,7 +96,7 @@ _SplitParts _splitParts(String preprocessed) {
   }
 
   final bodyMatch =
-      RegExp('^(${_bodySource})').firstMatch(rest);
+      RegExp('^($_bodySource)').firstMatch(rest);
   if (bodyMatch == null || bodyMatch.group(1)!.isEmpty) {
     return _SplitParts(prefix, '', '', true);
   }

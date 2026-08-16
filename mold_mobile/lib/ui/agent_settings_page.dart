@@ -137,8 +137,8 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     final model = _modelCtrl.text.trim();
     final apiKey = _apiKeyCtrl.text.trim();
     if (endpoint.isEmpty || model.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('接口地址和模型名称必填'),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('接口地址和模型名称必填'),
         backgroundColor: kSurface,
       ));
       return;
@@ -182,8 +182,8 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
       _isNew = false;
       _editingConfig = null;
     });
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('配置已保存'),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('配置已保存'),
       backgroundColor: kSurface,
     ));
   }
@@ -192,8 +192,8 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     await AgentConfigStore.instance.setActiveConfig(id);
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('已切换为当前使用的配置'),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('已切换为当前使用的配置'),
       backgroundColor: kSurface,
     ));
   }
@@ -208,11 +208,11 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除', style: TextStyle(color: kWarn)),
+            child: Text('删除', style: TextStyle(color: kWarn)),
           ),
         ],
       ),
@@ -226,8 +226,8 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     await AgentConfigStore.instance.restoreDefault();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('已恢复默认配置（OpenCode Zen 免费版）'),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('已恢复默认配置（OpenCode Zen 免费版）'),
       backgroundColor: kSurface,
     ));
   }
@@ -238,7 +238,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
       backgroundColor: kBg,
       appBar: AppBar(title: const Text('AI 服务配置')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kPrimary))
+          ? Center(child: CircularProgressIndicator(color: kPrimary))
           : (_editing ? _buildEditor() : _buildList()),
     );
   }
@@ -254,7 +254,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
             color: kSurface,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: const Text(
+          child: Text(
             '可维护多份 AI 服务配置（内置服务商或自定义接口），'
             '对话时使用「当前使用」的那份。配置保存在本机，可随时切换。',
             style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5),
@@ -273,14 +273,14 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
               ),
               title: Text(
                 config.displayName,
-                style: const TextStyle(
+                style: TextStyle(
                     color: kText, fontSize: 14.5, fontWeight: FontWeight.w600),
               ),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
                   '${config.model}${config.keyRequired ? ' · 需 Key' : ''}',
-                  style: const TextStyle(color: kTextDim, fontSize: 12),
+                  style: TextStyle(color: kTextDim, fontSize: 12),
                 ),
               ),
               trailing: Row(
@@ -289,16 +289,16 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                   if (config.id != _activeId)
                     TextButton(
                       onPressed: () => _activate(config.id),
-                      child: const Text('使用', style: TextStyle(color: kPrimary)),
+                      child: Text('使用', style: TextStyle(color: kPrimary)),
                     ),
                   IconButton(
                     tooltip: '编辑',
-                    icon: const Icon(Icons.edit_outlined, color: kTextDim, size: 20),
+                    icon: Icon(Icons.edit_outlined, color: kTextDim, size: 20),
                     onPressed: () => _beginEdit(config),
                   ),
                   IconButton(
                     tooltip: '删除',
-                    icon: const Icon(Icons.delete_outline, color: kTextDim, size: 20),
+                    icon: Icon(Icons.delete_outline, color: kTextDim, size: 20),
                     onPressed: _configs.length > 1
                         ? () => _remove(config)
                         : null,
@@ -321,16 +321,16 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         const SizedBox(height: 8),
         TextButton(
           onPressed: _restoreDefault,
-          child: const Text('恢复默认（OpenCode Zen 免费版）',
+          child: Text('恢复默认（OpenCode Zen 免费版）',
               style: TextStyle(color: kTextDim)),
         ),
         const SizedBox(height: 16),
-        const Divider(color: kBorder, height: 1),
+        Divider(color: kBorder, height: 1),
         const SizedBox(height: 8),
         TextButton.icon(
           onPressed: _showErrorLog,
-          icon: const Icon(Icons.bug_report_outlined, color: kTextDim, size: 18),
-          label: const Text('查看错误日志',
+          icon: Icon(Icons.bug_report_outlined, color: kTextDim, size: 18),
+          label: Text('查看错误日志',
               style: TextStyle(color: kTextDim, fontSize: 13)),
         ),
       ],
@@ -352,7 +352,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
           child: SingleChildScrollView(
             child: SelectableText(
               log,
-              style: const TextStyle(color: kText, fontSize: 12, height: 1.5),
+              style: TextStyle(color: kText, fontSize: 12, height: 1.5),
             ),
           ),
         ),
@@ -362,20 +362,20 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
               await AppLog.instance.clear();
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('清空', style: TextStyle(color: kTextDim)),
+            child: Text('清空', style: TextStyle(color: kTextDim)),
           ),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
             },
-            child: const Text('关闭', style: TextStyle(color: kTextDim)),
+            child: Text('关闭', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: log));
               if (!ctx.mounted) return;
-              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                content: Text('日志已复制'),
+              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                content: const Text('日志已复制'),
                 backgroundColor: kSurface,
               ));
             },
@@ -400,13 +400,13 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(_isNew ? '新建配置' : '编辑配置',
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String?>(
                   initialValue: _editingPresetId,
                   isExpanded: true,
-                  style: const TextStyle(color: kText),
+                  style: TextStyle(color: kText),
                   dropdownColor: kSurface,
                   decoration: const InputDecoration(labelText: '内置服务商'),
                   items: [
@@ -431,7 +431,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                 if (_isZenPreset)
                   // key 确保切换预设时下拉重建，避免 initialValue 不更新
                   KeyedSubtree(
-                    key: ValueKey('zen-model-${_editingPresetId}'),
+                    key: ValueKey('zen-model-$_editingPresetId'),
                     child: _zenModelSelector(),
                   )
                 else
@@ -455,7 +455,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         const SizedBox(height: 8),
         TextButton(
           onPressed: _cancelEdit,
-          child: const Text('取消', style: TextStyle(color: kTextDim)),
+          child: Text('取消', style: TextStyle(color: kTextDim)),
         ),
       ],
     );
@@ -469,7 +469,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
   }) {
     return TextFormField(
       controller: c,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       obscureText: obscure,
       decoration: InputDecoration(labelText: label, hintText: hint),
     );
@@ -480,7 +480,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     return DropdownButtonFormField<String>(
       initialValue: _modelCtrl.text,
       isExpanded: true,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       dropdownColor: kSurface,
       decoration: const InputDecoration(labelText: '模型名称'),
       items: [
@@ -493,11 +493,11 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                   child: Text('${m.label}${m.free ? ' · 免费' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: kText, fontSize: 14)),
+                      style: TextStyle(color: kText, fontSize: 14)),
                 ),
                 const SizedBox(width: 8),
                 Text(m.id,
-                    style: const TextStyle(color: kTextDim, fontSize: 11)),
+                    style: TextStyle(color: kTextDim, fontSize: 11)),
               ],
             ),
           ),

@@ -101,7 +101,7 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text('关联螺丝读取失败：$_err',
-                  style: const TextStyle(color: kWarn, fontSize: 13)),
+                  style: TextStyle(color: kWarn, fontSize: 13)),
             ),
         ],
       ),
@@ -137,11 +137,11 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
           SizedBox(
             width: 92,
             child: Text(label,
-                style: const TextStyle(color: kTextDim, fontSize: 13)),
+                style: TextStyle(color: kTextDim, fontSize: 13)),
           ),
           Expanded(
             child: SelectableText(value,
-                style: const TextStyle(color: kText, fontSize: 14)),
+                style: TextStyle(color: kText, fontSize: 14)),
           ),
         ],
       ),
@@ -158,9 +158,9 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
           children: [
             Row(
               children: [
-                const Icon(Icons.settings_suggest, color: kPrimary, size: 18),
+                Icon(Icons.settings_suggest, color: kPrimary, size: 18),
                 const SizedBox(width: 6),
-                const Text('关联螺丝规格',
+                Text('关联螺丝规格',
                     style: TextStyle(
                         color: kText,
                         fontSize: 15,
@@ -184,8 +184,8 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
             ),
             const SizedBox(height: 6),
             if (_screws.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Text('无关联螺丝',
                     style: TextStyle(color: kTextDim, fontSize: 13)),
               )
@@ -226,14 +226,14 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(name,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: kText,
                           fontSize: 14,
                           fontWeight: FontWeight.w600)),
                   if (lines.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Text(lines.join('  ·  '),
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: kTextDim, fontSize: 12.5),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis),
@@ -241,7 +241,7 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, color: kTextDim, size: 18),
+            Icon(Icons.chevron_right, color: kTextDim, size: 18),
           ],
         ),
       ),
@@ -278,7 +278,7 @@ class _DetailSheet extends StatelessWidget {
                   Expanded(
                     child: Text(
                       table.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: kText,
                           fontSize: 16,
                           fontWeight: FontWeight.w600),
@@ -287,13 +287,13 @@ class _DetailSheet extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: kTextDim),
+                    icon: Icon(Icons.close, color: kTextDim),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
             ),
-            const Divider(color: kBorder, height: 1),
+            Divider(color: kBorder, height: 1),
             Expanded(
               child: ListView(
                 controller: controller,
@@ -316,12 +316,12 @@ class _DetailSheet extends StatelessWidget {
           SizedBox(
             width: 92,
             child: Text(label,
-                style: const TextStyle(color: kTextDim, fontSize: 13)),
+                style: TextStyle(color: kTextDim, fontSize: 13)),
           ),
           Expanded(
             child: SelectableText(
               value,
-              style: const TextStyle(color: kText, fontSize: 14),
+              style: TextStyle(color: kText, fontSize: 14),
             ),
           ),
         ],
@@ -420,7 +420,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text('关联数据读取失败：$_err',
-                  style: const TextStyle(color: kWarn, fontSize: 13)),
+                  style: TextStyle(color: kWarn, fontSize: 13)),
             ),
           _remarkCard(),
         ],
@@ -438,7 +438,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(name,
-                style: const TextStyle(
+                style: TextStyle(
                     color: kText,
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
@@ -478,7 +478,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('规格参数',
+            Text('规格参数',
                 style: TextStyle(
                     color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
@@ -513,10 +513,10 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: kTextDim, fontSize: 12)),
+        Text(label, style: TextStyle(color: kTextDim, fontSize: 12)),
         const SizedBox(height: 2),
         Text(value,
-            style: const TextStyle(
+            style: TextStyle(
                 color: kText, fontSize: 14, fontWeight: FontWeight.w500)),
       ],
     );
@@ -549,7 +549,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                 Icon(icon, color: color, size: 18),
                 const SizedBox(width: 6),
                 Text(isNone ? noneTitle : title,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: kText,
                         fontSize: 15,
                         fontWeight: FontWeight.w600)),
@@ -582,13 +582,13 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(noneHint,
-                    style: const TextStyle(color: kTextDim, fontSize: 13)),
+                    style: TextStyle(color: kTextDim, fontSize: 13)),
               )
             else
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(emptyHint,
-                    style: const TextStyle(color: kTextDim, fontSize: 13)),
+                    style: TextStyle(color: kTextDim, fontSize: 13)),
               ),
           ],
         ),
@@ -677,7 +677,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           children: [
             Expanded(
               child: Text(title,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: kText,
                       fontSize: 14,
                       fontWeight: FontWeight.w600)),
@@ -690,7 +690,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         if (lines.isNotEmpty) ...[
           const SizedBox(height: 3),
           Text(lines.join('  ·  '),
-              style: const TextStyle(color: kTextDim, fontSize: 12.5),
+              style: TextStyle(color: kTextDim, fontSize: 12.5),
               maxLines: 2,
               overflow: TextOverflow.ellipsis),
         ],
@@ -699,7 +699,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           Row(
             children: [
               // 当前库存
-              const Text('当前库存',
+              Text('当前库存',
                   style: TextStyle(color: kTextDim, fontSize: 12)),
               const SizedBox(width: 6),
               Text(stock.current.isEmpty ? '—' : stock.current,
@@ -708,11 +708,11 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                       fontSize: 15,
                       fontWeight: FontWeight.w700)),
               const SizedBox(width: 12),
-              const Text('安全库存',
+              Text('安全库存',
                   style: TextStyle(color: kTextDim, fontSize: 12)),
               const SizedBox(width: 6),
               Text(stock.safety.isEmpty ? '—' : stock.safety,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: kText, fontSize: 13.5,
                       fontWeight: FontWeight.w500)),
               const Spacer(),
@@ -772,11 +772,11 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.info_outline, color: kTextDim, size: 16),
+          Icon(Icons.info_outline, color: kTextDim, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(text,
-                style: const TextStyle(color: kText, fontSize: 13.5)),
+                style: TextStyle(color: kText, fontSize: 13.5)),
           ),
         ],
       ),
@@ -792,12 +792,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('备注',
+            Text('备注',
                 style: TextStyle(
                     color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             Text(remark,
-                style: const TextStyle(
+                style: TextStyle(
                     color: kTextDim, fontSize: 13.5, height: 1.5)),
           ],
         ),

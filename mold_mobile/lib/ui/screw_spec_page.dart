@@ -84,14 +84,14 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: TextField(
               controller: _search,
-              style: const TextStyle(color: kText),
+              style: TextStyle(color: kText),
               decoration: InputDecoration(
                 hintText: '搜索名称 / 客户 / 外部ID',
-                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                prefixIcon: Icon(Icons.search, color: kTextDim),
                 suffixIcon: _kw.isEmpty
                     ? null
                     : IconButton(
-                        icon: const Icon(Icons.clear, color: kTextDim),
+                        icon: Icon(Icons.clear, color: kTextDim),
                         onPressed: () {
                           _search.clear();
                           setState(() => _kw = '');
@@ -132,7 +132,7 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.edit, color: kPrimary),
+              leading: Icon(Icons.edit, color: kPrimary),
               title: const Text('编辑规格'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -140,7 +140,7 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.delete_outline, color: kDanger),
+              leading: Icon(Icons.delete_outline, color: kDanger),
               title: const Text('删除规格'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -165,7 +165,7 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: kDanger),
@@ -197,7 +197,7 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
 
   Widget _body(List<Map<String, Object?>> rows) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: kPrimary));
+      return Center(child: CircularProgressIndicator(color: kPrimary));
     }
     if (_error.isNotEmpty) {
       return _errorView();
@@ -231,12 +231,12 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline, color: kWarn, size: 40),
+          Icon(Icons.error_outline, color: kWarn, size: 40),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32),
             child: Text(_error,
-                style: const TextStyle(color: kTextDim),
+                style: TextStyle(color: kTextDim),
                 textAlign: TextAlign.center),
           ),
           const SizedBox(height: 12),
@@ -306,7 +306,7 @@ class _ScrewCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(name,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: kText,
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w600),
@@ -315,7 +315,7 @@ class _ScrewCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right,
+                  Icon(Icons.chevron_right,
                       color: kTextDim, size: 22),
                 ],
               ),
@@ -333,20 +333,20 @@ class _ScrewCard extends StatelessWidget {
                   ),
                 ),
               if (fields.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Divider(color: kBorder, height: 1),
                 ),
                 // 2 列字段网格
                 _fieldGrid(fields),
               ],
               if (remark.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Divider(color: kBorder, height: 1),
                 ),
                 Text('备注：$remark',
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: kTextDim, fontSize: 12.5, height: 1.4)),
               ],
             ],
@@ -365,7 +365,7 @@ class _ScrewCard extends StatelessWidget {
         border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
       ),
       child: Text(text,
-          style: const TextStyle(
+          style: TextStyle(
               color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
     );
   }
@@ -396,10 +396,10 @@ class _ScrewCard extends StatelessWidget {
         children: [
           TextSpan(
               text: '$label ',
-              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+              style: TextStyle(color: kTextDim, fontSize: 12.5)),
           TextSpan(
               text: value,
-              style: const TextStyle(
+              style: TextStyle(
                   color: kText, fontSize: 13, fontWeight: FontWeight.w500)),
         ],
       ),
@@ -418,11 +418,11 @@ class _EmptyView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
+          Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
           const SizedBox(height: 12),
-          const Text('暂无数据', style: TextStyle(color: kTextDim)),
+          Text('暂无数据', style: TextStyle(color: kTextDim)),
           const SizedBox(height: 8),
-          const Text('请在首页点击「同步」从坚果云拉取数据',
+          Text('请在首页点击「同步」从坚果云拉取数据',
               style: TextStyle(color: kTextDim, fontSize: 12)),
           const SizedBox(height: 16),
           FilledButton.icon(

@@ -217,8 +217,8 @@ class _AgentPageState extends State<AgentPage> {
   /// 删除会话。
   Future<void> _deleteSession(AgentSessionMeta session) async {
     if (_sessions.length <= 1) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('至少保留一个会话'),
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('至少保留一个会话'),
         backgroundColor: kSurface,
       ));
       return;
@@ -232,11 +232,11 @@ class _AgentPageState extends State<AgentPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除', style: TextStyle(color: kWarn)),
+            child: Text('删除', style: TextStyle(color: kWarn)),
           ),
         ],
       ),
@@ -270,17 +270,17 @@ class _AgentPageState extends State<AgentPage> {
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          style: const TextStyle(color: kText),
+          style: TextStyle(color: kText),
           decoration: const InputDecoration(labelText: '会话标题'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('确定', style: TextStyle(color: kPrimary)),
+            child: Text('确定', style: TextStyle(color: kPrimary)),
           ),
         ],
       ),
@@ -490,8 +490,8 @@ class _AgentPageState extends State<AgentPage> {
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('已复制'),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('已复制'),
       backgroundColor: kSurface,
     ));
   }
@@ -544,13 +544,13 @@ class _AgentPageState extends State<AgentPage> {
           autofocus: true,
           minLines: 2,
           maxLines: 6,
-          style: const TextStyle(color: kText),
+          style: TextStyle(color: kText),
           decoration: const InputDecoration(labelText: '问题'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
@@ -604,7 +604,7 @@ class _AgentPageState extends State<AgentPage> {
         builder: (ctx) => _SessionSheet(
           sessions: _sessions,
           currentId: _currentSessionId,
-          onNew: () => Navigator.pop(ctx, _SessionAction.newSession()),
+          onNew: () => Navigator.pop(ctx, const _SessionAction.newSession()),
           onSwitch: (id) => Navigator.pop(ctx, _SessionAction.switchTo(id)),
           onDelete: (s) async {
             Navigator.pop(ctx);
@@ -648,10 +648,10 @@ class _AgentPageState extends State<AgentPage> {
                 child: Text(_currentTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kText, fontSize: 16)),
+                    style: TextStyle(color: kText, fontSize: 16)),
               ),
               const SizedBox(width: 2),
-              const Icon(Icons.keyboard_arrow_down,
+              Icon(Icons.keyboard_arrow_down,
                   color: kTextDim, size: 20),
             ],
           ),
@@ -660,12 +660,12 @@ class _AgentPageState extends State<AgentPage> {
           if (_messages.isNotEmpty)
             IconButton(
               tooltip: '清空对话',
-              icon: const Icon(Icons.delete_outline, color: kTextDim),
+              icon: Icon(Icons.delete_outline, color: kTextDim),
               onPressed: _clearChat,
             ),
           IconButton(
             tooltip: '知识库',
-            icon: const Icon(Icons.book_outlined, color: kTextDim),
+            icon: Icon(Icons.book_outlined, color: kTextDim),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AgentKnowledgePage()),
@@ -674,7 +674,7 @@ class _AgentPageState extends State<AgentPage> {
           ),
           IconButton(
             tooltip: '设置',
-            icon: const Icon(Icons.settings_outlined, color: kTextDim),
+            icon: Icon(Icons.settings_outlined, color: kTextDim),
             onPressed: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AgentSettingsPage()),
@@ -700,7 +700,7 @@ class _AgentPageState extends State<AgentPage> {
     if (_messages.isEmpty) {
       if (!_loaded) {
         // 会话加载中
-        return const Center(
+        return Center(
           child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary),
         );
       }
@@ -758,17 +758,17 @@ class _AgentPageState extends State<AgentPage> {
               color: kPrimary.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Icon(Icons.auto_awesome, color: kPrimary, size: 28),
+            child: Icon(Icons.auto_awesome, color: kPrimary, size: 28),
           ),
           const SizedBox(height: 16),
-          const Text('模具管理 AI 助手',
+          Text('模具管理 AI 助手',
               style: TextStyle(
                   color: kText, fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          const Text('问我关于螺丝规格、库存、工具配模的问题',
+          Text('问我关于螺丝规格、库存、工具配模的问题',
               style: TextStyle(color: kTextDim, fontSize: 14)),
           const SizedBox(height: 28),
-          const Text('试试这样问',
+          Text('试试这样问',
               style: TextStyle(
                   color: kTextDim, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
@@ -788,12 +788,12 @@ class _AgentPageState extends State<AgentPage> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.chat_bubble_outline,
+                      Icon(Icons.chat_bubble_outline,
                           color: kPrimary, size: 16),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(s,
-                            style: const TextStyle(color: kText, fontSize: 13.5)),
+                            style: TextStyle(color: kText, fontSize: 13.5)),
                       ),
                     ],
                   ),
@@ -808,7 +808,7 @@ class _AgentPageState extends State<AgentPage> {
   Widget _composer() {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: kSurface,
         border: Border(top: BorderSide(color: kBorder)),
       ),
@@ -872,7 +872,7 @@ class _AgentPageState extends State<AgentPage> {
                 // 图片选择按钮
                 IconButton(
                   tooltip: '添加图片',
-                  icon: const Icon(Icons.add_photo_alternate_outlined,
+                  icon: Icon(Icons.add_photo_alternate_outlined,
                       color: kTextDim, size: 22),
                   onPressed: _sending ? null : _pickImage,
                 ),
@@ -880,12 +880,12 @@ class _AgentPageState extends State<AgentPage> {
                 Expanded(
                   child: TextField(
                     controller: _input,
-                    style: const TextStyle(color: kText, fontSize: 15),
+                    style: TextStyle(color: kText, fontSize: 15),
                     minLines: 1,
                     maxLines: 4,
                     decoration: InputDecoration(
                       hintText: _pickedImages.isNotEmpty ? '描述图片或提问…' : '输入问题…',
-                      hintStyle: const TextStyle(color: kTextDim),
+                      hintStyle: TextStyle(color: kTextDim),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
@@ -966,15 +966,15 @@ class _SessionSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Row(
               children: [
-                const Text('会话',
+                Text('会话',
                     style: TextStyle(
                         color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: onRename,
-                  icon: const Icon(Icons.drive_file_rename_outline,
+                  icon: Icon(Icons.drive_file_rename_outline,
                       color: kTextDim, size: 16),
-                  label: const Text('重命名当前',
+                  label: Text('重命名当前',
                       style: TextStyle(color: kTextDim, fontSize: 13)),
                 ),
               ],
@@ -1001,7 +1001,7 @@ class _SessionSheet extends StatelessWidget {
                           fontSize: 14,
                           fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
                   trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline,
+                    icon: Icon(Icons.delete_outline,
                         color: kTextDim, size: 20),
                     onPressed: () => onDelete(s),
                   ),
@@ -1071,7 +1071,7 @@ class _MessageBubble extends StatelessWidget {
                 color: kPrimary.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.auto_awesome, color: kPrimary, size: 18),
+              child: Icon(Icons.auto_awesome, color: kPrimary, size: 18),
             ),
             const SizedBox(width: 8),
           ],
@@ -1113,7 +1113,7 @@ class _MessageBubble extends StatelessWidget {
                     const SizedBox(height: 6),
                   ],
                   if (content.isEmpty && isUser == false)
-                    const SizedBox(
+                    SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
@@ -1132,7 +1132,7 @@ class _MessageBubble extends StatelessWidget {
                                 data: content,
                                 selectable: true,
                                 styleSheet: MarkdownStyleSheet(
-                                  p: const TextStyle(color: kText, fontSize: 14),
+                                  p: TextStyle(color: kText, fontSize: 14),
                                   code: TextStyle(
                                     backgroundColor: kBg.withValues(alpha: 0.6),
                                     color: kWarn,
@@ -1143,16 +1143,16 @@ class _MessageBubble extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   tableBorder: TableBorder.all(color: kBorder),
-                                  tableHead: const TextStyle(
+                                  tableHead: TextStyle(
                                     color: kText,
                                     fontWeight: FontWeight.w600,
                                   ),
-                                  tableBody: const TextStyle(color: kText),
+                                  tableBody: TextStyle(color: kText),
                                 ),
                               )
                             : SelectableText(
                                 content,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: kText, fontSize: 14, height: 1.5),
                               ),
                   // 操作行：复制（用户/AI 均可），重试（仅最后一条 AI，非流式时）
@@ -1257,17 +1257,17 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
             borderRadius: BorderRadius.circular(4),
             child: Row(
               children: [
-                const Icon(Icons.psychology_outlined,
+                Icon(Icons.psychology_outlined,
                     color: kTextDim, size: 13),
                 const SizedBox(width: 4),
-                const Expanded(
+                Expanded(
                   child: Text('思考过程',
                       style: TextStyle(color: kTextDim, fontSize: 11.5)),
                 ),
                 AnimatedRotation(
                   turns: _expanded ? 0.5 : 0,
                   duration: const Duration(milliseconds: 150),
-                  child: const Icon(Icons.keyboard_arrow_down,
+                  child: Icon(Icons.keyboard_arrow_down,
                       color: kTextDim, size: 16),
                 ),
               ],
@@ -1278,7 +1278,7 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
             secondChild: Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(widget.reasoning,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: kTextDim, fontSize: 11.5, height: 1.4)),
             ),
             crossFadeState: _expanded

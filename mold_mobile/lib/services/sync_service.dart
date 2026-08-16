@@ -121,7 +121,7 @@ class SyncService extends ChangeNotifier {
             for (final row in rows) {
               final ts = row['updated_at'];
               if (ts != null &&
-                  (newWatermark == null || ts.compareTo(newWatermark!) > 0)) {
+                  (newWatermark == null || ts.compareTo(newWatermark) > 0)) {
                 newWatermark = ts;
               }
             }

@@ -84,7 +84,7 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Row(
                 children: [
-                  const Text('公差输入',
+                  Text('公差输入',
                       style: TextStyle(
                           color: kText,
                           fontSize: 15,
@@ -122,14 +122,14 @@ class _ToleranceKeyboardState extends State<_ToleranceKeyboard> {
                   const SizedBox(width: 2),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close, color: kTextDim, size: 20),
+                    icon: Icon(Icons.close, color: kTextDim, size: 20),
                     onPressed: () =>
                         Navigator.of(context).pop(ToleranceKeyboardExit.cancel),
                   ),
                 ],
               ),
             ),
-            const Divider(color: kBorder, height: 10),
+            Divider(color: kBorder, height: 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

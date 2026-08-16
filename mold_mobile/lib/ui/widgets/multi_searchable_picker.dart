@@ -122,7 +122,7 @@ class _MultiSearchablePickerWidget extends StatelessWidget {
               labelText: labelText,
               hintText: hintText,
               errorText: error,
-              suffixIcon: const Icon(Icons.arrow_drop_down, color: kTextDim),
+              suffixIcon: Icon(Icons.arrow_drop_down, color: kTextDim),
             ),
             child: Text(
               displayText.isEmpty ? hintText : displayText,
@@ -258,7 +258,7 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                   Expanded(
                     child: Text(
                       '选择${widget.labelText.replaceAll(' *', '')}',
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: kText,
                           fontSize: 16,
                           fontWeight: FontWeight.w600),
@@ -266,11 +266,11 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                   ),
                   TextButton(
                     onPressed: () => setState(() => _sel.clear()),
-                    child: const Text('清空',
+                    child: Text('清空',
                         style: TextStyle(color: kTextDim)),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, color: kTextDim),
+                    icon: Icon(Icons.close, color: kTextDim),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -281,14 +281,14 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
               child: TextField(
                 controller: _search,
                 autofocus: true,
-                style: const TextStyle(color: kText),
+                style: TextStyle(color: kText),
                 decoration: InputDecoration(
                   hintText: '搜索…',
-                  prefixIcon: const Icon(Icons.search, color: kTextDim),
+                  prefixIcon: Icon(Icons.search, color: kTextDim),
                   suffixIcon: _kw.isEmpty
                       ? null
                       : IconButton(
-                          icon: const Icon(Icons.clear, color: kTextDim),
+                          icon: Icon(Icons.clear, color: kTextDim),
                           onPressed: () {
                             _search.clear();
                             setState(() => _kw = '');
@@ -298,7 +298,7 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                 onChanged: (v) => setState(() => _kw = v.trim()),
               ),
             ),
-            const Divider(color: kBorder, height: 1),
+            Divider(color: kBorder, height: 1),
             Expanded(
               child: filtered.isEmpty
                   ? _emptyView()
@@ -314,11 +314,11 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                           final checked = _sel.contains(noneVal);
                           return ListTile(
                             title: Text(noneVal,
-                                style: const TextStyle(color: kText)),
+                                style: TextStyle(color: kText)),
                             trailing: checked
-                                ? const Icon(Icons.check_circle,
+                                ? Icon(Icons.check_circle,
                                     color: kPrimary, size: 20)
-                                : const Icon(Icons.circle_outlined,
+                                : Icon(Icons.circle_outlined,
                                     color: kTextDim, size: 20),
                             onTap: () => _toggle(noneVal),
                           );
@@ -331,19 +331,19 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                         return ListTile(
                           title: Text(
                             widget.labelOf(item),
-                            style: const TextStyle(color: kText),
+                            style: TextStyle(color: kText),
                           ),
                           trailing: checked
-                              ? const Icon(Icons.check_circle,
+                              ? Icon(Icons.check_circle,
                                   color: kPrimary, size: 20)
-                              : const Icon(Icons.circle_outlined,
+                              : Icon(Icons.circle_outlined,
                                   color: kTextDim, size: 20),
                           onTap: () => _toggle(value),
                         );
                       },
                     ),
             ),
-            const Divider(color: kBorder, height: 1),
+            Divider(color: kBorder, height: 1),
             SafeArea(
               top: false,
               child: Padding(
@@ -373,14 +373,14 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.search_off, color: kTextDim, size: 40),
+          Icon(Icons.search_off, color: kTextDim, size: 40),
           const SizedBox(height: 8),
-          const Text('无匹配项', style: TextStyle(color: kTextDim)),
+          Text('无匹配项', style: TextStyle(color: kTextDim)),
           if (widget.allowCreate && _kw.trim().isNotEmpty)
             TextButton(
               onPressed: () => _toggle(_kw.trim()),
               child: Text('新增「${_kw.trim()}」',
-                  style: const TextStyle(color: kPrimary)),
+                  style: TextStyle(color: kPrimary)),
             ),
         ],
       ),

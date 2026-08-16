@@ -1,109 +1,293 @@
-/// 暗色主题（对齐桌面端暗色体验）。
+/// 主题：深色/浅色双主题 + 全局切换状态。
+/// 所有页面通过 kXxx 全局颜色常量取色；切换主题时由 [ThemeController]
+/// 通知 MaterialApp 重建整棵树，颜色 getter 随即返回新模式对应值。
 library;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-const kBg = Color(0xFF16181D);
-const kSurface = Color(0xFF1E2128);
-const kCard = Color(0xFF252933);
-const kBorder = Color(0xFF323642);
-const kText = Color(0xFFE8EAF0);
-const kTextDim = Color(0xFF9AA3B2);
-const kPrimary = Color(0xFF4A7DFF);
-const kSecondary = Color(0xFF8B5CF6);
-const kPunch = Color(0xFF4A7DFF);
-const kDie = Color(0xFF46A758);
-const kTagGray = Color(0xFF9AA3B2);
-const kDanger = Color(0xFFE5484D);
-const kWarn = Color(0xFFF5A623);
-const kOk = Color(0xFF46A758);
+// ---------------------------------------------------------------------------
+// 深色主题颜色（默认）
+// ---------------------------------------------------------------------------
+const Color kBgDark = Color(0xFF16181D);
+const Color kSurfaceDark = Color(0xFF1E2128);
+const Color kCardDark = Color(0xFF252933);
+const Color kBorderDark = Color(0xFF323642);
+const Color kTextDark = Color(0xFFE8EAF0);
+const Color kTextDimDark = Color(0xFF9AA3B2);
+const Color kPrimaryDark = Color(0xFF4A7DFF);
+const Color kSecondaryDark = Color(0xFF8B5CF6);
+const Color kPunchDark = Color(0xFF4A7DFF);
+const Color kDieDark = Color(0xFF46A758);
+const Color kTagGrayDark = Color(0xFF9AA3B2);
+const Color kDangerDark = Color(0xFFE5484D);
+const Color kWarnDark = Color(0xFFF5A623);
+const Color kOkDark = Color(0xFF46A758);
 
+// ---------------------------------------------------------------------------
+// 浅色主题颜色
+// ---------------------------------------------------------------------------
+const Color kBgLight = Color(0xFFF5F6FA);
+const Color kSurfaceLight = Color(0xFFFFFFFF);
+const Color kCardLight = Color(0xFFFFFFFF);
+const Color kBorderLight = Color(0xFFE2E5EC);
+const Color kTextLight = Color(0xFF1C2027);
+const Color kTextDimLight = Color(0xFF667085);
+const Color kPrimaryLight = Color(0xFF3D6FE0);
+const Color kSecondaryLight = Color(0xFF7C5CE0);
+const Color kPunchLight = Color(0xFF3D6FE0);
+const Color kDieLight = Color(0xFF2F9E57);
+const Color kTagGrayLight = Color(0xFF667085);
+const Color kDangerLight = Color(0xFFD5484D);
+const Color kWarnLight = Color(0xFFD98E04);
+const Color kOkLight = Color(0xFF2F9E57);
+
+// ---------------------------------------------------------------------------
+// 全局动态颜色（页面取色入口）
+// ---------------------------------------------------------------------------
+bool get _isDark => ThemeController.instance.mode == ThemeMode.dark;
+
+Color get kBg => _isDark ? kBgDark : kBgLight;
+Color get kSurface => _isDark ? kSurfaceDark : kSurfaceLight;
+Color get kCard => _isDark ? kCardDark : kCardLight;
+Color get kBorder => _isDark ? kBorderDark : kBorderLight;
+Color get kText => _isDark ? kTextDark : kTextLight;
+Color get kTextDim => _isDark ? kTextDimDark : kTextDimLight;
+Color get kPrimary => _isDark ? kPrimaryDark : kPrimaryLight;
+Color get kSecondary => _isDark ? kSecondaryDark : kSecondaryLight;
+Color get kPunch => _isDark ? kPunchDark : kPunchLight;
+Color get kDie => _isDark ? kDieDark : kDieLight;
+Color get kTagGray => _isDark ? kTagGrayDark : kTagGrayLight;
+Color get kDanger => _isDark ? kDangerDark : kDangerLight;
+Color get kWarn => _isDark ? kWarnDark : kWarnLight;
+Color get kOk => _isDark ? kOkDark : kOkLight;
+
+/// 主题切换控制器：全局单例，监听者会在模式变化时收到通知（用于重建 app）。
+class ThemeController {
+  ThemeController._();
+  static final ThemeController instance = ThemeController._();
+
+  static const String _kModeKey = 'theme_mode';
+  static const String _kSystem = 'system';
+  static const String _kLight = 'light';
+  static const String _kDark = 'dark';
+
+  ThemeMode _mode = ThemeMode.dark;
+  ThemeMode get mode => _mode;
+
+  final ValueNotifier<ThemeMode> notifier = ValueNotifier<ThemeMode>(ThemeMode.dark);
+
+  /// 从本地偏好恢复上次选择。
+  Future<void> load() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_kModeKey) ?? _kDark;
+      _mode = switch (raw) {
+        _kLight => ThemeMode.light,
+        _kSystem => ThemeMode.system,
+        _ => ThemeMode.dark,
+      };
+      notifier.value = _mode;
+    } catch (_) {
+      // 读取失败保持默认深色
+    }
+  }
+
+  /// 切换主题并持久化。
+  Future<void> setMode(ThemeMode mode) async {
+    _mode = mode;
+    notifier.value = mode;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = switch (mode) {
+        ThemeMode.light => _kLight,
+        ThemeMode.system => _kSystem,
+        _ => _kDark,
+      };
+      await sp.setString(_kModeKey, raw);
+    } catch (_) {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 主题构建
+// ---------------------------------------------------------------------------
 ThemeData buildDarkTheme() {
   final base = ThemeData.dark(useMaterial3: true);
   return base.copyWith(
-    scaffoldBackgroundColor: kBg,
+    scaffoldBackgroundColor: kBgDark,
     colorScheme: base.colorScheme.copyWith(
-      primary: kPrimary,
-      surface: kSurface,
-      onSurface: kText,
-      secondary: kPrimary,
+      primary: kPrimaryDark,
+      surface: kSurfaceDark,
+      onSurface: kTextDark,
+      secondary: kPrimaryDark,
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: kSurface,
+      backgroundColor: kSurfaceDark,
       elevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
-        color: kText,
+        color: kTextDark,
         fontSize: 18,
         fontWeight: FontWeight.w600,
       ),
-      iconTheme: IconThemeData(color: kText),
+      iconTheme: IconThemeData(color: kTextDark),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: kSurface,
-      indicatorColor: kPrimary.withValues(alpha: 0.22),
+      backgroundColor: kSurfaceDark,
+      indicatorColor: kPrimaryDark.withValues(alpha: 0.22),
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
           fontSize: 12,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          color: selected ? kPrimary : kTextDim,
+          color: selected ? kPrimaryDark : kTextDimDark,
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return IconThemeData(color: selected ? kPrimary : kTextDim);
+        return IconThemeData(color: selected ? kPrimaryDark : kTextDimDark);
       }),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: kCard,
-      hintStyle: const TextStyle(color: kTextDim),
+      fillColor: kCardDark,
+      hintStyle: const TextStyle(color: kTextDimDark),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: kBorder),
+        borderSide: const BorderSide(color: kBorderDark),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: kBorder),
+        borderSide: const BorderSide(color: kBorderDark),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: kPrimary),
+        borderSide: const BorderSide(color: kPrimaryDark),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
     ),
     cardTheme: CardThemeData(
-      color: kCard,
+      color: kCardDark,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: kBorder),
+        side: const BorderSide(color: kBorderDark),
       ),
     ),
     listTileTheme: const ListTileThemeData(
-      iconColor: kTextDim,
-      textColor: kText,
+      iconColor: kTextDimDark,
+      textColor: kTextDark,
     ),
-    dividerTheme: const DividerThemeData(color: kBorder, thickness: 1),
+    dividerTheme: const DividerThemeData(color: kBorderDark, thickness: 1),
     dialogTheme: DialogThemeData(
-      backgroundColor: kSurface,
+      backgroundColor: kSurfaceDark,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       titleTextStyle: const TextStyle(
-          color: kText, fontSize: 17, fontWeight: FontWeight.w600),
+          color: kTextDark, fontSize: 17, fontWeight: FontWeight.w600),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: kSurface,
-      contentTextStyle: const TextStyle(color: kText),
+      backgroundColor: kSurfaceDark,
+      contentTextStyle: const TextStyle(color: kTextDark),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       behavior: SnackBarBehavior.floating,
     ),
     bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: kSurface,
+      backgroundColor: kSurfaceDark,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
     ),
-    textSelectionTheme: const TextSelectionThemeData(cursorColor: kPrimary),
+    textSelectionTheme: const TextSelectionThemeData(cursorColor: kPrimaryDark),
+  );
+}
+
+ThemeData buildLightTheme() {
+  final base = ThemeData.light(useMaterial3: true);
+  return base.copyWith(
+    scaffoldBackgroundColor: kBgLight,
+    colorScheme: base.colorScheme.copyWith(
+      primary: kPrimaryLight,
+      surface: kSurfaceLight,
+      onSurface: kTextLight,
+      secondary: kPrimaryLight,
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: kSurfaceLight,
+      elevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        color: kTextLight,
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+      ),
+      iconTheme: IconThemeData(color: kTextLight),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: kSurfaceLight,
+      indicatorColor: kPrimaryLight.withValues(alpha: 0.16),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          color: selected ? kPrimaryLight : kTextDimLight,
+        );
+      }),
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(color: selected ? kPrimaryLight : kTextDimLight);
+      }),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: kCardLight,
+      hintStyle: const TextStyle(color: kTextDimLight),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: kBorderLight),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: kBorderLight),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: kPrimaryLight),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    ),
+    cardTheme: CardThemeData(
+      color: kCardLight,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: kBorderLight),
+      ),
+    ),
+    listTileTheme: const ListTileThemeData(
+      iconColor: kTextDimLight,
+      textColor: kTextLight,
+    ),
+    dividerTheme: const DividerThemeData(color: kBorderLight, thickness: 1),
+    dialogTheme: DialogThemeData(
+      backgroundColor: kSurfaceLight,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      titleTextStyle: const TextStyle(
+          color: kTextLight, fontSize: 17, fontWeight: FontWeight.w600),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: kSurfaceLight,
+      contentTextStyle: const TextStyle(color: kTextLight),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      behavior: SnackBarBehavior.floating,
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: kSurfaceLight,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+    ),
+    textSelectionTheme: const TextSelectionThemeData(cursorColor: kPrimaryLight),
   );
 }

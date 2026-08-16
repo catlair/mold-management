@@ -67,7 +67,7 @@ class _DieOutFormPageState extends State<DieOutFormPage> {
       backgroundColor: kBg,
       appBar: AppBar(title: const Text('牙板领用')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kPrimary))
+          ? Center(child: CircularProgressIndicator(color: kPrimary))
           : Form(
               key: _formKey,
               child: ListView(
@@ -143,9 +143,9 @@ class _DieOutFormPageState extends State<DieOutFormPage> {
   Widget _dateField() {
     return TextFormField(
       controller: _useDate,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       readOnly: true,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         labelText: '领用时间 *',
         suffixIcon: Icon(Icons.calendar_today, color: kTextDim, size: 18),
       ),
@@ -225,7 +225,7 @@ class _DieOutFormPageState extends State<DieOutFormPage> {
   }) {
     return TextFormField(
       controller: c,
-      style: const TextStyle(color: kText),
+      style: TextStyle(color: kText),
       keyboardType: number ? TextInputType.number : TextInputType.text,
       decoration: InputDecoration(labelText: label, hintText: hint),
       onChanged: (_) => setState(() {}),

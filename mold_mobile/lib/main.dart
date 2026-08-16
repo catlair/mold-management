@@ -20,6 +20,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 全局错误日志捕获（写入本地文件，设置页可查看/复制）
   AppLog.install();
+  // 恢复上次选择的主题（深色/浅色/跟随系统）
+  await ThemeController.instance.load();
   // 启动时打开本地数据库（存在则读，不存在则待同步）
   try {
     await DbService.instance.open();
@@ -34,20 +36,25 @@ class MoldMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '模具管理',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      theme: buildDarkTheme(),
-      darkTheme: buildDarkTheme(),
-      themeMode: ThemeMode.dark,
-      home: const HomeShell(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeController.instance.notifier,
+      builder: (context, mode, _) {
+        return MaterialApp(
+          title: '模具管理',
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: buildLightTheme(),
+          darkTheme: buildDarkTheme(),
+          themeMode: mode,
+          home: const HomeShell(),
+        );
+      },
     );
   }
 }

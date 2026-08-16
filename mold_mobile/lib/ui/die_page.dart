@@ -91,14 +91,14 @@ class _DiePageState extends State<DiePage> {
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: TextField(
               controller: _search,
-              style: const TextStyle(color: kText),
+              style: TextStyle(color: kText),
               decoration: InputDecoration(
                 hintText: '搜索名称 / 机型 / 线径',
-                prefixIcon: const Icon(Icons.search, color: kTextDim),
+                prefixIcon: Icon(Icons.search, color: kTextDim),
                 suffixIcon: _kw.isEmpty
                     ? null
                     : IconButton(
-                        icon: const Icon(Icons.clear, color: kTextDim),
+                        icon: Icon(Icons.clear, color: kTextDim),
                         onPressed: () {
                           _search.clear();
                           setState(() => _kw = '');
@@ -129,8 +129,8 @@ class _DiePageState extends State<DiePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text('牙板录入',
@@ -139,7 +139,7 @@ class _DiePageState extends State<DiePage> {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.grid_on, color: kDie),
+              leading: Icon(Icons.grid_on, color: kDie),
               title: const Text('新增牙板'),
               subtitle: const Text('添加新的牙板主记录'),
               onTap: () {
@@ -148,7 +148,7 @@ class _DiePageState extends State<DiePage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.south_west, color: kPrimary),
+              leading: Icon(Icons.south_west, color: kPrimary),
               title: const Text('牙板入库'),
               subtitle: const Text('记录牙板到货入库'),
               onTap: () {
@@ -157,7 +157,7 @@ class _DiePageState extends State<DiePage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.north_east, color: kWarn),
+              leading: Icon(Icons.north_east, color: kWarn),
               title: const Text('牙板领用'),
               subtitle: const Text('记录牙板领用出库'),
               onTap: () {
@@ -197,7 +197,7 @@ class _DiePageState extends State<DiePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消', style: TextStyle(color: kTextDim)),
+            child: Text('取消', style: TextStyle(color: kTextDim)),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: kDanger),
@@ -228,7 +228,7 @@ class _DiePageState extends State<DiePage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.edit, color: kPrimary),
+              leading: Icon(Icons.edit, color: kPrimary),
               title: const Text('编辑牙板'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -236,7 +236,7 @@ class _DiePageState extends State<DiePage> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.delete_outline, color: kDanger),
+              leading: Icon(Icons.delete_outline, color: kDanger),
               title: const Text('删除牙板'),
               onTap: () {
                 Navigator.of(ctx).pop();
@@ -260,18 +260,18 @@ class _DiePageState extends State<DiePage> {
 
   Widget _body(List<Map<String, Object?>> rows) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator(color: kPrimary));
+      return Center(child: CircularProgressIndicator(color: kPrimary));
     }
     if (_error.isNotEmpty) {
       return _errorView();
     }
     if (rows.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Text('暂无数据', style: TextStyle(color: kTextDim)),
           ],
         ),
@@ -303,12 +303,12 @@ class _DiePageState extends State<DiePage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline, color: kWarn, size: 40),
+          Icon(Icons.error_outline, color: kWarn, size: 40),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32),
             child: Text(_error,
-                style: const TextStyle(color: kTextDim),
+                style: TextStyle(color: kTextDim),
                 textAlign: TextAlign.center),
           ),
           const SizedBox(height: 12),
@@ -358,14 +358,14 @@ class _DieCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(name,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: kText,
                             fontSize: 15.5,
                             fontWeight: FontWeight.w600),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
-                  const Icon(Icons.chevron_right, color: kTextDim, size: 22),
+                  Icon(Icons.chevron_right, color: kTextDim, size: 22),
                 ],
               ),
               if (machine.isNotEmpty || wire.isNotEmpty) ...[
@@ -379,8 +379,8 @@ class _DieCard extends StatelessWidget {
                   ],
                 ),
               ],
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Divider(color: kBorder, height: 1),
               ),
               Row(
@@ -427,7 +427,7 @@ class _DieCard extends StatelessWidget {
         border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
       ),
       child: Text(text,
-          style: const TextStyle(
+          style: TextStyle(
               color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
     );
   }
@@ -438,7 +438,7 @@ class _DieCard extends StatelessWidget {
         children: [
           TextSpan(
               text: '$label ',
-              style: const TextStyle(color: kTextDim, fontSize: 12.5)),
+              style: TextStyle(color: kTextDim, fontSize: 12.5)),
           TextSpan(
               text: value,
               style: TextStyle(
