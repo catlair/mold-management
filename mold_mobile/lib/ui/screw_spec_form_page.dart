@@ -161,7 +161,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
         _punchNames = await _loadLinkedNames(
           Tables.punchRel, 'punchId', punches,
           fallback: _initPunchNames,
-          displayOf: (info) => _punchLabel(info),
+          displayOf: (info) => _punchKey(info),
         );
         _dieNames = await _loadLinkedNames(
           Tables.dieRel, 'dieId', dies,
@@ -364,6 +364,17 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     return '$base ${parts.join(' ')}';
   }
 
+  /// 冲头唯一键（名称 规格）：材质不作为唯一标识，材质不同视为同一冲头。
+  /// 用于选择器 valueOf 与关联匹配（对齐 PC 端、_findPunchIdsByNames）。
+  String _punchKey(dynamic d) {
+    final row = (d as Map?) ?? const {};
+    final name = '${row['name'] ?? ''}'.trim();
+    final spec = '${row['spec'] ?? ''}'.trim();
+    final base = name.isEmpty ? '${row['id'] ?? ''}' : name;
+    if (spec.isEmpty) return base;
+    return '$base $spec';
+  }
+
   Widget _punchPicker() {
     final display = _punchNames.join('、');
     return MultiSearchablePickerField(
@@ -374,9 +385,9 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
         final row = (d as Map?) ?? const {};
         return '${row['name'] ?? ''} ${row['spec'] ?? ''} ${row['material'] ?? ''} ${row['id'] ?? ''}';
       },
-      // 值 = 名称+规格+材质（对齐 _punchLabel）：同名但规格/材质不同的冲头
-      // 是不同记录，值必须能区分，否则同名冲头会互相勾选/取消。
-      valueOf: (d) => _punchLabel(d),
+      // 值 = 名称+规格（材质不作为唯一标识，材质不同视为同一冲头）：
+      // 同名同规格不同材质的冲头是同一冲头，勾选即选中该名称+规格的所有冲头。
+      valueOf: (d) => _punchKey(d),
       allowCreate: true,
       noneOption: '无',
       labelText: '冲头',

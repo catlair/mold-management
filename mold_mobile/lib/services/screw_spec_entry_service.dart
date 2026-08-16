@@ -108,6 +108,8 @@ class ScrewSpecEntryService {
 
   /// 用「名称+规格+材质」唯一匹配冲头（对齐螺丝表单冲头选择器 valueOf）：
   /// 同名但规格/材质不同的冲头是不同记录，仅按名称匹配会把它们全部关联。
+  /// 用「名称+规格」匹配冲头（材质不作为唯一标识，材质不同视为同一冲头，
+  /// 仅用于显示库存）：同名同规格的冲头（不同材质）应全部关联。
   Future<List<String>> _findPunchIdsByNames(List<String> names) async {
     final punches = await DbService.instance.rowsOf(Tables.punchInfo);
     final ids = <String>[];
@@ -117,12 +119,10 @@ class ScrewSpecEntryService {
         final pid = '${p['id'] ?? ''}';
         final pname = '${p['name'] ?? ''}';
         final pspec = '${p['spec'] ?? ''}';
-        final pmaterial = '${p['material'] ?? ''}';
-        // 候选冲头的显示值（名称 规格 材质，与选择器 valueOf 一致）
+        // 候选冲头的「名称 规格」组合（不含材质）
         final display = <String>[
           pname.trim(),
           pspec.trim(),
-          pmaterial.trim(),
         ].where((s) => s.isNotEmpty).join(' ');
         if (!seen.contains(pid) && _punchDisplayEqual(n, display)) {
           ids.add(pid);
@@ -133,8 +133,8 @@ class ScrewSpecEntryService {
     return ids;
   }
 
-  /// 判断用户输入的冲头显示值与候选是否相等（名称按 normalizePunchName 归一，
-  /// 规格/材质按 normalizeText/normalizeDimension 归一，容忍空格/大小写差异）。
+  /// 判断用户输入的冲头显示值与候选是否相等（只比较「名称+规格」：
+  /// 名称按 normalizePunchName 归一，规格按 normalizeText 归一，忽略材质）。
   bool _punchDisplayEqual(String a, String b) {
     final pa = a.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
     final pb = b.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
