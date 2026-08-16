@@ -9,7 +9,10 @@ library;
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../utils/die_normalize.dart';
 import 'agent_knowledge_store.dart';
+import 'app_log.dart';
+import 'screw_spec_entry_service.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 import 'sync_service.dart';
@@ -47,6 +50,14 @@ class AgentChange {
           ? fields
           : (fields is Map ? Map<String, dynamic>.from(fields) : {}),
     );
+  }
+
+  /// 高风险变更（需用户确认后执行，对齐 PC 端 needsConfirm）：
+  /// 删除、导入、以及 fields 中含文件路径/敏感配置项。
+  bool get isHighRisk {
+    if (operation == 'delete' || operation == 'import') return true;
+    const riskyKeys = ['file_path', 'backup_path', 'path', 'endpoint', 'url'];
+    return fields.keys.any(riskyKeys.contains);
   }
 }
 
@@ -119,17 +130,54 @@ class AgentChangeExecutor {
 
   /// 执行 AI 返回的 changes；返回逐条结果描述。
   /// 任一失败不中断其余（尽量继续，但返回时汇总错误）。
+  /// 执行前先去重：螺丝规格 add 已通过级联创建/关联冲头牙板，若同批还有
+  /// 同名冲头/牙板 add，跳过（避免重复创建或 id 不一致）。
   Future<List<AgentChangeResult>> execute(List<AgentChange> changes) async {
+    final deduped = _dedupeChanges(changes);
     final results = <AgentChangeResult>[];
-    for (final c in changes) {
+    for (final c in deduped) {
       try {
         results.add(await _executeOne(c));
       } catch (e) {
-        results.add(AgentChangeResult(
-            success: false, message: '变更失败（${c.operation} ${c.table}）：$e'));
+        final msg = '变更失败（${c.operation} ${c.table} id=${c.id}）：$e';
+        AppLog.log('AI 变更执行失败: $msg');
+        results.add(AgentChangeResult(success: false, message: msg));
       }
     }
     return results;
+  }
+
+  /// 去重：收集所有「螺丝规格表 add/update」中 punch/die 的名称，
+  /// 过滤掉同批次同名的「冲头/牙板信息表 add」（其创建已由螺丝级联完成）。
+  List<AgentChange> _dedupeChanges(List<AgentChange> changes) {
+    final screwToolNames = <String, Set<String>>{};
+    for (final c in changes) {
+      if (c.operation == 'add' || c.operation == 'update') {
+        if (c.table == '螺丝规格表') {
+          final punches = _splitNames('${c.fields['punch'] ?? ''}');
+          final dies = _splitNames('${c.fields['die'] ?? ''}');
+          screwToolNames.putIfAbsent('冲头信息表', () => {}).addAll(punches);
+          screwToolNames.putIfAbsent('牙板信息表', () => {}).addAll(dies);
+        }
+      }
+    }
+    if (screwToolNames.isEmpty) return changes;
+    return changes.where((c) {
+      if (c.operation != 'add') return true;
+      final names = screwToolNames[c.table];
+      if (names == null || names.isEmpty) return true;
+      final addName = '${c.fields['name'] ?? ''}'.trim();
+      if (addName.isEmpty) return true;
+      // 名称匹配（冲头做简写归一）
+      for (final n in names) {
+        if (c.table == '冲头信息表') {
+          if (punchShortDisplay(n) == punchShortDisplay(addName)) return false;
+        } else if (n.toLowerCase() == addName.toLowerCase()) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
   }
 
   Future<AgentChangeResult> _executeOne(AgentChange c) async {
@@ -187,6 +235,10 @@ class AgentChangeExecutor {
     final fields = _filterFields(tableDef, c.fields);
 
     if (op == 'add') {
+      // 螺丝规格表：级联处理冲头/牙板（按名称查找或创建 + 自动建关联）。
+      if (table == '螺丝规格表') {
+        return _addScrewSpec(tableDef, c, fields);
+      }
       final id = c.id.isNotEmpty
           ? c.id
           : await _nextId(tableDef);
@@ -233,6 +285,88 @@ class AgentChangeExecutor {
     }
     return AgentChangeResult(
         success: false, message: '不支持的变更操作「$op」');
+  }
+
+  /// AI 新增螺丝规格：级联处理冲头/牙板（按名称查找或自动创建）并建关联。
+  /// - fields.punch / fields.die 为名称文本（可含多个，用逗号/顿号/分号分隔）；
+  /// - 每个名称在对应信息表中查找，不存在则自动创建（云端+本地）；
+  /// - 通过 ScrewSpecEntryService.saveScrewSpec 写主表并差异同步关联表。
+  Future<AgentChangeResult> _addScrewSpec(
+      TableDef tableDef, AgentChange c, Map<String, dynamic> fields) async {
+    final punchNames = _splitNames('${fields['punch'] ?? ''}');
+    final dieNames = _splitNames('${fields['die'] ?? ''}');
+
+    final createdPunch = <String>[];
+    for (final n in punchNames) {
+      await _ensureToolByNames(Tables.punchInfo, n, createdPunch);
+    }
+    final createdDie = <String>[];
+    for (final n in dieNames) {
+      await _ensureToolByNames(Tables.dieInfo, n, createdDie);
+    }
+
+    // 主表字段：去除 punch/die（由 saveScrewSpec 处理关联），其余原样。
+    final form = <String, String>{};
+    fields.forEach((k, v) {
+      if (k != 'punch' && k != 'die') form[k] = _toText(v);
+    });
+    // punch/die 文本保留为名称（逗号连接多个），供螺丝表显示。
+    if (punchNames.isNotEmpty) form['punch'] = punchNames.join('、');
+    if (dieNames.isNotEmpty) form['die'] = dieNames.join('、');
+
+    await ScrewSpecEntryService.instance
+        .saveScrewSpec(form, punchNames: punchNames, dieNames: dieNames);
+
+    final extras = <String>[
+      if (createdPunch.isNotEmpty) '自动创建冲头：${createdPunch.join('、')}',
+      if (createdDie.isNotEmpty) '自动创建牙板：${createdDie.join('、')}',
+    ].join('；');
+    return AgentChangeResult(
+      success: true,
+      message: '已新增螺丝规格（${form['name'] ?? ''}）'
+          '${extras.isEmpty ? '' : '，$extras'}，已自动关联冲头/牙板',
+    );
+  }
+
+  /// 按名称查找冲头/牙板（简写/全写兼容），不存在则创建（云端+本地）。
+  /// 创建时名称列取输入值；规格无法可靠推断则留空（用户可后续补充）。
+  Future<void> _ensureToolByNames(
+      TableDef table, String name, List<String> created) async {
+    if (name.isEmpty) return;
+    final rows = await DbService.instance.rowsOf(table);
+    final isPunch = table.name == '冲头信息表';
+    final exists = rows.any((r) {
+      final rn = '${r['name'] ?? ''}'.trim();
+      if (rn.isEmpty) return false;
+      if (rn == name.trim()) return true;
+      if (isPunch) {
+        return punchShortDisplay(rn) == punchShortDisplay(name);
+      }
+      return rn.toLowerCase() == name.trim().toLowerCase();
+    });
+    if (exists) return;
+    final id = await _nextId(table);
+    final row = <String, String>{'id': id, 'name': name.trim()};
+    try {
+      await _supabase.upsertRow(table.name, row, insert: true);
+    } catch (e) {
+      throw Exception('自动创建「${table.name}」$name 失败: $e');
+    }
+    try {
+      await DbService.instance.insertRow(table, row, strict: true);
+    } catch (_) {
+      // 本地已存在同 id 则忽略（云端已写）
+    }
+    created.add(name.trim());
+  }
+
+  /// 拆分名称：支持逗号、顿号、分号、竖线分隔。
+  List<String> _splitNames(String raw) {
+    final parts = raw.split(RegExp(r'[,，、;；|]'));
+    return parts
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
   }
 
   /// 生成新 ID：云端 next_id 优先，失败回退本地序号。

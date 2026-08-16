@@ -54,6 +54,11 @@ class _AgentPageState extends State<AgentPage> {
   String _streamReasoning = '';
   bool _streaming = false;
 
+  /// 待用户确认的高风险变更（删除/导入等），确认后执行。
+  List<AgentChange> _pendingChanges = [];
+  /// 待确认变更执行中标志。
+  bool _pendingApplying = false;
+
   /// 会话是否已初始化完成（加载中显示进度）。
   bool _loaded = false;
 
@@ -372,9 +377,13 @@ class _AgentPageState extends State<AgentPage> {
     }
 
     try {
-      // 历史（不含最后一条空占位）
-      final history =
-          _messages.take(_messages.isEmpty ? 0 : _messages.length - 1).toList();
+      // 历史（不含最后一条空占位与本次用户消息）。
+      // _messages 尾部 = [...历史, 本次userMsg, 空assistant占位]；
+      // chat 会再把 question 作为本条 user 消息发送，若这里保留本次 userMsg
+      // 会造成同一条用户消息被传给 AI 两次（AI 误以为「用户强调了两次」）。
+      final history = _messages.length >= 2
+          ? _messages.take(_messages.length - 2).toList()
+          : const <AgentMessage>[];
       final result = await AgentService.instance.chat(
         config: config,
         history: history,
@@ -401,6 +410,8 @@ class _AgentPageState extends State<AgentPage> {
         _replaceLastMessage(assistantMsg);
         _streaming = false;
         _sending = false;
+        // 高风险变更（删除/导入等）展示待确认卡片，用户确认后执行。
+        _pendingChanges = result.pendingChanges;
       });
       _scrollToBottom();
       // 云端持久化助手回复（确保落库，避免编辑重发后顺序错乱）。
@@ -468,6 +479,134 @@ class _AgentPageState extends State<AgentPage> {
     return buffer.toString();
   }
 
+  /// 用户确认执行待确认的高风险变更。
+  Future<void> _confirmPendingChanges() async {
+    if (_pendingChanges.isEmpty || _sending) return;
+    setState(() {
+      _sending = true;
+      _pendingApplying = true;
+    });
+    try {
+      final results =
+          await AgentChangeExecutor.instance.execute(_pendingChanges);
+      final pending = _pendingChanges;
+      setState(() {
+        _pendingChanges = [];
+        _pendingApplying = false;
+        _sending = false;
+      });
+      // 把执行结果追加到当前最后一条 AI 消息，并重建云端消息保持一致。
+      final summary = _withChangeSummary('', results);
+      if (summary.isNotEmpty && _messages.isNotEmpty) {
+        final last = _messages.last;
+        final updated = AgentMessage(
+          role: last.role,
+          content: last.content + '\n' + summary.trim(),
+          reasoning: last.reasoning,
+        );
+        _replaceLastMessage(updated);
+        await AgentConversationStore.instance
+            .rebuildSession(_currentSessionId, List.of(_messages));
+      }
+      if (pending.isNotEmpty) _scrollToBottom();
+    } catch (e) {
+      setState(() {
+        _pendingApplying = false;
+        _sending = false;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('确认变更执行失败：$e'),
+          backgroundColor: kSurface,
+        ));
+      }
+    }
+  }
+
+  /// 取消待确认的变更。
+  void _dismissPendingChanges() {
+    setState(() => _pendingChanges = []);
+  }
+
+  /// 待确认变更卡片（渲染在输入框上方）。
+  Widget _pendingChangesCard() {
+    if (_pendingChanges.isEmpty) return const SizedBox.shrink();
+    final changes = _pendingChanges;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kWarn, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: kWarn, size: 18),
+              const SizedBox(width: 6),
+              Text('检测到 ${changes.length} 条待确认变更',
+                  style: TextStyle(
+                      color: kText,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final c in changes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '• ${_changeLabel(c)}',
+                style: TextStyle(color: kTextDim, fontSize: 12),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _pendingApplying ? null : _dismissPendingChanges,
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _pendingApplying ? null : _confirmPendingChanges,
+                  child: _pendingApplying
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('确认执行'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _changeLabel(AgentChange c) {
+    final op = switch (c.operation) {
+      'add' => '新增',
+      'update' => '修改',
+      'delete' => '删除',
+      'import' => '导入',
+      'add_knowledge' => '添加知识库',
+      'remove_knowledge' => '删除知识库',
+      _ => c.operation,
+    };
+    final fields = c.fields.entries
+        .map((e) => '${e.key}=${e.value}')
+        .join('，');
+    return '$op「${c.table}」${fields.isEmpty ? '' : '（$fields）'}';
+  }
+
   void _clearChat() {
     _generation++; // 作废进行中的流式任务
     setState(() {
@@ -476,6 +615,8 @@ class _AgentPageState extends State<AgentPage> {
       _streamReasoning = '';
       _streaming = false;
       _sending = false;
+      _pendingChanges = [];
+      _pendingApplying = false;
     });
     // 同步清空当前会话云端（失败仅记录）。
     AgentConversationStore.instance.clearMessages(_currentSessionId).catchError((e) {
@@ -806,7 +947,12 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   Widget _composer() {
-    return Container(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 待确认变更卡片（删除/导入等高风险操作需用户确认）。
+        _pendingChangesCard(),
+        Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       decoration: BoxDecoration(
         color: kSurface,
@@ -925,6 +1071,8 @@ class _AgentPageState extends State<AgentPage> {
           ],
         ),
       ),
+        ),
+      ],
     );
   }
 }
@@ -1128,26 +1276,31 @@ class _MessageBubble extends StatelessWidget {
                         // selectable 会把内容拆成多个 span，导致无法跨行选择、
                         // 全选只复制当前行；纯文本用 SelectableText 才能真正跨行选中。
                         : _isMarkdown(content)
-                            ? MarkdownBody(
-                                data: content,
-                                selectable: true,
-                                styleSheet: MarkdownStyleSheet(
-                                  p: TextStyle(color: kText, fontSize: 14),
-                                  code: TextStyle(
-                                    backgroundColor: kBg.withValues(alpha: 0.6),
-                                    color: kWarn,
-                                    fontSize: 12.5,
+                            ? SelectionArea(
+                                // SelectionArea 支持跨 widget 选中，解决 markdown
+                                // 拆成多个 span 导致无法跨行全选的问题。
+                                child: MarkdownBody(
+                                  data: content,
+                                  selectable: true,
+                                  styleSheet: MarkdownStyleSheet(
+                                    p: TextStyle(color: kText, fontSize: 14),
+                                    code: TextStyle(
+                                      backgroundColor:
+                                          kBg.withValues(alpha: 0.6),
+                                      color: kWarn,
+                                      fontSize: 12.5,
+                                    ),
+                                    codeblockDecoration: BoxDecoration(
+                                      color: kBg.withValues(alpha: 0.6),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    tableBorder: TableBorder.all(color: kBorder),
+                                    tableHead: TextStyle(
+                                      color: kText,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    tableBody: TextStyle(color: kText),
                                   ),
-                                  codeblockDecoration: BoxDecoration(
-                                    color: kBg.withValues(alpha: 0.6),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  tableBorder: TableBorder.all(color: kBorder),
-                                  tableHead: TextStyle(
-                                    color: kText,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  tableBody: TextStyle(color: kText),
                                 ),
                               )
                             : SelectableText(

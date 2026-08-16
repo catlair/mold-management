@@ -649,6 +649,13 @@ const buildHistory = (): { role: 'user' | 'assistant'; content: string }[] => {
   const items = messages.value
     .filter((m) => m.role === 'user' || m.role === 'assistant')
     .map((m) => ({ role: m.role, content: m.content }))
+  // 本次发送的用户消息在 sendWith 里已 push 到 messages，且后端会把
+  // user_prompt 单独作为本条 user 消息。若 history 保留最后一条 user 消息，
+  // 会导致同一条用户消息被传给 AI 两次（AI 误以为「用户强调了两次」）。
+  // 因此去掉 history 末尾的 user 消息（若存在）。
+  if (items.length > 0 && items[items.length - 1].role === 'user') {
+    items.pop()
+  }
   const MAX_CHARS = 8000
   let total = items.reduce((sum, m) => sum + m.content.length, 0)
   let start = 0

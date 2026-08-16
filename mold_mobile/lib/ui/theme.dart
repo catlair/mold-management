@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const Color kBgDark = Color(0xFF16181D);
 const Color kSurfaceDark = Color(0xFF1E2128);
 const Color kCardDark = Color(0xFF252933);
-const Color kBorderDark = Color(0xFF323642);
+const Color kBorderDark = Color(0xFF484E60);
 const Color kTextDark = Color(0xFFE8EAF0);
 const Color kTextDimDark = Color(0xFF9AA3B2);
 const Color kPrimaryDark = Color(0xFF4A7DFF);

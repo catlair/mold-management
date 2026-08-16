@@ -13,15 +13,18 @@ import '../data/db_service.dart';
 import 'agent_change_executor.dart';
 import 'agent_config.dart';
 
-/// 一次 AI 对话的最终结果：回答正文 + 思考过程 + 已执行的变更结果。
+/// 一次 AI 对话的最终结果：回答正文 + 思考过程 + 已执行的变更结果 + 待确认的变更。
 class AgentChatResult {
   final String answer;
   final String? reasoning;
   final List<AgentChangeResult> changeResults;
+  /// 高风险变更（删除/导入/敏感路径），需用户确认后执行（对齐 PC 端 needsConfirm）。
+  final List<AgentChange> pendingChanges;
   const AgentChatResult({
     required this.answer,
     this.reasoning,
     this.changeResults = const [],
+    this.pendingChanges = const [],
   });
 }
 
@@ -170,6 +173,7 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
 表名和字段 key 必须来自上下文中的 schema。库存汇总表是系统计算表，禁止修改。
 不要修改 id，不要在 fields 中输出未声明的字段。
 删除、导入、以及涉及文件路径的操作属于高风险，需要用户二次确认；业务新增/修改和知识库增删可直接执行。
+**螺丝规格表的冲头/牙板联动（2026-08-16 新增）**：新增或修改「螺丝规格表」时，fields 中的「punch」和「die」字段填**冲头/牙板的名称**（如 punch 填「JMP M20」、die 填「M3-24」）；系统会自动：①按名称在「冲头信息表」/「牙板信息表」中查找，不存在则自动创建；②自动建立「冲头-螺丝规格关联」/「牙板-螺丝规格关联」。因此用户说「新增螺丝×××，配冲头 JMP M20」时，只输出对螺丝规格表的 add（punch 填名称）即可，**不要**再单独输出对「冲头信息表」的 add 或对关联表的 add（会造成重复）。若用户明确要求创建某个全新冲头（如「新建一个冲头 X」）且不属于配螺丝场景，才单独输出冲头信息表 add。
 ''';
 
   /// 从本地 SQLite 收集数据上下文 JSON 字符串。
@@ -337,13 +341,25 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
 
       // 解析 AI 返回的 JSON：提取 answer 与 changes，执行数据变更（对齐 PC 端）。
       final (answer, changes) = _parseReply(text);
-      final results = changes.isEmpty
+      // 高风险变更（删除/导入/敏感路径）不进自动执行，转为待确认列表由界面展示。
+      final pending = changes.where((c) => c.isHighRisk).toList();
+      final auto = changes.where((c) => !c.isHighRisk).toList();
+      final results = auto.isEmpty
           ? const <AgentChangeResult>[]
-          : await AgentChangeExecutor.instance.execute(changes);
+          : await AgentChangeExecutor.instance.execute(auto);
+      // 防 AI 嘴炮：声称执行了操作但未提供结构化 changes（模型只输出自然语言
+      // 而未输出 JSON 时），明确警示用户，避免误以为数据已写入。
+      var finalAnswer = answer;
+      if (changes.isEmpty && _claimsExecuted(answer)) {
+        finalAnswer = '$answer\n\n⚠️ 注意：AI 声称执行了操作，但未提供可执行的'
+            '结构化变更（changes 为空），数据可能未真正写入。'
+            '如确实需要新增/修改/删除，请重试或手动操作。';
+      }
       return AgentChatResult(
-        answer: answer,
+        answer: finalAnswer,
         reasoning: reasoning.isEmpty ? null : reasoning,
         changeResults: results,
+        pendingChanges: pending,
       );
     } finally {
       client.close();
@@ -417,5 +433,12 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
     }
     // 未解析出 JSON：整体当 answer，无变更
     return (trimmed, const <AgentChange>[]);
+  }
+
+  /// 判断 AI 回答是否声称执行了数据操作（用于 changes 为空时防嘴炮警示）。
+  bool _claimsExecuted(String answer) {
+    return RegExp(
+      r'已新增|已创建|已添加|已删除|已修改|已更新|新增了|创建了|删除了|添加了',
+    ).hasMatch(answer);
   }
 }
