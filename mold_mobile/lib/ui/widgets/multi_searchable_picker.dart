@@ -24,6 +24,7 @@ class MultiSearchablePickerField extends FormField<List<String>> {
     this.hintText = '',
     this.requiredMessage,
     this.onChanged,
+    this.matchFilter,
     super.initialValue,
     super.validator,
   }) : super(
@@ -40,6 +41,7 @@ class MultiSearchablePickerField extends FormField<List<String>> {
             hintText: hintText,
             requiredMessage: requiredMessage,
             onChanged: onChanged,
+            matchFilter: matchFilter,
           ),
         );
 
@@ -65,6 +67,8 @@ class MultiSearchablePickerField extends FormField<List<String>> {
   final String? requiredMessage;
   /// 选择变化回调。
   final ValueChanged<List<String>>? onChanged;
+  /// 语义匹配器（如冲头简写↔全写 matchPunchNames），搜索时优先用于命中判断。
+  final bool Function(String itemValue, String keyword)? matchFilter;
 }
 
 class _MultiSearchablePickerWidget extends StatelessWidget {
@@ -80,6 +84,7 @@ class _MultiSearchablePickerWidget extends StatelessWidget {
   final String hintText;
   final String? requiredMessage;
   final ValueChanged<List<String>>? onChanged;
+  final bool Function(String itemValue, String keyword)? matchFilter;
 
   const _MultiSearchablePickerWidget({
     required this.fieldState,
@@ -94,6 +99,7 @@ class _MultiSearchablePickerWidget extends StatelessWidget {
     required this.hintText,
     required this.requiredMessage,
     required this.onChanged,
+    required this.matchFilter,
   });
 
   String _labelOf(dynamic item) {
@@ -147,6 +153,7 @@ class _MultiSearchablePickerWidget extends StatelessWidget {
         allowCreate: allowCreate,
         noneOption: noneOption,
         labelText: labelText,
+        matchFilter: matchFilter,
       ),
     );
     if (picked == null) return;
@@ -164,6 +171,7 @@ class _MultiSearchPickerSheet extends StatefulWidget {
   final bool allowCreate;
   final String? noneOption;
   final String labelText;
+  final bool Function(String itemValue, String keyword)? matchFilter;
   const _MultiSearchPickerSheet({
     required this.items,
     required this.selected,
@@ -173,6 +181,7 @@ class _MultiSearchPickerSheet extends StatefulWidget {
     required this.allowCreate,
     required this.noneOption,
     required this.labelText,
+    required this.matchFilter,
   });
 
   @override
@@ -198,6 +207,13 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
       final text = widget.searchTextOf != null
           ? widget.searchTextOf!(item)
           : widget.labelOf(item);
+      // 若调用方提供了语义匹配器（如冲头简写↔全写），优先用它判断，
+      // 否则退回文本包含匹配。
+      if (widget.matchFilter != null) {
+        if (widget.matchFilter!(widget.valueOf?.call(item) ?? text, _kw)) {
+          return true;
+        }
+      }
       return normalizeSearch(text).contains(k);
     }).toList();
   }

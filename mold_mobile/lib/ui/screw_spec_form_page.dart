@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/screw_spec_entry_service.dart';
+import '../utils/die_normalize.dart';
 import '../utils/picker_options.dart';
 import '../utils/spec_normalize.dart';
 import 'theme.dart';
@@ -395,6 +396,9 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       hintText: '多选冲头，可输入新值',
       initialValue: _punchNames,
       onChanged: (v) => setState(() => _punchNames = v),
+      // 搜索兼容简写↔全写：搜「20P」能命中「JMP M20」。
+      matchFilter: (itemValue, keyword) =>
+          matchPunchNames(itemValue, keyword),
     );
   }
 

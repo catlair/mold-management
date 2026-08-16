@@ -166,6 +166,73 @@ String normalizePunchName(String? value) {
   return normalized;
 }
 
+// ---------------------------------------------------------------------------
+// 冲头简写 ↔ 全写 双向转换（对齐桌面端 punchName.ts）
+// 简写：数字+字母，如 30R, 26P, 50B
+// 全写：JM+字母+空格+M+数字，如 JMR M30, JMP M26, JMB M50
+// ---------------------------------------------------------------------------
+
+/// 简写 → 全写：30R → JMR M30, 30R特 → JMR M30 特, 40P-5 → JMP M40-5
+String? punchToFullName(String? shortCode) {
+  final trimmed = normalizeText(shortCode);
+  if (trimmed.isEmpty) return null;
+  final match =
+      RegExp(r'^(\d+)([pbtfxr])(?:(特)|([-×x*×].*)|(?:\s+(.+)))?$', caseSensitive: false)
+          .firstMatch(trimmed);
+  if (match == null) return null;
+  final num = match.group(1)!;
+  final letter = match.group(2)!;
+  final te = match.group(3);
+  final dashExtra = match.group(4);
+  final spaceExtra = match.group(5);
+  final suffix = (te != null) ? '特' : (dashExtra ?? spaceExtra)?.trim();
+  if (suffix == null || suffix.isEmpty) return 'JM${letter.toUpperCase()} M$num';
+  // 规格后缀（-5 等）连写；属性（D=14.5 等）空格分隔
+  return dashExtra != null
+      ? 'JM${letter.toUpperCase()} M$num$suffix'
+      : 'JM${letter.toUpperCase()} M$num $suffix';
+}
+
+/// 全写 → 简写：JMR M30 → 30R, JMR M30 特 → 30R特, JMP M40-5 → 40P-5
+String? punchToShortCode(String? fullName) {
+  final trimmed = normalizeText(fullName);
+  if (trimmed.isEmpty) return null;
+  final match =
+      RegExp(r'^jm([pbtfxr])\s*m(\d+)(.*)$', caseSensitive: false).firstMatch(trimmed);
+  if (match == null) return null;
+  final letter = match.group(1)!;
+  final num = match.group(2)!;
+  final tail = match.group(3)?.trim() ?? '';
+  if (tail.isEmpty) return '$num${letter.toUpperCase()}';
+  if (tail == '特') return '$num${letter.toUpperCase()}特';
+  if (RegExp(r'^[-×x*×]').hasMatch(tail)) {
+    return '$num${letter.toUpperCase()}${tail}';
+  }
+  return '$num${letter.toUpperCase()} $tail';
+}
+
+/// 判断两个冲头名称是否匹配（兼容简写和全写）。
+bool matchPunchNames(String a, String b) {
+  if (a.isEmpty || b.isEmpty) return false;
+  final na = a.trim();
+  final nb = b.trim();
+  if (na == nb) return true;
+  final aFull = punchToFullName(na);
+  if (aFull != null && aFull == nb) return true;
+  final bFull = punchToFullName(nb);
+  if (bFull != null && bFull != null && na == bFull) return true;
+  final aShort = punchToShortCode(na);
+  final bShort = punchToShortCode(nb);
+  if (aShort != null && bShort != null && aShort == bShort) return true;
+  return false;
+}
+
+/// 显示用简写：全写转简写，无法简写则返回原样。
+String punchShortDisplay(String? name) {
+  final short = punchToShortCode(name);
+  return short ?? (normalizeText(name).isEmpty ? '' : name!.trim());
+}
+
 /// 冲头唯一键（名称|规格|材质），对齐桌面端 business_unique_key 的「冲头信息表」。
 String punchUniqueKey(String? name, String? spec, String? material) {
   return [

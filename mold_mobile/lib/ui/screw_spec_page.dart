@@ -7,6 +7,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/screw_spec_entry_service.dart';
 import '../services/sync_service.dart';
+import '../utils/die_normalize.dart';
 import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'screw_spec_form_page.dart';
@@ -272,7 +273,10 @@ class _ScrewCard extends StatelessWidget {
       // 冲头/牙板始终显示：
       // '无'=不需要(以后不变)→"无需冲头/无需牙板"，避免"无"被误读为需要但未配置；
       // 空=未选择(以后会改)→"未选择"。
-      ('冲头', _s('punch') == '无' ? '无需冲头' : (_s('punch').isEmpty ? '未选择' : _s('punch'))),
+      // 冲头名统一转简写（JMP M20 → 20P，无法简写保持原样），保证列表显示一致。
+      ('冲头', _s('punch') == '无'
+          ? '无需冲头'
+          : (_s('punch').isEmpty ? '未选择' : punchShortDisplay(_s('punch')))),
       ('牙板', _s('die') == '无' ? '无需牙板' : (_s('die').isEmpty ? '未选择' : _s('die'))),
       if (_s('headSize').isNotEmpty) ('头/垫片', _s('headSize')),
       if (_s('headHeight').isNotEmpty) ('头高', _s('headHeight')),

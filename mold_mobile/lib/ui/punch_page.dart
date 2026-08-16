@@ -7,6 +7,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/punch_entry_service.dart';
 import '../services/sync_service.dart';
+import '../utils/die_normalize.dart';
 import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'punch_form_page.dart';
@@ -70,12 +71,12 @@ class _PunchPageState extends State<PunchPage> {
 
   List<Map<String, Object?>> get _filtered {
     if (_kw.isEmpty) return _rows;
+    final kw = _kw.trim();
     return _rows
-        .where((r) => rowMatches(
-              r,
-              _kw,
-              fields: ['name', 'spec', 'material', 'id'],
-            ))
+        .where((r) =>
+            rowMatches(r, kw, fields: ['name', 'spec', 'material', 'id']) ||
+            // 冲头简写↔全写兼容：搜「20P」能命中「JMP M20」。
+            matchPunchNames('${r['name'] ?? ''}', kw))
         .toList();
   }
 
