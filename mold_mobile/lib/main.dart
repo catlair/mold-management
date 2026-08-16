@@ -52,9 +52,14 @@ class MoldMobileApp extends StatelessWidget {
           theme: buildLightTheme(),
           darkTheme: buildDarkTheme(),
           themeMode: mode,
-          // 关闭主题切换动画：全局颜色 getter 是立即跳变的，
-          // Material 组件若做渐变过渡会导致切换瞬间黑白混色（过渡期）。
-          themeAnimationDuration: Duration.zero,
+          // 关键：主题模式变化时用 KeyedSubtree 强制重建整棵子树。
+          // 页面里大量使用全局颜色 getter（kBg/kSurface 等），它们不依赖
+          // Theme InheritedWidget，MaterialApp 切换 themeMode 不会触发页面重建；
+          // 用「key = 主题模式」强制 rebuild，颜色 getter 才会重新求值生效。
+          builder: (context, child) => KeyedSubtree(
+            key: ValueKey(mode),
+            child: child!,
+          ),
           home: const HomeShell(),
         );
       },
