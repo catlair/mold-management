@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -23,11 +24,25 @@ class MorePage extends StatefulWidget {
 class _MorePageState extends State<MorePage> {
   Map<String, int> _counts = {};
   bool _supabaseConfigured = false;
+  String _appVersion = '';
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    _loadVersion();
+  }
+
+  /// 读取真实版本号（pubspec version，避免关于页显示旧版本）。
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() => _appVersion = 'v${info.version} · 移动版');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _appVersion = '移动版');
+    }
   }
 
   Future<void> _refresh() async {
@@ -146,19 +161,19 @@ class _MorePageState extends State<MorePage> {
           ),
           const SizedBox(height: 16),
           _section('关于'),
-          const Card(
+          Card(
             child: Padding(
               padding: EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('螺丝管理 · 移动版',
+                  const Text('螺丝管理 · 移动版',
                       style: TextStyle(
                           color: kText,
                           fontSize: 15,
                           fontWeight: FontWeight.w600)),
                   SizedBox(height: 4),
-                  Text('v0.1.4 · 移动版',
+                  Text(_appVersion.isEmpty ? '移动版' : _appVersion,
                       style: TextStyle(color: kTextDim, fontSize: 12.5)),
                   SizedBox(height: 4),
                   Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'

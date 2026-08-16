@@ -11,6 +11,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/screw_spec_entry_service.dart';
 import '../utils/picker_options.dart';
+import '../utils/spec_normalize.dart';
 import 'theme.dart';
 import 'widgets/multi_searchable_picker.dart';
 import 'widgets/searchable_picker.dart';
@@ -159,6 +160,15 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   }
 
   Map<String, String> _collect() {
+    // 公差尺寸字段：保存时统一归一化（对齐 PC 端），无论用户是否失焦，
+    // 保证保存的一定是规范值（如 2*6 → 2 × 6）。
+    String norm(String raw) {
+      final t = raw.trim();
+      if (t.isEmpty) return '';
+      final p = parseSpecText(t);
+      return (p.display.isNotEmpty && p.kind != SpecKind.text) ? p.display : t;
+    }
+
     return {
       'customer': _customer.trim(),
       'externalId': _texts['externalId']!.text.trim(),
@@ -167,11 +177,11 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       'punch': _punchNames.isEmpty ? '' : _punchNames.join(', '),
       'threadType': _threadType.trim(),
       'die': _dieNames.isEmpty ? '' : _dieNames.join(', '),
-      'headSize': _toleranceValues['headSize']!.trim(),
-      'headHeight': _toleranceValues['headHeight']!.trim(),
-      'length': _toleranceValues['length']!.trim(),
-      'threadDiameter': _toleranceValues['threadDiameter']!.trim(),
-      'shankLength': _toleranceValues['shankLength']!.trim(),
+      'headSize': norm(_toleranceValues['headSize']!),
+      'headHeight': norm(_toleranceValues['headHeight']!),
+      'length': norm(_toleranceValues['length']!),
+      'threadDiameter': norm(_toleranceValues['threadDiameter']!),
+      'shankLength': norm(_toleranceValues['shankLength']!),
       'wireMaterial': _wireMaterial.trim(),
       'plating': _plating.trim(),
       'remark': _texts['remark']!.text.trim(),

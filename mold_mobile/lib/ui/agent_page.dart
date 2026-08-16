@@ -40,6 +40,11 @@ class _AgentPageState extends State<AgentPage> {
   /// 当前会话标题。
   String _currentTitle = '新对话';
 
+  /// 会话生成令牌：新建/切换/清空会话时自增，用于作废旧会话的流式任务，
+  /// 避免旧 `_doChat` 的 onStream/完成回调继续 setState 污染新会话
+  /// （否则会导致单会话内回复乱序、新建会话时 UI 卡死/黑屏）。
+  int _generation = 0;
+
   /// 当前流式输出的增量状态。
   String _streamText = '';
   String _streamReasoning = '';
@@ -143,6 +148,8 @@ class _AgentPageState extends State<AgentPage> {
     final store = AgentConversationStore.instance;
     final id = 'session-${DateTime.now().millisecondsSinceEpoch}';
     final now = DateTime.now().millisecondsSinceEpoch;
+    // 作废进行中的流式任务（旧会话的 onStream 不再 setState）。
+    _generation++;
     // 先同步更新 UI，再异步持久化会话列表（持久化失败不阻断新建）。
     if (!mounted) return;
     setState(() {
@@ -169,6 +176,7 @@ class _AgentPageState extends State<AgentPage> {
   /// 切换会话。
   Future<void> _switchSession(String id) async {
     if (id == _currentSessionId || _sending) return;
+    _generation++; // 作废进行中的流式任务
     setState(() {
       _currentSessionId = id;
       _currentTitle = _sessions
@@ -177,6 +185,8 @@ class _AgentPageState extends State<AgentPage> {
               .firstOrNull ??
           '新对话';
       _loaded = false;
+      _streaming = false;
+      _sending = false;
       _messages.clear();
     });
     await _loadCurrentMessages();
@@ -316,6 +326,9 @@ class _AgentPageState extends State<AgentPage> {
     required String sid,
     List<String> images = const [],
   }) async {
+    // 捕获当前会话令牌：若期间用户新建/切换/清空会话（_generation 自增），
+    // 本任务的流式与落库全部放弃，避免污染新会话。
+    final gen = _generation;
     AgentConfig config;
     if (_activeConfig != null && _activeConfig!.isConfigured) {
       config = _activeConfig!;
@@ -346,7 +359,8 @@ class _AgentPageState extends State<AgentPage> {
         question: question,
         images: images,
         onStream: ({required text, required isReasoning}) {
-          if (!mounted) return;
+          // 会话已切换/新建：放弃旧流式增量。
+          if (!mounted || gen != _generation) return;
           setState(() {
             if (isReasoning) {
               _streamReasoning += text;
@@ -357,7 +371,7 @@ class _AgentPageState extends State<AgentPage> {
           _scrollToBottom();
         },
       );
-      if (!mounted) return;
+      if (!mounted || gen != _generation) return;
       final answer = _withChangeSummary(result.answer, result.changeResults);
       final assistantMsg = AgentMessage(
           role: 'assistant', content: answer, reasoning: result.reasoning);
@@ -370,7 +384,7 @@ class _AgentPageState extends State<AgentPage> {
       // 云端持久化助手回复（确保落库，避免编辑重发后顺序错乱）。
       await AgentConversationStore.instance.append(sid, assistantMsg);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _generation) return;
       setState(() {
         _replaceLastMessage(AgentMessage(
           role: 'assistant',
@@ -426,10 +440,13 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   void _clearChat() {
+    _generation++; // 作废进行中的流式任务
     setState(() {
       _messages.clear();
       _streamText = '';
       _streamReasoning = '';
+      _streaming = false;
+      _sending = false;
     });
     // 同步清空当前会话云端（失败仅记录）。
     AgentConversationStore.instance.clearMessages(_currentSessionId).catchError((e) {

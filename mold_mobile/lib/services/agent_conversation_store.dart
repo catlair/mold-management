@@ -160,7 +160,11 @@ class AgentConversationStore {
 
   // ==================== 消息（云端，按 sessionId） ====================
 
-  /// 拉取指定会话的全部消息（按 createdAt 升序，旧→新）。
+  /// 拉取指定会话的全部消息（旧→新）。
+  /// 排序按 id（CH 序号）：id 由云端 next_id 递增分配，反映真实插入顺序。
+  /// 不能用 createdAt 排序——编辑重发会重建全部消息并重写 createdAt，
+  /// 且 next_id 取号与取当前时间存在竞态，createdAt 可能与真实顺序相反，
+  /// 导致顺序错乱、同一角色连续出现（如 CH0038 的 createdAt 早于 CH0037）。
   Future<List<AgentMessage>> loadMessages(String sessionId) async {
     try {
       await _supabase.ensureInitialized();
@@ -168,7 +172,7 @@ class AgentConversationStore {
           .from(_table)
           .select()
           .eq('sessionId', sessionId)
-          .order('createdAt', ascending: true);
+          .order('id', ascending: true);
       final messages = <AgentMessage>[];
       for (final item in data) {
         final role = '${item['role'] ?? ''}';

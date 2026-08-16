@@ -31,6 +31,8 @@ dependencies:
   flutter_markdown: ^0.7.4
   # AI 助手：选择本地图片（多模态提问）
   image_picker: ^1.1.0
+  # 关于页：读取真实版本号（避免硬编码错版本）
+  package_info_plus: ^8.0.0
 
 dev_dependencies:
   flutter_test:
