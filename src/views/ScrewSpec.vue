@@ -28,7 +28,7 @@
           <template #default="{ row }">
             <span v-if="row.punch === NONE_OPTION">无</span>
             <el-link v-else-if="row.punch" type="primary" :underline="false" @click="showPunchDialog(row)">{{ row.punch }}</el-link>
-            <span v-else>-</span>
+            <span v-else class="unselected-text">未选择</span>
           </template>
         </ConfigurableTable>
         <ConfigurableTable field="threadType" title="牙型" width="120" sortable :filters="threadTypeFilters" :filter-method="exactFilter" />
@@ -36,7 +36,7 @@
           <template #default="{ row }">
             <span v-if="row.die === NONE_OPTION">无</span>
             <el-link v-else-if="row.die" type="success" :underline="false" @click="showDieDialog(row)">{{ row.die }}</el-link>
-            <span v-else>-</span>
+            <span v-else class="unselected-text">未选择</span>
           </template>
         </ConfigurableTable>
         <ConfigurableTable field="headSize" title="头/垫片大小" width="140" sortable>
@@ -917,6 +917,8 @@ async function handleSubmit() {
 .screw-spec-dialog :deep(.el-form-item) { margin-bottom: 8px; }
 .screw-spec-dialog :deep(.el-form-item__label) { line-height: 32px; }
 .form-item-spacer { height: 8px; }
+/* 「未选择」= 不清楚（以后会改），区别于「无」= 不需要（以后不变） */
+.unselected-text { color: #8492a6; font-size: 12px; }
 
 .reuse-count { float: right; margin-left: 16px; color: var(--text-muted); font-size: 12px; }
 .header-right { display: flex; gap: 8px; margin-left: auto; align-items: center; }

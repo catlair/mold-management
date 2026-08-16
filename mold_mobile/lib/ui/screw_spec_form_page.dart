@@ -122,12 +122,13 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     final dieRaw = f('die');
     // 主表字段可能是「名称 机型 线径」或多个逗号/顿号分隔的完整显示值，
     // 按分隔符拆成多个名称（历史数据格式兼容）。
-    _initPunchNames = (punchRaw.isEmpty || punchRaw == '无')
+    // 主表为「无」时保留为 ['无']（业务上「无」≠未关联：未关联存空串）。
+    _initPunchNames = (punchRaw.isEmpty)
         ? []
-        : _splitNames(punchRaw);
-    _initDieNames = (dieRaw.isEmpty || dieRaw == '无')
+        : (punchRaw == '无' ? ['无'] : _splitNames(punchRaw));
+    _initDieNames = (dieRaw.isEmpty)
         ? []
-        : _splitNames(dieRaw);
+        : (dieRaw == '无' ? ['无'] : _splitNames(dieRaw));
     _punchNames = [..._initPunchNames];
     _dieNames = [..._initDieNames];
     _loadOptions();

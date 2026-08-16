@@ -269,8 +269,9 @@ class _ScrewCard extends StatelessWidget {
     final fields = <(String, String)>[
       if (_s('customer').isNotEmpty) ('客户', _s('customer')),
       if (_s('externalId').isNotEmpty) ('外部ID', _s('externalId')),
-      if (_s('punch').isNotEmpty) ('冲头', _s('punch')),
-      if (_s('die').isNotEmpty) ('牙板', _s('die')),
+      // 冲头/牙板始终显示：'无'=不需要(以后不变)，空=未选择(以后会改)
+      ('冲头', _s('punch').isEmpty ? '未选择' : _s('punch')),
+      ('牙板', _s('die').isEmpty ? '未选择' : _s('die')),
       if (_s('headSize').isNotEmpty) ('头/垫片', _s('headSize')),
       if (_s('headHeight').isNotEmpty) ('头高', _s('headHeight')),
       if (_s('shankLength').isNotEmpty) ('光钉长度', _s('shankLength')),

@@ -283,9 +283,25 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
               child: filtered.isEmpty
                   ? _emptyView()
                   : ListView.builder(
-                      itemCount: filtered.length,
+                      // 「无」选项固定渲染在列表顶部（选中即互斥清空其它项）。
+                      itemCount: filtered.length + (widget.noneOption != null ? 1 : 0),
                       itemBuilder: (_, i) {
-                        final item = filtered[i];
+                        // 第一项为「无」选项
+                        if (widget.noneOption != null && i == 0) {
+                          final noneVal = widget.noneOption!;
+                          final checked = _sel.contains(noneVal);
+                          return ListTile(
+                            title: Text(noneVal,
+                                style: const TextStyle(color: kText)),
+                            trailing: checked
+                                ? const Icon(Icons.check_circle,
+                                    color: kPrimary, size: 20)
+                                : const Icon(Icons.circle_outlined,
+                                    color: kTextDim, size: 20),
+                            onTap: () => _toggle(noneVal),
+                          );
+                        }
+                        final item = filtered[i - (widget.noneOption != null ? 1 : 0)];
                         final value = widget.valueOf != null
                             ? widget.valueOf!(item)
                             : '$item';
