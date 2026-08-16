@@ -347,7 +347,12 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
         final row = (d as Map?) ?? const {};
         return '${row['name'] ?? ''} ${row['machineType'] ?? ''} ${row['wireDiameter'] ?? ''} ${row['id'] ?? ''}';
       },
-      valueOf: (d) => '${((d as Map?) ?? const {})['name'] ?? ''}',
+      // 值 = 名称+机型+线径（对齐 PC 端 dieOptions.value）：
+      // 名称+机型+线径三者唯一确定一个牙板，值必须能区分，
+      // 否则同名不同机型的牙板会互相勾选/取消。
+      valueOf: (d) => ScrewSpecEntryService.instance
+          .dieDisplayValue(((d as Map?) ?? const {}).map(
+              (k, v) => MapEntry('$k', v as Object?))),
       allowCreate: true,
       noneOption: '无',
       labelText: '牙板',

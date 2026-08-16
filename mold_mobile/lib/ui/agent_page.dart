@@ -1107,7 +1107,7 @@ class _MessageBubble extends StatelessWidget {
                     )
                   else
                     isUser
-                        ? Text(content,
+                        ? SelectableText(content,
                             style: const TextStyle(
                                 color: Colors.white, fontSize: 14.5))
                         : MarkdownBody(
