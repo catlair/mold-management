@@ -397,10 +397,11 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       initialValue: _punchNames,
       onChanged: (v) => setState(() => _punchNames = v),
       // 搜索兼容简写↔全写：搜「20P」能命中「JMP M20」。
-      // 只比较名称部分（valueOf 是「名称 规格」，规格不参与简写匹配）。
-      matchFilter: (itemValue, keyword) {
-        final namePart = itemValue.split(RegExp(r'\s+')).first;
-        return matchPunchNames(namePart, keyword);
+      // 只比较名称字段（规格/材质不参与简写匹配；名称本身可能是全写含空格）。
+      matchFilter: (item, keyword) {
+        final row = (item as Map?) ?? const {};
+        final name = '${row['name'] ?? ''}'.trim();
+        return matchPunchNames(name, keyword);
       },
     );
   }

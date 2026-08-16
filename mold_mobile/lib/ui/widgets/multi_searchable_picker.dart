@@ -68,7 +68,8 @@ class MultiSearchablePickerField extends FormField<List<String>> {
   /// 选择变化回调。
   final ValueChanged<List<String>>? onChanged;
   /// 语义匹配器（如冲头简写↔全写 matchPunchNames），搜索时优先用于命中判断。
-  final bool Function(String itemValue, String keyword)? matchFilter;
+  /// 接收选项对象本身（[items] 的元素）与关键字，由调用方决定如何判断。
+  final bool Function(dynamic item, String keyword)? matchFilter;
 }
 
 class _MultiSearchablePickerWidget extends StatelessWidget {
@@ -84,7 +85,7 @@ class _MultiSearchablePickerWidget extends StatelessWidget {
   final String hintText;
   final String? requiredMessage;
   final ValueChanged<List<String>>? onChanged;
-  final bool Function(String itemValue, String keyword)? matchFilter;
+  final bool Function(dynamic item, String keyword)? matchFilter;
 
   const _MultiSearchablePickerWidget({
     required this.fieldState,
@@ -171,7 +172,7 @@ class _MultiSearchPickerSheet extends StatefulWidget {
   final bool allowCreate;
   final String? noneOption;
   final String labelText;
-  final bool Function(String itemValue, String keyword)? matchFilter;
+  final bool Function(dynamic item, String keyword)? matchFilter;
   const _MultiSearchPickerSheet({
     required this.items,
     required this.selected,
@@ -210,7 +211,7 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
       // 若调用方提供了语义匹配器（如冲头简写↔全写），优先用它判断，
       // 否则退回文本包含匹配。
       if (widget.matchFilter != null) {
-        if (widget.matchFilter!(widget.valueOf?.call(item) ?? text, _kw)) {
+        if (widget.matchFilter!(item, _kw)) {
           return true;
         }
       }
