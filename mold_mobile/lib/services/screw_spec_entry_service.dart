@@ -106,22 +106,45 @@ class ScrewSpecEntryService {
     );
   }
 
+  /// 用「名称+规格+材质」唯一匹配冲头（对齐螺丝表单冲头选择器 valueOf）：
+  /// 同名但规格/材质不同的冲头是不同记录，仅按名称匹配会把它们全部关联。
   Future<List<String>> _findPunchIdsByNames(List<String> names) async {
     final punches = await DbService.instance.rowsOf(Tables.punchInfo);
     final ids = <String>[];
     final seen = <String>{};
     for (final n in names) {
       for (final p in punches) {
-        final pname = '${p['name'] ?? ''}';
         final pid = '${p['id'] ?? ''}';
-        if (normalizePunchName(n) == normalizePunchName(pname) &&
-            !seen.contains(pid)) {
+        final pname = '${p['name'] ?? ''}';
+        final pspec = '${p['spec'] ?? ''}';
+        final pmaterial = '${p['material'] ?? ''}';
+        // 候选冲头的显示值（名称 规格 材质，与选择器 valueOf 一致）
+        final display = <String>[
+          pname.trim(),
+          pspec.trim(),
+          pmaterial.trim(),
+        ].where((s) => s.isNotEmpty).join(' ');
+        if (!seen.contains(pid) && _punchDisplayEqual(n, display)) {
           ids.add(pid);
           seen.add(pid);
         }
       }
     }
     return ids;
+  }
+
+  /// 判断用户输入的冲头显示值与候选是否相等（名称按 normalizePunchName 归一，
+  /// 规格/材质按 normalizeText/normalizeDimension 归一，容忍空格/大小写差异）。
+  bool _punchDisplayEqual(String a, String b) {
+    final pa = a.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    final pb = b.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    if (pa.isEmpty || pb.isEmpty) return false;
+    if (normalizePunchName(pa.first) != normalizePunchName(pb.first)) return false;
+    if (pa.length != pb.length) return false;
+    for (var i = 1; i < pa.length; i++) {
+      if (normalizeText(pa[i]) != normalizeText(pb[i])) return false;
+    }
+    return true;
   }
 
   Future<List<String>> _findDieIdsByNames(List<String> names) async {

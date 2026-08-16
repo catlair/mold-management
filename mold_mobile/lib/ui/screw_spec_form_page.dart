@@ -92,6 +92,15 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     'shankLength': '光钉长度',
   };
 
+  /// 拆分主表冲头/牙板字段的多个名称（支持逗号、中文逗号、顿号分隔）。
+  static List<String> _splitNames(String raw) {
+    return raw
+        .split(RegExp(r'[,，、;；]'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -111,10 +120,14 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     _customer = f('customer');
     final punchRaw = f('punch');
     final dieRaw = f('die');
+    // 主表字段可能是「名称 机型 线径」或多个逗号/顿号分隔的完整显示值，
+    // 按分隔符拆成多个名称（历史数据格式兼容）。
     _initPunchNames = (punchRaw.isEmpty || punchRaw == '无')
         ? []
-        : [punchRaw];
-    _initDieNames = (dieRaw.isEmpty || dieRaw == '无') ? [] : [dieRaw];
+        : _splitNames(punchRaw);
+    _initDieNames = (dieRaw.isEmpty || dieRaw == '无')
+        ? []
+        : _splitNames(dieRaw);
     _punchNames = [..._initPunchNames];
     _dieNames = [..._initDieNames];
     _loadOptions();
@@ -142,15 +155,61 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
         _punches = punches;
         _dies = dies;
       });
-      // 编辑模式：把已有冲头/牙板名称并入选择（避免预选项缺失导致回显丢失）
+      // 编辑模式：从关联表加载已选冲头/牙板（真源，对齐 PC 端 _punchNames/_dieNames），
+      // 避免只依赖主表字段（主表仅存第一个/历史拼接格式，会丢关联或整体当一条）。
       if (_isEdit) {
-        _punchNames = [..._initPunchNames];
-        _dieNames = [..._initDieNames];
+        _punchNames = await _loadLinkedNames(
+          Tables.punchRel, 'punchId', punches,
+          fallback: _initPunchNames,
+          displayOf: (info) => _punchLabel(info),
+        );
+        _dieNames = await _loadLinkedNames(
+          Tables.dieRel, 'dieId', dies,
+          fallback: _initDieNames,
+          displayOf: (info) => ScrewSpecEntryService.instance
+              .dieDisplayValue(info),
+        );
       }
     } catch (_) {
       setState(() {
         _platingOptions = [...kCommonPlatingOptions];
       });
+    }
+  }
+
+  /// 从关联表加载该螺丝已关联的冲头/牙板显示名称（对齐 PC 端 syncLinks 语义）。
+  /// [relTable] 关联表；[itemIdKey] 关联表中的冲头/牙板 id 列；
+  /// [infos] 本地信息表全部行（punchInfo 或 dieInfo）；
+  /// [displayOf] 把一条信息记录转为显示名称（冲头取 name，牙板用 dieDisplayValue）；
+  /// [fallback] 关联表为空时回退主表字段解析结果。
+  Future<List<String>> _loadLinkedNames(
+    TableDef relTable,
+    String itemIdKey,
+    List<Map<String, Object?>> infos,
+    {required List<String> fallback,
+    required String Function(Map<String, Object?>) displayOf,
+  }) async {
+    try {
+      final relRows = await DbService.instance.queryWhere(
+        relTable,
+        where: 'screwSpecId = ?',
+        whereArgs: ['${widget.existing?['id'] ?? ''}'],
+      );
+      if (relRows.isEmpty) return fallback;
+      final byId = {for (final i in infos) '${i['id'] ?? ''}': i};
+      final names = <String>[];
+      final seen = <String>{};
+      for (final r in relRows) {
+        final itemId = '${r[itemIdKey] ?? ''}';
+        final info = byId[itemId];
+        if (info == null) continue;
+        final name = displayOf(info);
+        if (name.isNotEmpty && seen.add(name)) names.add(name);
+      }
+      // 关联表有数据则优先用关联表（真源），否则回退主表字段解析。
+      return names.isNotEmpty ? names : fallback;
+    } catch (_) {
+      return fallback;
     }
   }
 
@@ -315,7 +374,9 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
         final row = (d as Map?) ?? const {};
         return '${row['name'] ?? ''} ${row['spec'] ?? ''} ${row['material'] ?? ''} ${row['id'] ?? ''}';
       },
-      valueOf: (d) => '${((d as Map?) ?? const {})['name'] ?? ''}',
+      // 值 = 名称+规格+材质（对齐 _punchLabel）：同名但规格/材质不同的冲头
+      // 是不同记录，值必须能区分，否则同名冲头会互相勾选/取消。
+      valueOf: (d) => _punchLabel(d),
       allowCreate: true,
       noneOption: '无',
       labelText: '冲头',
