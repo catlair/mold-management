@@ -1110,28 +1110,37 @@ class _MessageBubble extends StatelessWidget {
                         ? SelectableText(content,
                             style: const TextStyle(
                                 color: Colors.white, fontSize: 14.5))
-                        : MarkdownBody(
-                            data: content,
-                            selectable: true,
-                            styleSheet: MarkdownStyleSheet(
-                              p: const TextStyle(color: kText, fontSize: 14),
-                              code: TextStyle(
-                                backgroundColor: kBg.withValues(alpha: 0.6),
-                                color: kWarn,
-                                fontSize: 12.5,
+                        // 无 markdown 语法时用 SelectableText：flutter_markdown 的
+                        // selectable 会把内容拆成多个 span，导致无法跨行选择、
+                        // 全选只复制当前行；纯文本用 SelectableText 才能真正跨行选中。
+                        : _isMarkdown(content)
+                            ? MarkdownBody(
+                                data: content,
+                                selectable: true,
+                                styleSheet: MarkdownStyleSheet(
+                                  p: const TextStyle(color: kText, fontSize: 14),
+                                  code: TextStyle(
+                                    backgroundColor: kBg.withValues(alpha: 0.6),
+                                    color: kWarn,
+                                    fontSize: 12.5,
+                                  ),
+                                  codeblockDecoration: BoxDecoration(
+                                    color: kBg.withValues(alpha: 0.6),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  tableBorder: TableBorder.all(color: kBorder),
+                                  tableHead: const TextStyle(
+                                    color: kText,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  tableBody: const TextStyle(color: kText),
+                                ),
+                              )
+                            : SelectableText(
+                                content,
+                                style: const TextStyle(
+                                    color: kText, fontSize: 14, height: 1.5),
                               ),
-                              codeblockDecoration: BoxDecoration(
-                                color: kBg.withValues(alpha: 0.6),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              tableBorder: TableBorder.all(color: kBorder),
-                              tableHead: const TextStyle(
-                                color: kText,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              tableBody: const TextStyle(color: kText),
-                            ),
-                          ),
                   // 操作行：复制（用户/AI 均可），重试（仅最后一条 AI，非流式时）
                   if (!isStreaming)
                     Padding(
@@ -1189,6 +1198,19 @@ class _MessageBubble extends StatelessWidget {
 
   Widget _reasoningBlock(String reasoning) {
     return _ReasoningBlock(reasoning: reasoning);
+  }
+
+  /// 判断文本是否包含 markdown 语法（代码块、表格、列表、标题、粗体等）。
+  /// 含 markdown 用 MarkdownBody 保留格式化；纯文本用 SelectableText 以便跨行选择。
+  static bool _isMarkdown(String text) {
+    if (text.contains('```') || text.contains('~~~')) return true; // 代码块
+    if (RegExp(r'(^|\n)\s*\|.*\|').hasMatch(text)) return true; // 表格
+    if (RegExp(r'(^|\n)\s*[-*+]\s+').hasMatch(text)) return true; // 无序列表
+    if (RegExp(r'(^|\n)\s*\d+[.)]\s+').hasMatch(text)) return true; // 有序列表
+    if (RegExp(r'(^|\n)\s*#{1,6}\s+').hasMatch(text)) return true; // 标题
+    if (RegExp(r'\*\*.*\*\*').hasMatch(text)) return true; // 粗体
+    if (RegExp(r'^\s*>').hasMatch(text)) return true; // 引用
+    return false;
   }
 }
 
