@@ -222,14 +222,13 @@ class DbService {
   }
 
   /// 批量按 id 覆盖插入（增量同步 upsert 语义）：与 [insertRow] 同列过滤，
-  /// 忽略 updated_at 等云端同步字段。
+  /// 忽略 updated_at 等云端同步字段。整体在单个事务内提交。
   Future<void> upsertRows(
       String tableName, List<Map<String, String>> rows) async {
     final db = _require();
     final allowed = _allowedKeys(tableName);
     final quotedTable = '"$tableName"';
-    final tx = await db.transaction();
-    try {
+    await db.transaction((txn) async {
       for (final row in rows) {
         if (row.isEmpty) continue;
         final filtered =
@@ -237,16 +236,12 @@ class DbService {
         if (filtered.isEmpty) continue;
         final cols = filtered.map((e) => '"${e.key}"').join(', ');
         final placeholders = filtered.map((_) => '?').join(', ');
-        await tx.rawInsert(
+        await txn.rawInsert(
           'INSERT OR REPLACE INTO $quotedTable ($cols) VALUES ($placeholders)',
           filtered.map((e) => e.value).toList(),
         );
       }
-      await tx.commit();
-    } catch (e) {
-      await tx.rollback();
-      rethrow;
-    }
+    });
   }
 
   /// 执行一条 DELETE 语句（用于清理库存汇总等场景）。
