@@ -45,7 +45,15 @@ const Color kOkLight = Color(0xFF2F9E57);
 // ---------------------------------------------------------------------------
 // 全局动态颜色（页面取色入口）
 // ---------------------------------------------------------------------------
-bool get _isDark => ThemeController.instance.mode == ThemeMode.dark;
+bool get _isDark {
+  final mode = ThemeController.instance.mode;
+  return switch (mode) {
+    ThemeMode.light => false,
+    ThemeMode.dark => true,
+    ThemeMode.system => WidgetsBinding.instance.platformDispatcher
+        .platformBrightness == Brightness.dark,
+  };
+}
 
 Color get kBg => _isDark ? kBgDark : kBgLight;
 Color get kSurface => _isDark ? kSurfaceDark : kSurfaceLight;
