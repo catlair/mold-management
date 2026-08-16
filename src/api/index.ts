@@ -544,6 +544,17 @@ export interface SupabasePullResult {
   tables: Record<string, number>
 }
 
+export interface SupabaseOutboxStatus {
+  success: boolean
+  pending: number
+}
+
+export interface SupabaseOutboxRetryResult {
+  success: boolean
+  sent: number
+  remain: number
+}
+
 // Supabase 双写同步 API（云端真源，本地为副本）
 export const supabaseApi = isTauri()
   ? {
@@ -552,6 +563,8 @@ export const supabaseApi = isTauri()
         invoke<{ success: boolean }>('set_supabase_config', { url, serviceKey }),
       testConnection: () => invoke<SupabaseTestResult>('test_supabase_connection'),
       pull: () => invoke<SupabasePullResult>('pull_supabase_now'),
+      getOutboxStatus: () => invoke<SupabaseOutboxStatus>('get_sync_outbox_status'),
+      retryOutbox: () => invoke<SupabaseOutboxRetryResult>('retry_sync_outbox'),
     }
   : {
       getConfig: async (): Promise<SupabaseConfigView> => ({
@@ -563,6 +576,12 @@ export const supabaseApi = isTauri()
       }),
       pull: async (): Promise<SupabasePullResult> => ({
         success: true, total: 377, tables: {},
+      }),
+      getOutboxStatus: async (): Promise<SupabaseOutboxStatus> => ({
+        success: true, pending: 0,
+      }),
+      retryOutbox: async (): Promise<SupabaseOutboxRetryResult> => ({
+        success: true, sent: 0, remain: 0,
       }),
     }
 

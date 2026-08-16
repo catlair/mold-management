@@ -5,6 +5,7 @@ mod data_package;
 mod db;
 mod excel;
 mod log;
+mod outbox;
 mod secret_store;
 mod storage;
 mod supabase;
@@ -1604,6 +1605,23 @@ async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> 
     })
     .await
     .map_err(|e| format!("执行 Supabase 拉取失败: {}", e))?
+}
+
+/// 重放本地待推送队列（outbox）：上次云端推送失败的变更在此补推。
+#[tauri::command]
+fn retry_sync_outbox(state: State<AppState>) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let (sent, remain) = outbox::retry_all(&file_path)?;
+    Ok(json!({ "success": true, "sent": sent, "remain": remain }))
+}
+
+/// 查询待推送队列状态（供界面提示「有 N 条变更待同步」）。
+#[tauri::command]
+fn get_sync_outbox_status(state: State<AppState>) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let conn = db::connect(&file_path)?;
+    let pending = outbox::pending_count(&conn);
+    Ok(json!({ "success": true, "pending": pending }))
 }
 
 #[tauri::command]
@@ -3617,6 +3635,15 @@ pub fn run() {
     }
     let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone());
     supabase::init_global(supabase_client.clone());
+    // 启动时重放上次云端推送失败的变更（outbox）。
+    if let Err(error) = outbox::retry_all(&data_path) {
+        eprintln!("重放云端待推送变更失败: {}", error);
+    } else if let Ok(conn) = db::connect(&data_path) {
+        let pending = outbox::pending_count(&conn);
+        if pending > 0 {
+            eprintln!("仍有 {} 条云端待推送变更未成功（网络不可用或云端拒绝）", pending);
+        }
+    }
     let app_state = AppState {
         file_path: Mutex::new(data_path),
         config: Mutex::new(config),
@@ -3690,6 +3717,8 @@ pub fn run() {
             set_supabase_config,
             test_supabase_connection,
             pull_supabase_now,
+            retry_sync_outbox,
+            get_sync_outbox_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -3710,6 +3739,8 @@ pub fn run() {
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     let fp = state.file_path.lock().unwrap().clone();
                     let config = state.config.lock().unwrap().clone();
+                    // 退出前收敛 WAL，避免 -wal 文件残留膨胀。
+                    db::wal_checkpoint(&fp);
                     let backup_dir = get_backup_dir_for_file(&fp, &config);
                     if let Err(error) = do_backup(&fp, &backup_dir, "应用退出") {
                         eprintln!("退出备份失败: {}", error);

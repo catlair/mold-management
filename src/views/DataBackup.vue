@@ -237,6 +237,23 @@
           <el-icon><Download /></el-icon>
           拉取云端到本地
         </el-button>
+        <el-button
+          plain
+          :disabled="supabasePending === 0"
+          :loading="supabaseRetrying"
+          @click="handleRetrySupabaseOutbox"
+        >
+          <el-icon><Refresh /></el-icon>
+          补推待同步
+        </el-button>
+      </div>
+      <div v-if="supabasePending > 0" class="webdav-status" aria-live="polite">
+        <el-alert
+          :title="`有 ${supabasePending} 条本地变更尚未推送到云端（云端不可用时自动排队，网络恢复后点「补推待同步」或重启应用会自动重试）`"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
       </div>
       <div v-if="supabaseTestResult" class="webdav-status" aria-live="polite">
         <el-descriptions :column="2" border size="small">
@@ -417,6 +434,8 @@ const supabasePulling = ref(false)
 const supabaseConfig = ref<SupabaseConfigView>({ url: '', configured: false })
 const supabaseForm = ref({ url: '', serviceKey: '' })
 const supabaseTestResult = ref<SupabaseTestResult | null>(null)
+const supabasePending = ref(0)
+const supabaseRetrying = ref(false)
 
 onMounted(async () => {
   try {
@@ -429,6 +448,7 @@ onMounted(async () => {
   await loadBackups()
   await loadWebdavConfig()
   await loadSupabaseConfig()
+  await loadSupabaseOutbox()
 })
 
 async function loadSupabaseConfig() {
@@ -438,6 +458,35 @@ async function loadSupabaseConfig() {
     supabaseForm.value = { url: config.url || '', serviceKey: '' }
   } catch (error) {
     showDetailedError('加载 Supabase 配置', error)
+  }
+}
+
+async function loadSupabaseOutbox() {
+  try {
+    const status = await supabaseApi.getOutboxStatus()
+    supabasePending.value = status.pending || 0
+  } catch {
+    supabasePending.value = 0
+  }
+}
+
+async function handleRetrySupabaseOutbox() {
+  supabaseRetrying.value = true
+  try {
+    const result = await supabaseApi.retryOutbox()
+    supabasePending.value = result.remain || 0
+    if (result.sent > 0) {
+      ElMessage.success(`已补推 ${result.sent} 条变更到云端`)
+    }
+    if (result.remain > 0) {
+      ElMessage.warning(`仍有 ${result.remain} 条待推送（云端不可用或拒绝）`)
+    } else {
+      ElMessage.success('待推送队列已清空')
+    }
+  } catch (error) {
+    showDetailedError('重试云端推送', error, '请确认网络与云端可用。')
+  } finally {
+    supabaseRetrying.value = false
   }
 }
 

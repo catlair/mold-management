@@ -444,17 +444,7 @@ pub fn get_sheet_prefix(sheet_name: &str) -> &'static str {
 /// 生成序号型 ID：前缀 + 4 位序号（如 CT0001）。序号 = 表内「前缀+1~4位数字」最大值 + 1。
 fn generate_id(conn: &Connection, sheet_name: &str) -> String {
     let prefix = get_sheet_prefix(sheet_name);
-    let max_seq = db::get_all(conn, sheet_name)
-        .map(|rows| {
-            rows.iter()
-                .filter_map(|row| row.get("id").cloned())
-                .filter_map(|id| id.strip_prefix(prefix).map(|rest| rest.to_string()))
-                .filter(|rest| !rest.is_empty() && rest.len() <= 4 && rest.chars().all(|c| c.is_ascii_digit()))
-                .filter_map(|rest| rest.parse::<u32>().ok())
-                .max()
-                .unwrap_or(0)
-        })
-        .unwrap_or(0);
+    let max_seq = db::max_sequential_id(conn, sheet_name, prefix).unwrap_or(0);
     format!("{}{:04}", prefix, max_seq + 1)
 }
 
@@ -898,7 +888,7 @@ fn add_row_inner(
     sheet_name: &str,
     item: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>, String> {
-    let conn = db::connect(file_path)?;
+    let mut conn = db::connect(file_path)?;
     let mut result = item.clone();
     if result.get("id").map(|v| v.is_empty()).unwrap_or(true) || !result.contains_key("id") {
         // 优先分配云端全局唯一 ID（自愈跳过已存在号），避免本地未同步最新时
@@ -912,19 +902,25 @@ fn add_row_inner(
     }
     let all_rows = db::get_all(&conn, sheet_name)?;
     ensure_unique_record(sheet_name, &result, &all_rows, None)?;
+    // 业务写入与操作日志在同一事务内原子提交：任一步失败整单回滚。
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启写入事务失败: {}", e))?;
     // 新增用严格插入：本地已存在同 id 则报错，不覆盖旧数据（防重复/覆盖丢失）。
-    db::insert_row_strict(&conn, sheet_name, &result)?;
+    db::insert_row_strict(&tx, sheet_name, &result)?;
     let record_id = result.get("id").cloned().unwrap_or_default();
     let _ = log::log_operation(
-        &conn,
+        &tx,
         sheet_name,
         "add",
         &record_id,
         &format!("新增 {}：{}", sheet_name, record_display_name(&result)),
     );
-    // Supabase 双写：云端不可用时忽略（记录见 stderr），本地已写入成功。
+    tx.commit().map_err(|e| format!("提交新增事务失败: {}", e))?;
+    // Supabase 双写：云端不可用时写入 outbox 待重试（本地已原子写入成功）。
     if let Err(e) = crate::supabase::push_change(sheet_name, "add", &result, &record_id) {
         eprintln!("Supabase 推送新增失败(「{}」): {}", sheet_name, e);
+        crate::outbox::enqueue(&conn, sheet_name, "add", &result, &record_id, &e);
     }
     Ok(result)
 }
@@ -945,9 +941,9 @@ fn update_row_inner(
     id: &str,
     data: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>, String> {
-    let conn = db::connect(file_path)?;
-    let all_rows = db::get_all(&conn, sheet_name)?;
-    let Some(current) = all_rows.iter().find(|row| field(row, "id") == id) else {
+    let mut conn = db::connect(file_path)?;
+    // 用索引直接取当前行，避免全表预读。
+    let Some(current) = db::get_by_id(&conn, sheet_name, id)? else {
         return Err("记录未找到".to_string());
     };
 
@@ -956,13 +952,19 @@ fn update_row_inner(
         candidate.insert(key.clone(), value.clone());
     }
     candidate.insert("id".to_string(), id.to_string());
-    if business_unique_key(sheet_name, current) != business_unique_key(sheet_name, &candidate) {
+    // 仅当业务唯一键变化时才全表查重（避免每次编辑都扫全表）。
+    if business_unique_key(sheet_name, &current) != business_unique_key(sheet_name, &candidate) {
+        let all_rows = db::get_all(&conn, sheet_name)?;
         ensure_unique_record(sheet_name, &candidate, &all_rows, Some(id))?;
     }
 
+    // 业务更新与操作日志在同一事务内原子提交：任一步失败整单回滚。
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启写入事务失败: {}", e))?;
     // 使用真正的 UPDATE 语义（依赖 id 唯一索引定位行），避免 INSERT OR REPLACE
     // 在表缺少唯一索引时退化为追加重复行。
-    db::update_row(&conn, sheet_name, id, &candidate)?;
+    db::update_row(&tx, sheet_name, id, &candidate)?;
     let mut changes: Vec<String> = Vec::new();
     for (key, value) in data {
         if key == "id" {
@@ -988,34 +990,44 @@ fn update_row_inner(
             changes.join("；")
         )
     };
-    let _ = log::log_operation(&conn, sheet_name, "update", id, &summary);
+    let _ = log::log_operation(&tx, sheet_name, "update", id, &summary);
+    tx.commit().map_err(|e| format!("提交更新事务失败: {}", e))?;
     // Supabase 双写推送更新。
     if let Err(e) = crate::supabase::push_change(sheet_name, "update", &candidate, id) {
         eprintln!("Supabase 推送更新失败(「{}」): {}", sheet_name, e);
+        crate::outbox::enqueue(&conn, sheet_name, "update", &candidate, id, &e);
     }
     Ok(candidate)
 }
 
 pub fn delete_row(file_path: &str, sheet_name: &str, id: &str) -> Result<bool, String> {
     let _guard = lock_excel()?;
-    let conn = db::connect(file_path)?;
+    let mut conn = db::connect(file_path)?;
     let existing = db::get_by_id(&conn, sheet_name, id)?;
-    let deleted = db::delete_row(&conn, sheet_name, id)?;
+    // 删除与操作日志在同一事务内原子提交。
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启写入事务失败: {}", e))?;
+    let deleted = db::delete_row(&tx, sheet_name, id)?;
     if deleted {
         let name = existing
             .as_ref()
             .map(record_display_name)
             .unwrap_or_else(|| id.to_string());
         let _ = log::log_operation(
-            &conn,
+            &tx,
             sheet_name,
             "delete",
             id,
             &format!("删除 {}：{}", sheet_name, name),
         );
+    }
+    tx.commit().map_err(|e| format!("提交删除事务失败: {}", e))?;
+    if deleted {
         // Supabase 双写推送删除。
         if let Err(e) = crate::supabase::push_change(sheet_name, "delete", &HashMap::new(), id) {
             eprintln!("Supabase 推送删除失败(「{}」): {}", sheet_name, e);
+            crate::outbox::enqueue(&conn, sheet_name, "delete", &HashMap::new(), id, &e);
         }
     }
     Ok(deleted)

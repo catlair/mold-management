@@ -170,15 +170,77 @@ pub fn get_all(
     Ok(items)
 }
 
+/// 按 id 读取单行：直接走 SQL WHERE id=?（依赖 id 唯一索引），避免全表扫描。
+/// 表无 id 列时（如库存汇总）按旧逻辑回退全表查找并返回 None。
 pub fn get_by_id(
     conn: &Connection,
     sheet_name: &str,
     id: &str,
 ) -> Result<Option<HashMap<String, String>>, String> {
-    let items = get_all(conn, sheet_name)?;
-    Ok(items
-        .into_iter()
-        .find(|item| item.get("id").map(|v| v == id).unwrap_or(false)))
+    let keys = column_keys(sheet_name);
+    if !keys.contains(&"id") {
+        // 无 id 列的表：回退全表（历史上这里只用于有 id 的表）。
+        let items = get_all(conn, sheet_name)?;
+        return Ok(items
+            .into_iter()
+            .find(|item| item.get("id").map(|v| v == id).unwrap_or(false)));
+    }
+    let sql = format!(
+        "SELECT * FROM {} WHERE {} = ?1",
+        sheet_table(sheet_name),
+        column_name("id")
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| format!("查询「{}」失败: {}", sheet_name, e))?;
+    let mut rows = stmt
+        .query_map(params![id], |row| {
+            let mut map = HashMap::new();
+            for (index, key) in keys.iter().enumerate() {
+                let value: Option<String> = row.get(index).unwrap_or(None);
+                map.insert(key.to_string(), value.unwrap_or_default());
+            }
+            Ok(map)
+        })
+        .map_err(|e| format!("查询「{}」失败: {}", sheet_name, e))?;
+    match rows.next() {
+        Some(row) => Ok(Some(row.map_err(|e| format!("解析「{}」行失败: {}", sheet_name, e))?)),
+        None => Ok(None),
+    }
+}
+
+/// 计算表内「前缀 + 1~4 位纯数字」id 的最大序号（如 CT0001 -> 1, CT0012 -> 12）。
+/// 直接用 SQL 聚合，避免整表读取后再内存求 MAX。无 id 列的表返回 0。
+pub fn max_sequential_id(
+    conn: &Connection,
+    sheet_name: &str,
+    prefix: &str,
+) -> Result<u32, String> {
+    let keys = column_keys(sheet_name);
+    if !keys.contains(&"id") {
+        return Ok(0);
+    }
+    // 前缀 + 纯数字，总长 = 前缀长 + 1~4 位
+    let sql = format!(
+        "SELECT MAX(CAST(SUBSTR({}, ?1) AS INTEGER)) FROM {} \
+         WHERE {} GLOB ?2 AND LENGTH({}) BETWEEN ?3 AND ?4",
+        column_name("id"),
+        sheet_table(sheet_name),
+        column_name("id"),
+        column_name("id"),
+    );
+    let digit_start = prefix.len() + 1;
+    let glob = format!("{}[0-9]*", prefix);
+    let min_len = prefix.len() + 1;
+    let max_len = prefix.len() + 4;
+    let max: Option<u32> = conn
+        .query_row(
+            &sql,
+            params![digit_start, &glob, min_len, max_len],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("计算「{}」最大序号失败: {}", sheet_name, e))?;
+    Ok(max.unwrap_or(0))
 }
 
 /// 插入一行（INSERT OR REPLACE：同 id 覆盖）。
@@ -366,12 +428,27 @@ pub fn content_sha256(db_path: &str) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// 收敛 WAL 文件：执行 TRUNCATE checkpoint，把 WAL 合并回主库并清空 -wal 文件。
+/// 在备份、快照、上传等可能复制/移动主库文件前调用，避免 -wal 残留数据丢失
+/// 及 WAL 长期无限膨胀。失败不影响主流程（仅记录告警）。
+pub fn wal_checkpoint(db_path: &str) {
+    if !Path::new(db_path).is_file() {
+        return;
+    }
+    if let Ok(conn) = connect(db_path) {
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+}
+
 /// 为 WAL 模式数据库创建独立、一致的 SQLite 快照。
 pub fn create_snapshot(db_path: &str) -> Result<PathBuf, String> {
     let source = Path::new(db_path);
     if !source.is_file() {
         return Err(format!("数据文件不存在「{}」", source.display()));
     }
+    // 先收敛 WAL：快照是独立完整副本，合并 WAL 避免快照遗漏未落盘数据、
+    // 同时压缩主库文件的 -wal 体积。
+    wal_checkpoint(db_path);
     let snapshot = crate::storage::temporary_path(source, "snapshot.db")?;
     let conn = connect(db_path)?;
     let escaped = snapshot.to_string_lossy().replace('\'', "''");
@@ -559,6 +636,39 @@ mod tests {
         drop(conn);
         let after = content_sha256(&path).unwrap();
         assert_ne!(before, after);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn get_by_id_uses_index_and_returns_matching_row() {
+        let path = temp_db_path("by_id");
+        create_screw_rows(&path, &[("LS0001", "M3x8"), ("LS0002", "M4x10")]).unwrap();
+        let conn = connect(&path).unwrap();
+        let row = get_by_id(&conn, "螺丝规格表", "LS0002")
+            .unwrap()
+            .expect("应能按 id 找到行");
+        assert_eq!(row.get("name").map(String::as_str), Some("M4x10"));
+        assert!(get_by_id(&conn, "螺丝规格表", "LS9999").unwrap().is_none());
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn max_sequential_id_handles_1_to_4_digit_suffixes() {
+        let path = temp_db_path("max_seq");
+        let conn = connect(&path).unwrap();
+        init_schema(&conn).unwrap();
+        // 混合 1~4 位数字 ID（历史格式）+ 非纯数字 ID（应被忽略）
+        for id in ["CT1", "CT0002", "CT012", "CT0033", "CTABC"] {
+            conn.execute(
+                "INSERT OR REPLACE INTO \"冲头信息表\" (id, name, spec, material) VALUES (?1, '', '', '')",
+                params![id],
+            )
+            .unwrap();
+        }
+        assert_eq!(max_sequential_id(&conn, "冲头信息表", "CT").unwrap(), 33);
+        assert_eq!(max_sequential_id(&conn, "冲头信息表", "LS").unwrap(), 0);
+        drop(conn);
         let _ = std::fs::remove_file(&path);
     }
 }
