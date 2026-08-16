@@ -173,7 +173,8 @@ String normalizePunchName(String? value) {
 // ---------------------------------------------------------------------------
 
 /// 简写 → 全写：30R → JMR M30, 30R特 → JMR M30 特, 40P-5 → JMP M40-5
-/// 属性后缀保留原始大小写（60T D=14.5 → JMT M60 D=14.5，D 不得小写化）。
+/// 大小写有实际含义，头型字母/属性后缀均保留输入原始大小写，不做大小写规整。
+/// （如 30r → JMr M30；60T D=14.5 → JMT M60 D=14.5，D 不得小写化）
 String? punchToFullName(String? shortCode) {
   final raw = shortCode?.trim() ?? '';
   if (raw.isEmpty) return null;
@@ -188,15 +189,16 @@ String? punchToFullName(String? shortCode) {
   final dashExtra = match.group(4);
   final spaceExtra = match.group(5);
   final suffix = (te != null) ? '特' : (dashExtra ?? spaceExtra)?.trim();
-  if (suffix == null || suffix.isEmpty) return 'JM${letter.toUpperCase()} M$num';
+  if (suffix == null || suffix.isEmpty) return 'JM$letter M$num';
   // 规格后缀（-5 等）连写；属性（D=14.5 等）空格分隔
   return dashExtra != null
-      ? 'JM${letter.toUpperCase()} M$num$suffix'
-      : 'JM${letter.toUpperCase()} M$num $suffix';
+      ? 'JM$letter M$num$suffix'
+      : 'JM$letter M$num $suffix';
 }
 
 /// 全写 → 简写：JMR M30 → 30R, JMR M30 特 → 30R特, JMP M40-5 → 40P-5
-/// 属性后缀保留原始大小写（JMT M60 D=14.5 → 60T D=14.5，D 不得小写化）。
+/// 大小写有实际含义，头型字母/属性后缀均保留输入原始大小写，不做大小写规整。
+/// （如 JMr M30 → 30r；JMT M60 D=14.5 → 60T D=14.5，D 不得小写化）
 String? punchToShortCode(String? fullName) {
   final raw = fullName?.trim() ?? '';
   if (raw.isEmpty) return null;
@@ -207,40 +209,52 @@ String? punchToShortCode(String? fullName) {
   final letter = match.group(1)!;
   final num = match.group(2)!;
   final tail = match.group(3)?.trim() ?? '';
-  if (tail.isEmpty) return '$num${letter.toUpperCase()}';
-  if (tail == '特') return '$num${letter.toUpperCase()}特';
+  if (tail.isEmpty) return '$num$letter';
+  if (tail == '特') return '$num$letter特';
   if (RegExp(r'^[-×x*×]').hasMatch(tail)) {
-    return '$num${letter.toUpperCase()}$tail';
+    return '$num$letter$tail';
   }
-  return '$num${letter.toUpperCase()} $tail';
+  return '$num$letter $tail';
 }
 
-/// 把冲头名称统一为标准简写（兼容简写与全写，头型字母固定大写）：
-/// 20P / 20p / JMP M20 / jmp m20 → 20P；无法识别的返回原样。
-String punchCanonicalShort(String? name) {
+/// 是否为冲头名称（简写或全写）：简写 `30R`，或全写 `JMR M30`（均不区分字母大小写判定）。
+bool isPunchName(String? name) {
+  final raw = name?.trim() ?? '';
+  if (raw.isEmpty) return false;
+  return RegExp(r'^\d+[pbtfxr](?:\D.*)?$', caseSensitive: false)
+          .hasMatch(raw) ||
+      RegExp(r'^jm[pbtfxr]\s*m\d+', caseSensitive: false).hasMatch(raw);
+}
+
+/// 显示用简写（大小写必须准确，不模糊转换）：
+/// - 全写（JMR M30）→ 规则内转简写（30R），头型字母跟随输入大小写；
+/// - 已是简写（30R / 30r）→ 原样返回，保留原始大小写；
+/// - 无法识别的名称 → 原样返回，不做多余转换。
+String punchShortDisplay(String? name) {
   final raw = name?.trim() ?? '';
   if (raw.isEmpty) return '';
-  // 已是简写（数字+头型字母开头）→ 先转全写再回简写，规整大写。
+  // 已是简写 → 原样（不做全写中转，避免引入不必要的大小写变化）
   if (RegExp(r'^\d+[pbtfxr](?:\D.*)?$', caseSensitive: false).hasMatch(raw)) {
-    final full = punchToFullName(raw);
-    if (full != null) return punchToShortCode(full) ?? raw;
     return raw;
   }
   return punchToShortCode(raw) ?? raw;
 }
 
-/// 判断两个冲头名称是否匹配（兼容简写和全写、大小写不敏感）。
-/// 统一转标准简写后比较：20P / 20p / JMP M20 / jmp m20 均等价。
-bool matchPunchNames(String a, String b) {
-  if (a.isEmpty || b.isEmpty) return false;
-  return punchCanonicalShort(a) == punchCanonicalShort(b) &&
-      punchCanonicalShort(a).isNotEmpty;
+/// 搜索用归一键（只用于匹配容错，不用于显示）：规则转简写后统一小写，
+/// 使 20P / 20p / JMP M20 / jmp m20 归并为同一搜索键；无法识别则小写化原样。
+String _punchSearchKey(String name) {
+  final raw = name.trim();
+  if (raw.isEmpty) return '';
+  final short = punchToShortCode(raw) ?? raw;
+  return short.toLowerCase();
 }
 
-/// 显示用简写：统一转标准简写（JMP M20 → 20P，20p → 20P），无法简写返回原样。
-String punchShortDisplay(String? name) {
-  final short = punchCanonicalShort(name);
-  return short.isNotEmpty ? short : '';
+/// 判断两个冲头名称是否匹配（搜索用途，大小写容错）：
+/// 20P / 20p / JMP M20 / jmp m20 均等价命中；无法识别按小写原样比较。
+bool matchPunchNames(String a, String b) {
+  final ka = _punchSearchKey(a);
+  final kb = _punchSearchKey(b);
+  return ka.isNotEmpty && kb.isNotEmpty && ka == kb;
 }
 
 /// 冲头唯一键（名称|规格|材质），对齐桌面端 business_unique_key 的「冲头信息表」。
