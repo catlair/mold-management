@@ -46,6 +46,8 @@ class _AgentPageState extends State<AgentPage> {
   int _generation = 0;
   /// 用户是否已主动切换/新建过会话（_init 完成后不得覆盖用户选择）。
   bool _userPickedSession = false;
+  /// 会话弹层处理中标志（防重入：防止连点新建导致多个 sheet/异步并发）。
+  bool _switchingSession = false;
 
   /// 当前流式输出的增量状态。
   String _streamText = '';
@@ -576,29 +578,35 @@ class _AgentPageState extends State<AgentPage> {
 
   /// 会话切换弹层。
   Future<void> _openSessionSwitcher() async {
-    final action = await showModalBottomSheet<_SessionAction>(
-      context: context,
-      backgroundColor: kSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => _SessionSheet(
-        sessions: _sessions,
-        currentId: _currentSessionId,
-        onNew: () => Navigator.pop(ctx, _SessionAction.newSession),
-        onSwitch: (id) => Navigator.pop(ctx, _SessionAction.switchTo(id)),
-        onDelete: (s) async {
-          Navigator.pop(ctx);
-          await _deleteSession(s);
-        },
-        onRename: () {
-          Navigator.pop(ctx);
-          _renameSession();
-        },
-      ),
-    );
-    if (action == null || !mounted) return;
+    if (_switchingSession) return; // 防重入：处理中忽略再次打开
+    _switchingSession = true;
     try {
+      final action = await showModalBottomSheet<_SessionAction>(
+        context: context,
+        backgroundColor: kSurface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (ctx) => _SessionSheet(
+          sessions: _sessions,
+          currentId: _currentSessionId,
+          onNew: () => Navigator.pop(ctx, _SessionAction.newSession),
+          onSwitch: (id) => Navigator.pop(ctx, _SessionAction.switchTo(id)),
+          onDelete: (s) async {
+            Navigator.pop(ctx);
+            await _deleteSession(s);
+          },
+          onRename: () {
+            Navigator.pop(ctx);
+            _renameSession();
+          },
+        ),
+      );
+      if (action == null || !mounted) return;
+      // 等 bottom sheet 退场动画结束再重建会话界面，避免退场帧与
+      // setState 重建交错导致 _scroll 在 detach/attach 边界卡死/黑屏。
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (!mounted) return;
       if (action.type == 'new') {
         await _newSession();
       } else if (action.type == 'switch' && action.sessionId != null) {
@@ -606,6 +614,8 @@ class _AgentPageState extends State<AgentPage> {
       }
     } catch (e) {
       AppLog.log('会话切换/新建异常: $e');
+    } finally {
+      _switchingSession = false;
     }
   }
 
@@ -716,13 +726,17 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   Widget _emptyState() {
-    // 使用与消息列表一致的 ListView + _scroll controller，避免
-    // SingleChildScrollView 与 ListView 切换导致 _scroll 同帧 detach
-    // （否则流式 onStream 的 _scrollToBottom animateTo 在边界抛异常 → 区域黑屏）。
-    return ListView(
+    // 空状态也用 ListView.builder(controller: _scroll)，与消息列表 widget 类型
+    // 完全一致，切换时 Flutter 复用同一 Element，_scroll 永不同帧 detach
+    // （否则 ListView <-> 其他容器切换会让 _scroll 在退场动画帧被 detach，
+    //  流式残留的 _scrollToBottom animateTo 在边界抛异常 → 消息区卡死/黑屏）。
+    return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-      children: [
+      itemCount: 1,
+      itemBuilder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Container(
             width: 52,
             height: 52,
@@ -772,7 +786,8 @@ class _AgentPageState extends State<AgentPage> {
                 ),
               ),
             ),
-      ],
+        ],
+      ),
     );
   }
 
