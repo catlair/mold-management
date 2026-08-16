@@ -64,6 +64,7 @@ class _SpecInputFieldWidget extends StatefulWidget {
 
 class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
   late final TextEditingController _controller;
+  final FocusNode _focusNode = FocusNode();
 
   @override
   void initState() {
@@ -71,13 +72,36 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
     final init = widget.fieldState.value ?? widget.placeholder ?? '';
     _controller = TextEditingController(text: init);
     _controller.addListener(_onControllerChanged);
+    // 对齐 PC 端 SpecInput.vue 的 handleBlur → normalizeValue：
+    // 失焦时把输入框内容统一为规范显示值（如 2*6 → 2 × 6）。
+    _focusNode.addListener(_onFocusChanged);
   }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_onFocusChanged);
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
+    _focusNode.dispose();
     super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (!_focusNode.hasFocus) _normalizeValue();
+  }
+
+  /// 输入即归一：失焦时把内容替换为规范显示值（若可解析且不同）。
+  void _normalizeValue() {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) return;
+    final parsed = parseSpecText(raw);
+    final normalized = parsed.display;
+    if (normalized.isNotEmpty && normalized != _controller.text) {
+      _controller.value = TextEditingValue(
+        text: normalized,
+        selection: TextSelection.collapsed(offset: normalized.length),
+      );
+    }
   }
 
   void _onControllerChanged() {
@@ -108,6 +132,7 @@ class _SpecInputFieldWidgetState extends State<_SpecInputFieldWidget> {
       children: [
         TextField(
           controller: _controller,
+          focusNode: _focusNode,
           style: const TextStyle(color: kText, fontSize: 15),
           textInputAction: TextInputAction.done,
           decoration: InputDecoration(

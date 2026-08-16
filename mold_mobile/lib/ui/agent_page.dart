@@ -513,7 +513,9 @@ class _AgentPageState extends State<AgentPage> {
         ],
       ),
     );
-    if (newText == null || newText.isEmpty || newText == original) return;
+    // 只要用户点了发送（内容非空），即视为有意重发：即使内容与原文本一致，
+    // 也应重新生成该条 AI 回复，而非静默返回（否则弹窗关闭但消息未发送）。
+    if (newText == null || newText.isEmpty) return;
     final sid = _currentSessionId;
     // 本地：删除该 user 消息及其后的所有消息
     final backup = List<AgentMessage>.from(_messages);
