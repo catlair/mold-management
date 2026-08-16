@@ -53,6 +53,23 @@ class AgentConversationStore {
 
   static const String _table = 'agent_chat_messages';
   static const String _kSessionsKey = 'agent_sessions_v1';
+  static const String _kLastUsedKey = 'agent_last_session_id_v1';
+
+  /// 记住上次使用的会话 id（下次进入恢复，而非自动切到最新）。
+  Future<String?> lastUsedSessionId() async {
+    final sp = await SharedPreferences.getInstance();
+    return sp.getString(_kLastUsedKey);
+  }
+
+  /// 保存上次使用的会话 id。
+  Future<void> saveLastUsedSessionId(String? sessionId) async {
+    final sp = await SharedPreferences.getInstance();
+    if (sessionId == null || sessionId.isEmpty) {
+      await sp.remove(_kLastUsedKey);
+    } else {
+      await sp.setString(_kLastUsedKey, sessionId);
+    }
+  }
 
   // ==================== 会话列表（本地） ====================
 

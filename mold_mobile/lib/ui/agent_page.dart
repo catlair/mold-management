@@ -100,18 +100,29 @@ class _AgentPageState extends State<AgentPage> {
     // 云端发现其他端创建的会话（内部有超时，失败不影响）
     await AgentConversationStore.instance.discoverCloudSessions();
     sessions = await AgentConversationStore.instance.loadSessions();
+    // 记住上次使用的会话：优先恢复到上次会话，而非自动切到最新。
+    final lastUsed = await AgentConversationStore.instance.lastUsedSessionId();
+    final lastValid = sessions.any((s) => s.id == lastUsed);
     if (!mounted) return;
     setState(() {
       _sessions = sessions;
-      // 仅当用户尚未主动选择会话（_init 期间未点新建/切换）时，才自动选最新会话；
-      // 否则保留用户的选择，避免初始化覆盖刚新建的会话。
-      if (!_userPickedSession &&
-          (_currentSessionId == 'session-default' ||
-              !sessions.any((s) => s.id == _currentSessionId))) {
-        _currentSessionId =
-            sessions.isNotEmpty ? sessions.first.id : 'session-default';
-        _currentTitle =
-            sessions.isNotEmpty ? sessions.first.title : '新对话';
+      if (!_userPickedSession) {
+        if (lastValid) {
+          // 恢复上次会话
+          _currentSessionId = lastUsed!;
+          _currentTitle = sessions
+                  .where((s) => s.id == lastUsed)
+                  .map((s) => s.title)
+                  .firstOrNull ??
+              '新对话';
+        } else if (_currentSessionId == 'session-default' ||
+            !sessions.any((s) => s.id == _currentSessionId)) {
+          // 无上次会话或当前会话已被删除时，才选最新会话
+          _currentSessionId =
+              sessions.isNotEmpty ? sessions.first.id : 'session-default';
+          _currentTitle =
+              sessions.isNotEmpty ? sessions.first.title : '新对话';
+        }
       }
     });
     // 当前会话消息（若初始化期间已新建/切换会话，则加载其消息）
@@ -174,6 +185,7 @@ class _AgentPageState extends State<AgentPage> {
     try {
       await store.addSession(
           AgentSessionMeta(id: id, title: '新对话', updatedAt: now));
+      await store.saveLastUsedSessionId(id);
     } catch (e) {
       // 持久化失败不阻断（会话仍在本页可用，下次进入可能消失）
       AppLog.log('新建会话持久化失败: $e');
@@ -197,6 +209,8 @@ class _AgentPageState extends State<AgentPage> {
       _sending = false;
       _messages.clear();
     });
+    // 记住上次使用的会话（下次进入恢复，不阻塞切换）。
+    AgentConversationStore.instance.saveLastUsedSessionId(id);
     await _loadCurrentMessages();
   }
 
