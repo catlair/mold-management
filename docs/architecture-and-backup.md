@@ -307,6 +307,13 @@ cargo build --release
 - 根因：新建会话时先 `await` 持久化再切 UI，持久化异常导致 UI 卡死。
 - 修复：先同步切 UI 再异步持久化；越界防护；异步异常捕获。
 
+### 8.5 日志 `PGRST303 JWT issued at future`（无害，已知）
+
+- **现象**：`error.log` 偶发出现 `PostgrestException(message: JWT issued at future, code: PGRST303)`，但使用/同步正常。
+- **根因**：设备本地系统时间比 Supabase 服务器快。移动端注入的是 `SUPABASE_SECRET_KEY`（`sb_secret_`，service_role JWT），JWT 的 `iat` 用设备本地时间生成；设备时间超前时服务端认为 JWT 尚未生效，临时拒绝请求。属于**偶发**（时间偏差超容差时触发）。
+- **处置**：开启设备「自动日期时间」并从网络校准；App 侧已在 `sync_service.dart` 对 PGRST303 自动等待 3 秒重试一次。
+- **注意**：这是 service_role JWT 特有校验，改用 anon key（`sb_publishable_`）不会缓解（anon 也是 JWT），关键仍是设备时间准确。
+
 ---
 
 ## 9. 版本历史（关键修复记录）

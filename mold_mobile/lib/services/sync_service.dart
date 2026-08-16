@@ -77,10 +77,27 @@ class SyncService extends ChangeNotifier {
     // 一次性拉取并组装 中文表名 -> 行数据
     final dataByCn = <String, List<Map<String, String>>>{};
     var total = 0;
-    for (final name in sheetNames) {
-      final rows = await client.pullTable(name);
-      dataByCn[name] = rows;
-      total += rows.length;
+    try {
+      for (final name in sheetNames) {
+        final rows = await client.pullTable(name);
+        dataByCn[name] = rows;
+        total += rows.length;
+      }
+    } catch (e) {
+      // PGRST303(JWT issued at future)：设备本地时间比服务器快导致的偶发
+      // 校验失败，等待 3 秒后重试一次（期间系统可能已校准时间/请求落在容差内）。
+      final msg = '$e';
+      if (msg.contains('PGRST303') || msg.contains('JWT issued at future')) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        for (final name in sheetNames) {
+          if (dataByCn.containsKey(name)) continue;
+          final rows = await client.pullTable(name);
+          dataByCn[name] = rows;
+          total += rows.length;
+        }
+      } else {
+        rethrow;
+      }
     }
 
     progress?.call('备份本地数据…');
