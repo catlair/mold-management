@@ -44,6 +44,8 @@ class _AgentPageState extends State<AgentPage> {
   /// 避免旧 `_doChat` 的 onStream/完成回调继续 setState 污染新会话
   /// （否则会导致单会话内回复乱序、新建会话时 UI 卡死/黑屏）。
   int _generation = 0;
+  /// 用户是否已主动切换/新建过会话（_init 完成后不得覆盖用户选择）。
+  bool _userPickedSession = false;
 
   /// 当前流式输出的增量状态。
   String _streamText = '';
@@ -99,9 +101,11 @@ class _AgentPageState extends State<AgentPage> {
     if (!mounted) return;
     setState(() {
       _sessions = sessions;
-      if (_currentSessionId == 'session-default' ||
-          !sessions.any((s) => s.id == _currentSessionId)) {
-        // 默认会话或当前会话已被删除时，才切到最新会话
+      // 仅当用户尚未主动选择会话（_init 期间未点新建/切换）时，才自动选最新会话；
+      // 否则保留用户的选择，避免初始化覆盖刚新建的会话。
+      if (!_userPickedSession &&
+          (_currentSessionId == 'session-default' ||
+              !sessions.any((s) => s.id == _currentSessionId))) {
         _currentSessionId =
             sessions.isNotEmpty ? sessions.first.id : 'session-default';
         _currentTitle =
@@ -150,6 +154,7 @@ class _AgentPageState extends State<AgentPage> {
     final now = DateTime.now().millisecondsSinceEpoch;
     // 作废进行中的流式任务（旧会话的 onStream 不再 setState）。
     _generation++;
+    _userPickedSession = true; // 用户主动新建，_init 不得覆盖
     // 先同步更新 UI，再异步持久化会话列表（持久化失败不阻断新建）。
     if (!mounted) return;
     setState(() {
@@ -177,6 +182,7 @@ class _AgentPageState extends State<AgentPage> {
   Future<void> _switchSession(String id) async {
     if (id == _currentSessionId || _sending) return;
     _generation++; // 作废进行中的流式任务
+    _userPickedSession = true; // 用户主动切换，_init 不得覆盖
     setState(() {
       _currentSessionId = id;
       _currentTitle = _sessions
@@ -408,12 +414,19 @@ class _AgentPageState extends State<AgentPage> {
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      _scroll.animateTo(
-        _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-      );
+      if (!mounted || !_scroll.hasClients) return;
+      // animateTo 在 ScrollController detach 边界可能抛异常（ListView 与
+      // emptyState 切换时同帧 detach），加保护避免渲染死锁/区域黑屏。
+      try {
+        if (_scroll.position.maxScrollExtent <= 0) return;
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      } catch (_) {
+        // 忽略滚动异常，不影响会话操作
+      }
     });
   }
 
@@ -498,8 +511,9 @@ class _AgentPageState extends State<AgentPage> {
     await _sendWithQuestion(question);
   }
 
-  /// 编辑重发：弹出编辑框修改用户消息，删除该条及其后的所有消息，
-  /// 云端重建为剩余历史，再用新内容重新发送。
+  /// 编辑重发：弹出编辑框修改用户消息内容，然后把编辑后的内容作为
+  /// 一条新用户消息追加发送（保留原记录，不清空/重建会话）。
+  /// 用户预期：重发 = 追加新记录，而不是删除原消息及之后的所有消息。
   Future<void> _editAndResend(int userIndex) async {
     if (_sending) return;
     final original = _messages[userIndex].content;
@@ -531,35 +545,9 @@ class _AgentPageState extends State<AgentPage> {
       ),
     );
     // 只要用户点了发送（内容非空），即视为有意重发：即使内容与原文本一致，
-    // 也应重新生成该条 AI 回复，而非静默返回（否则弹窗关闭但消息未发送）。
+    // 也应追加一条新消息（保留原记录），而非静默返回。
     if (newText == null || newText.isEmpty) return;
-    final sid = _currentSessionId;
-    // 本地：删除该 user 消息及其后的所有消息
-    final backup = List<AgentMessage>.from(_messages);
-    setState(() {
-      _messages.removeRange(userIndex, _messages.length);
-      _streamText = '';
-      _streamReasoning = '';
-    });
-    // 云端：重建为剩余历史（保持两端一致）
-    final remaining = List<AgentMessage>.from(_messages);
-    final ok = await AgentConversationStore.instance
-        .rebuildSession(sid, remaining);
-    if (!ok) {
-      // 云端重建失败（可能残留旧消息）：回滚本地，避免本地/云端不一致。
-      if (!mounted) return;
-      setState(() {
-        _messages
-          ..clear()
-          ..addAll(backup);
-      });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('云端同步失败，已恢复原消息，请检查网络后重试'),
-        backgroundColor: kSurface,
-      ));
-      return;
-    }
-    // 用新内容发送
+    // 直接追加发送（保留原记录，不清空/重建会话）。
     await _sendWithQuestion(newText);
   }
 
@@ -728,11 +716,13 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   Widget _emptyState() {
-    return SingleChildScrollView(
+    // 使用与消息列表一致的 ListView + _scroll controller，避免
+    // SingleChildScrollView 与 ListView 切换导致 _scroll 同帧 detach
+    // （否则流式 onStream 的 _scrollToBottom animateTo 在边界抛异常 → 区域黑屏）。
+    return ListView(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      children: [
           Container(
             width: 52,
             height: 52,
@@ -782,8 +772,7 @@ class _AgentPageState extends State<AgentPage> {
                 ),
               ),
             ),
-        ],
-      ),
+      ],
     );
   }
 

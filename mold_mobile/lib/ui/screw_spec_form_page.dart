@@ -41,6 +41,8 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   String _wireMaterial = '';
   String _plating = '';
   String _customer = '';
+  /// 螺丝名称（规格）：用 SpecInputField，失焦/保存时归一化（如 2*6 → 2 × 6）。
+  String _nameValue = '';
   List<String> _punchNames = [];
   List<String> _dieNames = [];
 
@@ -61,7 +63,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
 
   /// 普通文本输入（键盘直接输入）。
   static const List<String> _plainTextKeys = [
-    'name', 'externalId', 'remark',
+    'externalId', 'remark',
   ];
 
   /// 公差尺寸字段：使用公差虚拟键盘（SpecInputField）。
@@ -101,6 +103,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     for (final k in _toleranceKeys) {
       _toleranceValues[k] = f(k);
     }
+    _nameValue = f('name');
     _headType = f('headType');
     _threadType = f('threadType');
     _wireMaterial = f('wireMaterial');
@@ -172,7 +175,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     return {
       'customer': _customer.trim(),
       'externalId': _texts['externalId']!.text.trim(),
-      'name': _texts['name']!.text.trim(),
+      'name': norm(_nameValue),
       'headType': _headType.trim(),
       'punch': _punchNames.isEmpty ? '' : _punchNames.join(', '),
       'threadType': _threadType.trim(),
@@ -199,9 +202,15 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
           children: [
             _fieldCard([
-              _textField(_texts['name']!, label: '螺丝名称 *', hint: '如 4.2 X 13',
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? '请输入螺丝名称' : null),
+              SpecInputField(
+                label: '螺丝名称 *',
+                hint: '如 4.2 X 13',
+                initialValue: _nameValue,
+                onChanged: (v) => setState(() => _nameValue = v),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? '请输入螺丝名称'
+                    : null,
+              ),
               _toleranceField('headSize'),
               _toleranceField('headHeight'),
               _toleranceField('length'),
