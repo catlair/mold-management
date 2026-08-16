@@ -240,12 +240,17 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
-    final height = MediaQuery.of(context).size.height;
+    final media = MediaQuery.of(context);
+    final height = media.size.height;
+    final searchActive = _kw.trim().isNotEmpty;
     return SafeArea(
-      child: SizedBox(
-        height: height * 0.72,
-        child: Column(
-          children: [
+      // 键盘弹出时整体上移，避免覆盖底部按钮与列表。
+      child: Padding(
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        child: SizedBox(
+          height: height * 0.78,
+          child: Column(
+            children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
               child: Row(
@@ -298,11 +303,13 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
               child: filtered.isEmpty
                   ? _emptyView()
                   : ListView.builder(
-                      // 「无」选项固定渲染在列表顶部（选中即互斥清空其它项）。
-                      itemCount: filtered.length + (widget.noneOption != null ? 1 : 0),
+                      // 「无」选项仅在未搜索时固定在列表顶部（选中即互斥清空其它项）；
+                      // 一旦输入关键字，隐藏「无」，只展示搜索命中的项。
+                      itemCount:
+                          filtered.length + (!searchActive && widget.noneOption != null ? 1 : 0),
                       itemBuilder: (_, i) {
-                        // 第一项为「无」选项
-                        if (widget.noneOption != null && i == 0) {
+                        final noneAtTop = !searchActive && widget.noneOption != null;
+                        if (noneAtTop && i == 0) {
                           final noneVal = widget.noneOption!;
                           final checked = _sel.contains(noneVal);
                           return ListTile(
@@ -316,7 +323,7 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                             onTap: () => _toggle(noneVal),
                           );
                         }
-                        final item = filtered[i - (widget.noneOption != null ? 1 : 0)];
+                        final item = filtered[i - (noneAtTop ? 1 : 0)];
                         final value = widget.valueOf != null
                             ? widget.valueOf!(item)
                             : '$item';
@@ -354,7 +361,8 @@ class _MultiSearchPickerSheetState extends State<_MultiSearchPickerSheet> {
                 ),
               ),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );
