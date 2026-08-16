@@ -267,12 +267,21 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
       throw StateError('该服务需要 API Key，请先在「AI 助手」设置中填写');
     }
     final system = await buildSystemPrompt();
+    // 末尾强提醒输出格式：system 提示词较长且含大量数据上下文，模型易忽略
+    // 中段的 JSON changes 要求而只输出自然语言。在每条用户消息末尾重申，
+    // 确保「声称执行了操作就必须输出 changes JSON」紧贴回答。
+    const formatReminder = '\n\n【输出格式强制要求】如果需要新增/修改/删除任何'
+        '业务数据或知识库条目，你必须在回复末尾输出以下 JSON 结构（不要省略）：'
+        '```json\n{"changes":[{"operation":"add|update|delete|add_knowledge|remove_knowledge",'
+        '"table":"表名","id":"记录id(新增可空)","fields":{"字段key":"新值"}}]}\n```'
+        '若不需要任何数据变更，省略 changes 即可。绝不能在回答中声称「已新增/已创建/'
+        '已修改/已删除」，除非你确实输出了对应的 changes。';
     final messages = <Map<String, dynamic>>[
       {'role': 'system', 'content': system},
       ...history.map((m) => m.toJson()),
       {
         'role': 'user',
-        'content': _buildUserContent(question, images),
+        'content': _buildUserContent(question, images) + formatReminder,
       },
     ];
 
@@ -285,7 +294,7 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
       'model': config.model.trim(),
       'messages': messages,
       'temperature': 0.1,
-      'max_tokens': 4096,
+      'max_tokens': 8192,
       'stream': true,
     });
 
