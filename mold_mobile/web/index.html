@@ -82,15 +82,35 @@
     <div class="pwa-pct" id="pwa-pct">0%</div>
   </div>
   <script>
-    // 供 custom_bootstrap.js / Dart 侧更新进度。js 不可用时此段缺失，加载层仍由 CSS 显示。
+    // 加载进度回调（CSS 已显示加载层；JS 不可用时此段缺失，加载层仍由 CSS 显示）。
+    // 看门狗：若 18s 仍无进展（进度为 0），多半是浏览器缓存了旧的破损入口 JS。
+    // 用带时间戳的查询参数强制绕过缓存重载一次；仍失败则提示手动清缓存。
+    window.__pwaFinished = false;
+    var __pwaWd = setTimeout(function () {
+      if (window.__pwaFinished) return;
+      try {
+        if (!sessionStorage.getItem('pwa_bust')) {
+          sessionStorage.setItem('pwa_bust', '1');
+          var sep = location.search ? '&' : '?';
+          location.replace(location.pathname + sep + 'cb=' + Date.now());
+          return;
+        }
+      } catch (e) {}
+      var s = document.querySelector('#pwa-loader .pwa-sub');
+      if (s) s.textContent = '加载失败，请清除浏览器缓存后重试';
+    }, 18000);
     window.__pwaSetProgress = function (pct, label) {
       var fill = document.getElementById('pwa-bar-fill');
       var txt = document.getElementById('pwa-pct');
       if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
       if (txt) txt.textContent = Math.round(Math.max(0, Math.min(100, pct))) + '%';
       if (label) { var s = document.querySelector('#pwa-loader .pwa-sub'); if (s) s.textContent = label; }
+      // 进度一旦开始走动，说明入口 JS 正常，撤掉看门狗。
+      if (pct > 3 && __pwaWd) { clearTimeout(__pwaWd); __pwaWd = null; }
     };
     window.__pwaDone = function () {
+      window.__pwaFinished = true;
+      if (__pwaWd) { clearTimeout(__pwaWd); __pwaWd = null; }
       var el = document.getElementById('pwa-loader');
       if (el) { el.classList.add('hidden'); setTimeout(function () { el.remove(); }, 500); }
     };

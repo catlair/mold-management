@@ -114,67 +114,46 @@ if (Test-Path $bootstrap) {
     }
 }
 
-# ---------------------------------------------------------------------------
-# 预压缩大文件（gzip + brotli），供 worker.js 内容协商直接返回，
-# 避免 14.5MB 的 main.dart.js / 6.8MB 的 canvaskit.wasm 以明文传输。
-# 需要 Prioritized: gzip (系统自带)；brotli 用 .NET 自带 API（Win10+）。
-# ---------------------------------------------------------------------------
-function Compress-Gzip {
-    param([string]$Src, [string]$Dst)
-    try {
-        $in = [System.IO.File]::OpenRead($Src)
-        $out = [System.IO.File]::Create($Dst)
-        $gz = New-Object System.IO.Compression.GZipStream($out, [System.IO.Compression.CompressionMode]::Compress)
-        $in.CopyTo($gz)
-        $gz.Dispose(); $out.Dispose(); $in.Dispose()
-        return $true
-    } catch { return $false }
+# 缓存破冰：给入口脚本加版本时间戳。
+#   1) index.html 里 <script src="main.dart.js"> 等改为带 ?v=<ts>，使 URL 每次构建都不同，
+#      浏览器自然不会命中旧的破损/缓存入口 JS。
+#   2) worker.js 里的 CACHE_BUST 值替换为同一时间戳（正则匹配整行，无论当前是占位符还是旧时间戳都能更新，
+#      避免「占位符被上一次构建替换掉后，下次构建找不到占位符导致时间戳冻结」的问题）；worker 会对
+#      「未带版本参数」的入口 JS 请求做 302 重定向到 ?v=<ts> 变体，从而连「缓存了旧 index.html」的用户
+#      也能被强制拉取正确版本，无需手动清缓存即可解卡。
+$ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString()
+$idxHtml = Join-Path $webAbs "index.html"
+if (Test-Path $idxHtml) {
+    $html = [System.IO.File]::ReadAllText($idxHtml)
+    $html = [regex]::Replace($html, 'src="(main\.dart\.js|flutter\.js|flutter_bootstrap\.js|custom_bootstrap\.js)"', 'src="$1?v=' + $ts + '"')
+    [System.IO.File]::WriteAllText($idxHtml, $html, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("cache-busted entry scripts in index.html with ?v=" + $ts)
 }
-function Compress-Brotli {
-    param([string]$Src, [string]$Dst)
-    try {
-        $in = [System.IO.File]::OpenRead($Src)
-        $out = [System.IO.File]::Create($Dst)
-        # SmallestSize = .NET 最高压缩级别（一次性构建产物，体积优先）。
-        # 注意：必须先把枚举赋给强类型变量再传入 New-Object，否则 PowerShell 会把
-        # 枚举表达式当成字符串参数导致 BrotliStream 构造失败。
-        $lvl = [System.IO.Compression.CompressionLevel]::SmallestSize
-        $br = New-Object System.IO.Compression.BrotliStream($out, $lvl)
-        $in.CopyTo($br)
-        # 仅 Dispose BrotliStream（它会一并释放底层 out）；不要再 Dispose $out，避免 ObjectDisposedException。
-        $br.Dispose()
-        $in.Dispose()
-        # 防御：空输出视为失败，删除残文件。
-        if (([System.IO.File]::Exists($Dst)) -and ((Get-Item $Dst).Length -eq 0)) {
-            Remove-Item $Dst -Force
-            return $false
-        }
-        return $true
-    } catch {
-        if ([System.IO.File]::Exists($Dst)) { Remove-Item $Dst -Force -ErrorAction SilentlyContinue }
-        return $false
+$worker = Join-Path $PSScriptRoot "worker.js"
+if (Test-Path $worker) {
+    $w = [System.IO.File]::ReadAllText($worker)
+    # 正则替换整行，不依赖 __CACHE_BUST__ 占位符是否存在（已被上次构建替换为时间戳也无妨）。
+    $newW = [regex]::Replace($w, 'const CACHE_BUST = "[^"]*"', 'const CACHE_BUST = "' + $ts + '"')
+    if ($newW -ne $w) {
+        [System.IO.File]::WriteAllText($worker, $newW, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host ("injected CACHE_BUST=" + $ts + " into worker.js")
+    } else {
+        Write-Host ("WARN: worker.js 未找到 CACHE_BUST 行，跳过注入")
     }
 }
 
-$pwaWeb = Join-Path $PSScriptRoot "build/web"
-# 需要预压缩的候选文件（入口 JS、引擎 JS、canvaskit wasm、assets 下所有 .js/.wasm）
-$candidates = @(
-    (Join-Path $pwaWeb "main.dart.js"),
-    (Join-Path $pwaWeb "flutter.js")
-)
-$candidates += Get-ChildItem -Path (Join-Path $pwaWeb "canvaskit") -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Extension -in @('.wasm', '.js') } | ForEach-Object { $_.FullName }
-$candidates += Get-ChildItem -Path (Join-Path $pwaWeb "assets") -Recurse -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Extension -in @('.js', '.wasm', '.json', '.bin') } | ForEach-Object { $_.FullName }
+# ---------------------------------------------------------------------------
+# 预压缩已禁用：交由 Cloudflare 自身压缩（它能正确设置 Content-Encoding）。
+# 自行在 Worker 中做 .br/.gz 协商会被 CF 的 Automatic Compression 剥离
+# Content-Encoding 头，导致浏览器把压缩字节当作 JS 解析而白屏 / 加载卡 0%。
+# 若以后想自定义压缩，请先在 CF Dashboard 关闭 Automatic Compression，
+# 再恢复此处的 Compress-Gzip / Compress-Brotli 并让 worker.js 重新协商。
+# ---------------------------------------------------------------------------
 
-$compressedCount = 0
-foreach ($f in $candidates) {
-    if (-not (Test-Path $f)) { continue }
-    $gz = $f + '.gz'
-    $br = $f + '.br'
-    if (Compress-Gzip $f $gz) { $compressedCount++; Write-Host ("gzip  -> " + [System.IO.Path]::GetFileName($gz) + " (" + [math]::Round((Get-Item $gz).Length/1MB, 2) + "MB)") }
-    if (Compress-Brotli $f $br) { $compressedCount++; Write-Host ("brotli-> " + [System.IO.Path]::GetFileName($br) + " (" + [math]::Round((Get-Item $br).Length/1MB, 2) + "MB)") }
-}
-Write-Host "precompressed $compressedCount variant(s) for content negotiation"
+# 清理历史遗留的压缩变体，避免被误引用 / 占用空间。
+$pwaWeb = Join-Path $PSScriptRoot "build/web"
+Get-ChildItem -Path $pwaWeb -Recurse -Include "*.br", "*.gz" -File -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+Write-Host "precompression disabled (CF handles compression); cleaned stale .br/.gz variants"
 
 exit 0
