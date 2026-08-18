@@ -3482,37 +3482,40 @@ fn agent_add_screw_spec(
         }
     }
 
-    // 写螺丝主表：punch/die 保留名称文本（供显示）。
+    // 写螺丝主表：punch/die 只存「外显的第一个」名称（业务约定：主表不存多值，
+    // 全部关联放关联表，外显标记走关联表 isPrimary 字段）。
     let mut screw = fields.clone();
     if punch_names.is_empty() {
         screw.remove("punch");
     } else {
-        screw.insert("punch".to_string(), punch_names.join("、"));
+        screw.insert("punch".to_string(), punch_names[0].clone());
     }
     if die_names.is_empty() {
         screw.remove("die");
     } else {
-        screw.insert("die".to_string(), die_names.join("、"));
+        screw.insert("die".to_string(), die_names[0].clone());
     }
     let mut result = excel::add_row(file_path, "螺丝规格表", &screw)?;
     let screw_id = result.get("id").cloned().unwrap_or_default();
 
-    // 建立关联（云端 + 本地，复用 add_row 的双写）。
+    // 建立关联（云端 + 本地，复用 add_row 的双写）。第一个关联标记为「外显」(isPrimary=true)。
     let mut punch_rel = Vec::new();
-    for pid in &punch_ids {
+    for (i, pid) in punch_ids.iter().enumerate() {
         let mut rel = HashMap::new();
         rel.insert("punchId".to_string(), pid.clone());
         rel.insert("screwSpecId".to_string(), screw_id.clone());
+        rel.insert("isPrimary".to_string(), if i == 0 { "true" } else { "false" }.to_string());
         punch_rel.push(rel);
     }
     for rel in punch_rel {
         let _ = excel::add_row(file_path, "冲头-螺丝规格关联", &rel);
     }
     let mut die_rel = Vec::new();
-    for did in &die_ids {
+    for (i, did) in die_ids.iter().enumerate() {
         let mut rel = HashMap::new();
         rel.insert("dieId".to_string(), did.clone());
         rel.insert("screwSpecId".to_string(), screw_id.clone());
+        rel.insert("isPrimary".to_string(), if i == 0 { "true" } else { "false" }.to_string());
         die_rel.push(rel);
     }
     for rel in die_rel {
@@ -3561,17 +3564,17 @@ fn agent_update_screw_spec(
         }
     }
 
-    // 更新主表字段（punch/die 保留名称文本）。
+    // 更新主表字段（punch/die 只存「外显的第一个」名称，业务约定同 agent_add_screw_spec）。
     let mut screw = fields.clone();
     if punch_names.is_empty() {
         screw.remove("punch");
     } else {
-        screw.insert("punch".to_string(), punch_names.join("、"));
+        screw.insert("punch".to_string(), punch_names[0].clone());
     }
     if die_names.is_empty() {
         screw.remove("die");
     } else {
-        screw.insert("die".to_string(), die_names.join("、"));
+        screw.insert("die".to_string(), die_names[0].clone());
     }
     let mut result = excel::update_row(file_path, "螺丝规格表", id, &screw)?;
 
@@ -3580,16 +3583,18 @@ fn agent_update_screw_spec(
     let _ = db::delete_where(&conn, "冲头-螺丝规格关联", "screwSpecId", id);
     let _ = db::delete_where(&conn, "牙板-螺丝规格关联", "screwSpecId", id);
     drop(conn);
-    for pid in &punch_ids {
+    for (i, pid) in punch_ids.iter().enumerate() {
         let mut rel = HashMap::new();
         rel.insert("punchId".to_string(), pid.clone());
         rel.insert("screwSpecId".to_string(), id.to_string());
+        rel.insert("isPrimary".to_string(), if i == 0 { "true" } else { "false" }.to_string());
         let _ = excel::add_row(file_path, "冲头-螺丝规格关联", &rel);
     }
-    for did in &die_ids {
+    for (i, did) in die_ids.iter().enumerate() {
         let mut rel = HashMap::new();
         rel.insert("dieId".to_string(), did.clone());
         rel.insert("screwSpecId".to_string(), id.to_string());
+        rel.insert("isPrimary".to_string(), if i == 0 { "true" } else { "false" }.to_string());
         let _ = excel::add_row(file_path, "牙板-螺丝规格关联", &rel);
     }
 
@@ -3742,6 +3747,69 @@ fn apply_agent_change(state: State<AppState>, change: Value) -> Result<Value, St
     let result = apply_one_normalized_change(&state, &file_path, &normalized)?;
     cleanup_old_backups(&backup_dir, config.backup_count)?;
     Ok(result)
+}
+
+/// 过滤 AI 批量变更中与「螺丝规格级联创建」重复的工具 add。
+///
+/// 规则：若同批变更中已存在螺丝规格（screw_spec）的 add/update（其 fields 里的
+/// punch/die 会被 agent_add_screw_spec / agent_update_screw_spec 级联创建并关联），
+/// 则跳过对同批中同名的「冲头-规格」/「牙板-规格」独立 add，避免重复创建。
+fn dedupe_agent_changes(changes: &[Value]) -> Vec<Value> {
+    // 第一遍：收集螺丝规格关联的工具名（作为级联已处理的名字集合）。
+    let mut linked_names: Vec<String> = Vec::new();
+    for c in changes {
+        let table = c
+            .get("table")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let operation = c
+            .get("operation")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if table != "screw_spec" || !matches!(operation, "add" | "update") {
+            continue;
+        }
+        let fields = c.get("fields").and_then(Value::as_object);
+        if let Some(fields) = fields {
+            for key in ["punch", "die"] {
+                if let Some(v) = fields.get(key).and_then(Value::as_str) {
+                    for name in split_tool_names(v) {
+                        if !linked_names.contains(&name) {
+                            linked_names.push(name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if linked_names.is_empty() {
+        return changes.to_vec();
+    }
+    // 第二遍：过滤掉被级联覆盖的「冲头-规格」/「牙板-规格」add。
+    changes
+        .iter()
+        .filter(|c| {
+            let table = c
+                .get("table")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let operation = c
+                .get("operation")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !matches!(table, "punch" | "die") || operation != "add" {
+                return true;
+            }
+            let name = c
+                .get("fields")
+                .and_then(Value::as_object)
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            !linked_names.iter().any(|n| n == name)
+        })
+        .cloned()
+        .collect()
 }
 
 /// 批量应用 AI 提出的多条变更：一次「变更前备份」+ 逐条执行 + 一次清理。

@@ -2,9 +2,15 @@
 ///
 /// 移动端通过官方 SDK + key 读取云端（与桌面端双写同一真源），
 /// 拉取结果写入本地 SQLite 供只读浏览；本地保留副本（云端不可用时可离线查看）。
+///
+/// PWA（Web）安全加固分流：Web 端用 anon key + Supabase Auth（登录后带 JWT），
+/// 非 Web 端沿用 secret key 直连现状。
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart' hide SupabaseClient;
+
+import 'connectivity_service.dart';
 
 /// 中文表名 -> 英文表名（与桌面端 supabase.rs / supabase/schema.sql 一致）。
 const Map<String, String> kTableEn = {
@@ -61,7 +67,11 @@ class SupabaseClient {
   SupabaseClient(this.credential);
 
   String get _url => credential.url.trim().replaceAll(RegExp(r'/+$'), '');
-  String get _key => credential.secretKey.trim();
+
+  /// Web（PWA）用 anon key（build_pwa.ps1 注入），非 Web 用 secret key 现状。
+  String get _key => kIsWeb
+      ? const String.fromEnvironment('SUPABASE_ANON_KEY').trim()
+      : credential.secretKey.trim();
 
   /// 初始化官方 SDK（全局单例，已初始化则复用）。
   Future<void> ensureInitialized() async {
@@ -139,12 +149,16 @@ class SupabaseClient {
   /// [insert] 为 true 时（新增场景）使用纯 INSERT：云端主键冲突会抛错而非覆盖，
   /// 避免同 id 覆盖已有数据；false 时（编辑/库存重算）按主键合并覆盖。
   /// [updatedAt] 为 true 时附上 updated_at。
+  ///
+  /// 离线守卫（B1 只读缓存）：离线时禁止云端写入，抛 OfflineException，
+  /// 各 UI 写入口捕获后提示「当前离线，仅可浏览」，避免误操作。
   Future<void> upsertRow(
     String sheetName,
     Map<String, String> row, {
     bool updatedAt = true,
     bool insert = false,
   }) async {
+    _guardOnline();
     final tableEn = kTableEn[sheetName];
     if (tableEn == null) throw StateError('未配置表映射: $sheetName');
     await _ensure();
@@ -161,6 +175,7 @@ class SupabaseClient {
 
   /// 删除指定英文表中 id 匹配的记录。
   Future<void> deleteRow(String sheetName, String id) async {
+    _guardOnline();
     final tableEn = kTableEn[sheetName];
     if (tableEn == null) throw StateError('未配置表映射: $sheetName');
     await _ensure();
@@ -169,6 +184,7 @@ class SupabaseClient {
 
   /// 删除指定英文表中某字段等于某值的记录（用于清理关联表）。
   Future<void> deleteWhere(String sheetName, String column, String value) async {
+    _guardOnline();
     final tableEn = kTableEn[sheetName];
     if (tableEn == null) throw StateError('未配置表映射: $sheetName');
     await _ensure();
@@ -177,4 +193,17 @@ class SupabaseClient {
         .delete()
         .eq(column, value);
   }
+
+  /// 离线守卫：离线时抛 [OfflineException]（调用方捕获后提示「当前离线，仅可浏览」）。
+  void _guardOnline() {
+    if (!ConnectivityService.instance.isOnline) {
+      throw OfflineException();
+    }
+  }
+}
+
+/// 离线写入被拒异常（B1 只读缓存：离线仅可浏览，不可写入）。
+class OfflineException implements Exception {
+  @override
+  String toString() => '当前离线，仅可浏览';
 }

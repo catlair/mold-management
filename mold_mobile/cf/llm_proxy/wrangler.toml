@@ -1,0 +1,13 @@
+name = "mold-llm-proxy"
+main = "worker.js"
+compatibility_date = "2025-08-17"
+
+# 部署后 URL: https://mold-llm-proxy.<account-subdomain>.workers.dev
+# 如需绑定自定义域名，取消注释并替换：
+# routes = [{ pattern = "llm.thefish.icu", custom_domain = true }]
+
+# secrets 在 CF Dashboard -> Workers -> mold-llm-proxy -> Settings -> Variables 配置：
+#   LLM_KEY_OPENCODE   OpenCode Zen API Key
+#   LLM_KEY_DEEPSEEK   DeepSeek API Key
+# 或命令行：
+#   wrangler secret put LLM_KEY_OPENCODE --name mold-llm-proxy

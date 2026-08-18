@@ -12,6 +12,8 @@ import 'detail_sheet.dart';
 import 'die_form_page.dart';
 import 'die_in_form_page.dart';
 import 'die_out_form_page.dart';
+import 'widgets/online_fab.dart';
+import 'widgets/wide_grid_list.dart';
 import 'theme.dart';
 
 class DiePage extends StatefulWidget {
@@ -111,12 +113,10 @@ class _DiePageState extends State<DiePage> {
           Expanded(child: _body(rows)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: OnlineFab(
         onPressed: _showEntryMenu,
-        backgroundColor: kPrimary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('录入'),
+        icon: Icons.add,
+        label: '录入',
       ),
     );
   }
@@ -277,24 +277,19 @@ class _DiePageState extends State<DiePage> {
         ),
       );
     }
-    return RefreshIndicator(
-      color: kPrimary,
+    return WideGridList(
+      itemCount: rows.length,
       onRefresh: _load,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 20),
-        itemCount: rows.length,
-        itemBuilder: (context, i) {
-          final r = rows[i];
-          return _DieCard(
-            row: r,
-            onTap: () {
-              showToolDetail(context, Tables.dieInfo, r);
-            },
-            onLongPress: () => _showCardMenu(r),
-          );
-        },
-      ),
+      itemBuilder: (context, i) {
+        final r = rows[i];
+        return _DieCard(
+          row: r,
+          onTap: () {
+            showToolDetail(context, Tables.dieInfo, r);
+          },
+          onLongPress: () => _showCardMenu(r),
+        );
+      },
     );
   }
 

@@ -4,9 +4,9 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart' show XFile;
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -33,8 +33,9 @@ class AgentMessage {
   final String role; // user | assistant
   final String content;
   final String? reasoning;
-  /// 本地图片路径（仅 user 消息；AI 多模态输入）。
-  final List<String> images;
+  /// 本地图片文件（仅 user 消息；AI 多模态输入）。
+  /// 用 XFile 而非路径：io 平台可直接 readAsBytes，Web 平台（PWA）同样支持。
+  final List<XFile> images;
   const AgentMessage({
     required this.role,
     required this.content,
@@ -51,7 +52,7 @@ class AgentMessage {
     String? role,
     String? content,
     String? reasoning,
-    List<String>? images,
+    List<XFile>? images,
   }) =>
       AgentMessage(
         role: role ?? this.role,
@@ -257,7 +258,7 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
     required AgentConfig config,
     required List<AgentMessage> history,
     required String question,
-    List<String> images = const [],
+    List<XFile> images = const [],
     AgentStreamCallback? onStream,
   }) async {
     if (!config.isConfigured) {
@@ -276,33 +277,52 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
         '"table":"表名","id":"记录id(新增可空)","fields":{"字段key":"新值"}}]}\n```'
         '若不需要任何数据变更，省略 changes 即可。绝不能在回答中声称「已新增/已创建/'
         '已修改/已删除」，除非你确实输出了对应的 changes。';
+    final userContent = await _buildUserContent(question, images);
+    // 带图片时 content 为数组，把 formatReminder 并入首段 text 保持提示词效力。
+    final userPayload = userContent is String
+        ? userContent + formatReminder
+        : _appendReminderToTextPart(userContent, formatReminder);
     final messages = <Map<String, dynamic>>[
       {'role': 'system', 'content': system},
       ...history.map((m) => m.toJson()),
       {
         'role': 'user',
-        'content': _buildUserContent(question, images) + formatReminder,
+        'content': userPayload,
       },
     ];
 
-    final endpoint = config.endpoint.trim().replaceAll(RegExp(r'/+$'), '');
+    final viaCfProxy = config.viaCfProxy;
+    String endpoint = config.endpoint.trim().replaceAll(RegExp(r'/+$'), '');
+    // CF 代理：endpoint 指向代理（仅作 CORS 中继，不持有 Key）。
+    if (viaCfProxy) {
+      endpoint = kCfLlmProxyBase.replaceAll(RegExp(r'/+$'), '');
+    }
     final url = endpoint.endsWith('/chat/completions')
         ? endpoint
         : '$endpoint/chat/completions';
 
-    final body = jsonEncode({
+    final payload = <String, dynamic>{
       'model': config.model.trim(),
       'messages': messages,
       'temperature': 0.1,
       'max_tokens': 8192,
       'stream': true,
-    });
+    };
+    // CF 代理：把 provider 放进 body（Worker 优先读 X-Provider 头）。
+    if (viaCfProxy) {
+      payload['provider'] = config.cfProvider;
+    }
+    final body = jsonEncode(payload);
 
     final request = http.Request('POST', Uri.parse(url))
       ..headers['Content-Type'] = 'application/json'
       ..headers['Accept'] = 'text/event-stream';
+    // Key 由用户自填或数据库共享，客户端始终携带（CF 代理也透传，Worker 不持 Key）。
     if (config.apiKey.trim().isNotEmpty) {
       request.headers['Authorization'] = 'Bearer ${config.apiKey.trim()}';
+    }
+    if (viaCfProxy) {
+      request.headers['X-Provider'] = config.cfProvider;
     }
     request.body = body;
 
@@ -378,19 +398,17 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
   /// 构建用户消息的 content：带图片时返回 OpenAI 兼容的 content 数组
   /// （[{type:text},{type:image_url,image_url:{url:data:image/...}}]），
   /// 否则返回纯文本字符串。
-  dynamic _buildUserContent(String question, List<String> images) {
+  Future<dynamic> _buildUserContent(String question, List<XFile> images) async {
     if (images.isEmpty) return question;
     final parts = <Map<String, dynamic>>[
       {'type': 'text', 'text': question},
     ];
-    for (final path in images) {
+    for (final image in images) {
       try {
-        final file = File(path);
-        if (!file.existsSync()) continue;
-        final bytes = file.readAsBytesSync();
+        final bytes = await image.readAsBytes();
         final b64 = base64Encode(bytes);
         // 根据扩展名推断 mime
-        final lower = path.toLowerCase();
+        final lower = image.name.toLowerCase();
         String mime;
         if (lower.endsWith('.png')) {
           mime = 'image/png';
@@ -408,6 +426,20 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
       } catch (_) {
         // 单张图片读取失败跳过
       }
+    }
+    return parts;
+  }
+
+  /// 把 formatReminder 追加到 content 数组的首段 text（若首段非 text 则前置）。
+  List<Map<String, dynamic>> _appendReminderToTextPart(
+      List<Map<String, dynamic>> parts, String reminder) {
+    if (parts.isEmpty) return parts;
+    final first = parts.first;
+    if (first['type'] == 'text') {
+      final text = first['text'] ?? '';
+      first['text'] = '$text$reminder';
+    } else {
+      parts.insert(0, {'type': 'text', 'text': reminder});
     }
     return parts;
   }

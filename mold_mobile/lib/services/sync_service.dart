@@ -2,11 +2,7 @@
 /// 同步状态存 shared_preferences。
 library;
 
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db_service.dart';
@@ -81,15 +77,9 @@ class SyncService extends ChangeNotifier {
     final watermark = sp.getString(_kLastSync);
     final incremental = watermark != null && watermark.isNotEmpty;
 
-    // 确保本地库已打开（与 main() 一致的默认路径 appDir/mold-data.db）。
+    // 确保本地库已打开（io 端自动创建缺失的数据库文件；Web 端直接打开 IndexedDB）。
     if (!DbService.instance.isOpen) {
-      final opened = await DbService.instance.open();
-      if (!opened) {
-        final appDir = await getApplicationDocumentsDirectory();
-        final dbFile = File(p.join(appDir.path, 'mold-data.db'));
-        dbFile.createSync(recursive: true);
-        await DbService.instance.open(path: dbFile.path);
-      }
+      await DbService.instance.openForSync();
     }
     // 同步/替换前备份当前本地库（双保险，云端数据被误操作/损坏时可恢复）。
     await DbService.instance.backupLocalDb(keep: 10);

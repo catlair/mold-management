@@ -75,3 +75,45 @@ AI 模型未输出结构化 `{"changes":[...]}` JSON，执行器根本没被调�
 
 - 用户强调：先做事实核查，禁止先加代码后猜根因；AI 输出必须在回答中体现真实执行。
 - 用户强调：压缩会话指的是压缩 CodeBuddy 对话本身，不是改任何 AI 提示词或数据量代码。
+
+## 螺丝规格关联外显改造（2026-08-18，已完成代码侧）
+
+**业务约定**：螺丝规格关联多个牙板/冲头时，主表 `screw_spec` 只在 `punch`/`die` 字段存「外显的那一个」；完整关联列表存关联表（`punch_screw_rel`/`die_screw_rel`）；外显标记走关联表 `isPrimary` 字段。PC 端列表与打印只显示外显一个，可点击查看全部并设置外显（`showPunchDialog`/`showDieDialog`/`setPunchPrimary`/`setDiePrimary`）。
+
+**根因**：Rust `agent_add_screw_spec`/`agent_update_screw_spec` 把 AI 给的多个冲头/牙板名用 `"、"` join 后写入主表 `punch`/`die`，违反约定。受影响脏数据 LS0019/LS0022（主表 die 存了多值字符串）。
+
+**改动**：
+1. `src-tauri/src/lib.rs`：两个 agent 函数主表只写 `punch_names[0]`/`die_names[0]`（第一个）；关联表写入时第一个关联标 `isPrimary=true`，其余 false。
+2. `src-tauri/src/lib.rs`：补全缺失的 `dedupe_agent_changes`（过滤同批螺丝级联已创建的同名冲头/牙板 add）——此前该函数被调用但未定义，阻塞 PC 端 cargo 编译。
+3. `supabase/schema.sql`：`punch_screw_rel`/`die_screw_rel` 增加 `"isPrimary" boolean not null default false`。
+4. `src-tauri/src/excel.rs`：SHEETS 两个关联表加 `("外显", "isPrimary")` 列。
+5. `src/views/ScrewSpec.vue`：`setPunchPrimary`/`setDiePrimary` 改为同时更新关联表 `isPrimary`（选中 true，其余 false）+ 同步主表 `punch`/`die`。
+6. 前端读取兜底（多值取第一个）已按用户要求撤销——PC 端只认 isPrimary，历史多值不兜底。
+
+**用户决策**：
+- 方案 A（关联表加 isPrimary 字段）+ 最小修复（AI 写入只取第一个）。
+- 数据库只加列、不动历史数据，避免影响老版本安卓（旧移动端只读缓存不受影响）。
+- 老版本安卓无需回退；直到新移动端发布。
+
+**待用户操作**：在 Supabase Dashboard → SQL Editor 手动执行：
+```sql
+ALTER TABLE public.punch_screw_rel ADD COLUMN IF NOT EXISTS "isPrimary" boolean not null default false;
+ALTER TABLE public.die_screw_rel ADD COLUMN IF NOT EXISTS "isPrimary" boolean not null default false;
+```
+（Management API 查询端点 403，无法自动执行）
+
+## CF 代理 + 附件上传（2026-08-18，已完成并部署）
+
+**AI Agent CF 代理（解决 PWA 跨域 CORS）**：
+- `mold_mobile/cf/llm_proxy/worker.js`：纯 CORS 中继 Worker，**不持有任何 API Key**（用户自填 key 透传），支持多服务商（opencode/deepseek/openai/glm/qwen），已部署 `https://mold-llm-proxy.hi-dd7.workers.dev`。
+- PWA 端：`agent_config.dart` 加 `provider` 字段 + `AgentPreset.provider` + `viaCfProxy`/`cfProvider` getter；`kAgentPresets` 加「DeepSeek（CF 代理）」「OpenCode Zen（CF 代理）」预设（endpoint 指向 CF 代理，provider 标记上游）；`agent_service.dart` 走代理时带 `X-Provider` 头 + body `provider` 字段，key 始终透传（用户本地填）。
+- `agent_settings_page.dart` 保存配置时带上 provider。
+
+**附件上传（移动端/PWA，存 Supabase）**：
+- `mold_mobile/lib/services/attachment_service.dart`：上传二进制到 Storage bucket `mold-attachments`（路径 `{screwSpecId}/{attachmentId}`）+ upsert 元数据到 `attachments_meta` 表（字段 id/screwSpecId/displayName/fileName/mimeType/size/relativePath/annotations/sortOrder/createdAt）。API 用 supabase_flutter 2.17.1 的 `storage.from(bucket).upload/download/getPublicUrl`。
+- `detail_sheet.dart` 螺丝详情页：AppBar 加「上传附件」按钮（image_picker 选图），body 加附件卡片（缩略图列表，点看大图，长按删除）。
+- **Supabase 云端已执行**（Management API）：创建 bucket `mold-attachments`（public）；`attachments_meta` 表 RLS policy `att_meta_all_auth`（authenticated 全权）；`storage.objects` policy `att_bucket_upload/delete/select`（限 mold-attachments bucket）。
+- 端到端验证通过：authenticated 上传二进制（200）、写元数据（201）、读清单（成功）。
+- 已部署 CF（`cy.thefish.icu`，版本 a9a0be4a）。
+
+**经验**：Management API 的 `/database/query` 端点用 **curl 可通**（HTTP 201），但 Python urllib 被 CF 指纹拦截（403 1010）；多行 SQL 需转成单行或用 Python 写 JSON 到临时文件再 `curl --data-binary @file`。

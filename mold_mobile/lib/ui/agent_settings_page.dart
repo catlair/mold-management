@@ -161,6 +161,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         apiKey: apiKey,
         needsApiKey: preset?.needsApiKey ?? true,
         presetId: preset?.id,
+        provider: preset?.provider,
       );
       await store.add(config);
     } else {
@@ -173,6 +174,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         apiKey: apiKey,
         needsApiKey: preset?.needsApiKey ?? base.needsApiKey,
         presetId: preset?.id,
+        provider: preset?.provider ?? base.provider,
       ));
     }
     await _load();

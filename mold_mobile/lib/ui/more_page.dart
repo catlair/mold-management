@@ -4,8 +4,12 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/auth_service.dart';
 import '../services/error_log.dart';
+import '../services/pwa_install_service.dart';
 import '../services/sync_service.dart';
+import 'login_page.dart';
+import '../main.dart' show HomeShell;
 import 'supabase_settings_page.dart';
 import 'theme.dart';
 
@@ -22,18 +26,33 @@ const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '
 
 class _MorePageState extends State<MorePage> {
   bool _supabaseConfigured = false;
+  bool _canInstallPwa = false;
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    // PWA 安装状态（Web 端）：监听 beforeinstallprompt 变化刷新"安装"按钮显隐。
+    _canInstallPwa = PwaInstallService.instance.canInstall;
+    PwaInstallService.instance.changes.listen((v) {
+      if (mounted) setState(() => _canInstallPwa = v);
+    });
+  }
+
+  Future<void> _installPwa() async {
+    final ok = await PwaInstallService.instance.promptInstall();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(ok ? '已开始安装' : '已取消安装')),
+    );
   }
 
   Future<void> _refresh() async {
     final s = await SyncService.instance.loadSupabaseCredential();
     if (!mounted) return;
     setState(() {
-      _supabaseConfigured = s != null;
+      // Web（PWA）端云端配置经构建注入（anon key），无需 shared_preferences 存储，视为已配置。
+      _supabaseConfigured = s != null || AuthService.instance.isWeb;
     });
   }
 
@@ -45,6 +64,51 @@ class _MorePageState extends State<MorePage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
         children: [
+          // PWA（Web 端）登录状态与退出登录入口
+          if (AuthService.instance.isWeb) ...[
+            _section('账号'),
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.account_circle_outlined, color: kPrimary),
+                title: Text('当前账号',
+                    style: TextStyle(
+                        color: kText, fontWeight: FontWeight.w500)),
+                subtitle: Text(
+                  AuthService.instance.isLoggedIn
+                      ? AuthService.instance.currentUserLabel
+                      : '未登录',
+                  style: TextStyle(color: kTextDim, fontSize: 12),
+                ),
+                trailing: AuthService.instance.isLoggedIn
+                    ? TextButton(
+                        onPressed: () async {
+                          await AuthService.instance.logout();
+                          if (!context.mounted) return;
+                          // 返回登录页（重新鉴权）；登录成功后重建主界面
+                          final nav = Navigator.of(context);
+                          await nav.pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) => LoginPage(
+                                onLoginSuccess: () {
+                                  nav.pushAndRemoveUntil(
+                                    MaterialPageRoute(
+                                      builder: (_) => const HomeShell(),
+                                    ),
+                                    (route) => false,
+                                  );
+                                },
+                              ),
+                            ),
+                            (route) => false,
+                          );
+                        },
+                        child: const Text('退出登录'),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           _section('设置'),
           Card(
             child: Column(
@@ -67,6 +131,18 @@ class _MorePageState extends State<MorePage> {
                   },
                 ),
                 _divider(),
+                if (AuthService.instance.isWeb && _canInstallPwa)
+                  ListTile(
+                    leading: Icon(Icons.install_desktop_outlined, color: kPrimary),
+                    title: Text('安装到桌面',
+                        style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                    subtitle: Text('把 PWA 装到桌面或应用列表，离线可启动',
+                        style: TextStyle(color: kTextDim, fontSize: 12)),
+                    trailing: Icon(Icons.chevron_right, color: kTextDim, size: 20),
+                    onTap: _installPwa,
+                  ),
+                if (AuthService.instance.isWeb && _canInstallPwa)
+                  _divider(),
                 ListTile(
                   leading: Icon(Icons.dark_mode_outlined, color: kPrimary),
                   title: Text('外观主题',

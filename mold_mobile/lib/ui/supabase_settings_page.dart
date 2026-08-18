@@ -1,8 +1,10 @@
 /// Supabase 同步页：云端真源配置已内置（内部员工 App），一键同步到本地。
+/// Web（PWA）端：走 anon key + 登录会话（安全加固），无需配置密钥。
 library;
 
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
 import '../services/supabase_config.dart';
 import '../services/sync_service.dart';
 import 'theme.dart';
@@ -20,7 +22,11 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
   String? _status;
 
   Future<void> _test() async {
-    if (!supabaseConfigured) {
+    if (AuthService.instance.isWeb && !AuthService.instance.isLoggedIn) {
+      setState(() => _status = '请先在「更多 → 账号」登录后使用');
+      return;
+    }
+    if (!supabaseConfigured && !AuthService.instance.isWeb) {
       setState(() => _status = '未内置云端配置：请使用 build_apk.ps1 注入 SUPABASE_URL / SUPABASE_KEY 后打包');
       return;
     }
@@ -40,7 +46,11 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
   }
 
   Future<void> _sync() async {
-    if (!supabaseConfigured) {
+    if (AuthService.instance.isWeb && !AuthService.instance.isLoggedIn) {
+      setState(() => _status = '请先在「更多 → 账号」登录后使用');
+      return;
+    }
+    if (!supabaseConfigured && !AuthService.instance.isWeb) {
       setState(() => _status = '未内置云端配置：请使用 build_apk.ps1 注入 SUPABASE_URL / SUPABASE_KEY 后打包');
       return;
     }
@@ -63,6 +73,8 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isWeb = AuthService.instance.isWeb;
+    final loggedIn = AuthService.instance.isLoggedIn;
     return Scaffold(
       backgroundColor: kBg,
       appBar: AppBar(title: const Text('Supabase 云端同步')),
@@ -78,11 +90,18 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
               border: Border.all(color: kPrimary.withValues(alpha: 0.3)),
             ),
             child: Text(
-              '云端真源配置已内置（内部员工专用），无需手动设置。点击「同步数据到本地」从云端拉取全部业务数据到本地供离线浏览；云端不可用时本地数据仍可用。',
+              isWeb
+                  ? 'Web 版（PWA）已内置云端配置并通过账号登录鉴权。'
+                      '点击「同步数据到本地」从云端拉取全部业务数据到本地（IndexedDB）供离线浏览。'
+                    : '云端真源配置已内置（内部员工专用），无需手动设置。点击「同步数据到本地」从云端拉取全部业务数据到本地供离线浏览；云端不可用时本地数据仍可用。',
               style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5),
             ),
           ),
           _infoTile('云端地址', kBuiltInSupabaseUrl),
+          if (isWeb) ...[
+            const SizedBox(height: 8),
+            _infoTile('登录状态', loggedIn ? '已登录（${AuthService.instance.currentUserLabel}）' : '未登录'),
+          ],
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _testing ? null : _test,

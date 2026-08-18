@@ -668,7 +668,17 @@ function showPunchDialog(row: any) {
 async function setPunchPrimary(item: any) {
   if (matchPunchNames(item.name, punchDialogPrimary.value)) return
   try {
-    await screwSpecApi.update(punchDialogRow.value.id, { punch: item.name })
+    const row = punchDialogRow.value
+    // 方案A：关联表用 isPrimary 标记外显；同时主表 punch 写该冲头名（兼容旧读取逻辑）。
+    const allLinks = await punchLinkApi.getAll()
+    const rels = allLinks.filter((l: any) => l.screwSpecId === row.id)
+    for (const rel of rels) {
+      const isPrimary = String(rel.punchId) === String(item.id)
+      if (String(rel.isPrimary) !== String(isPrimary)) {
+        await punchLinkApi.update(rel.id, { isPrimary })
+      }
+    }
+    await screwSpecApi.update(row.id, { punch: item.name })
     punchDialogVisible.value = false
     loadData()
     ElMessage.success('外显冲头已设置')
@@ -698,7 +708,17 @@ async function setDiePrimary(item: any) {
   const display = dieDisplayValue(item)
   if (display === dieDialogPrimary.value) return
   try {
-    await screwSpecApi.update(dieDialogRow.value.id, { die: display })
+    const row = dieDialogRow.value
+    // 方案A：关联表用 isPrimary 标记外显；同时主表 die 写该牙板 display（兼容旧读取逻辑）。
+    const allLinks = await dieLinkApi.getAll()
+    const rels = allLinks.filter((l: any) => l.screwSpecId === row.id)
+    for (const rel of rels) {
+      const isPrimary = String(rel.dieId) === String(item.id)
+      if (String(rel.isPrimary) !== String(isPrimary)) {
+        await dieLinkApi.update(rel.id, { isPrimary })
+      }
+    }
+    await screwSpecApi.update(row.id, { die: display })
     dieDialogVisible.value = false
     loadData()
     ElMessage.success('外显牙板已设置')

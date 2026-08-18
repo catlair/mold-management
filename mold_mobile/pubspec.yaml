@@ -3,7 +3,7 @@
 name: mold_mobile
 description: 螺丝生产工厂模具出入库管理（移动端）
 publish_to: "none"
-version: 0.1.8+3
+version: 0.1.9+4
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -31,6 +31,10 @@ dependencies:
   flutter_markdown: ^0.7.4
   # AI 助手：选择本地图片（多模态提问）
   image_picker: ^1.1.0
+  # Web（PWA）IndexedDB 数据层（只读缓存）
+  sembast_web: ^2.2.0
+  # 在线状态监听（离线禁用写入）
+  connectivity_plus: ^6.0.0
 
 dev_dependencies:
   flutter_test:

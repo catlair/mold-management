@@ -1,5 +1,6 @@
 /// 模具管理 · 移动版入口。
 /// 底部导航 6 Tab：首页 / 螺丝 / 牙板 / 冲头 / 助手 / 更多。
+/// PWA（Web）：登录门禁（安全加固）+ 宽屏 NavigationRail 适配。
 library;
 
 import 'package:flutter/material.dart';
@@ -7,10 +8,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'data/db_service.dart';
 import 'services/app_log.dart';
+import 'services/auth_service.dart';
+import 'services/connectivity_service.dart';
 import 'services/sync_service.dart';
 import 'ui/agent_page.dart';
 import 'ui/die_page.dart';
 import 'ui/home_page.dart';
+import 'ui/login_page.dart';
 import 'ui/more_page.dart';
 import 'ui/punch_page.dart';
 import 'ui/screw_spec_page.dart';
@@ -20,6 +24,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 全局错误日志捕获（写入本地文件，设置页可查看/复制）
   AppLog.install();
+  // 在线状态监听（离线时禁用写入入口）
+  ConnectivityService.instance.init();
   // 恢复上次选择的主题（深色/浅色/跟随系统）
   await ThemeController.instance.load();
   // 启动时打开本地数据库（存在则读，不存在则待同步）
@@ -27,6 +33,12 @@ Future<void> main() async {
     await DbService.instance.open();
   } catch (e) {
     AppLog.log('打开本地数据库失败: $e');
+  }
+  // PWA 安全加固：Web 端初始化 Supabase（anon key），供登录门禁判断会话。
+  try {
+    await AuthService.instance.ensureInitialized();
+  } catch (e) {
+    AppLog.log('初始化 Supabase 失败: $e');
   }
   runApp(const MoldMobileApp());
 }
@@ -60,10 +72,32 @@ class MoldMobileApp extends StatelessWidget {
             key: ValueKey(mode),
             child: child!,
           ),
-          home: const HomeShell(),
+          home: const _RootGate(),
         );
       },
     );
+  }
+}
+
+/// 入口门禁：Web（PWA）未登录时显示登录页，已登录/非 Web 直接进入主界面。
+class _RootGate extends StatefulWidget {
+  const _RootGate();
+
+  @override
+  State<_RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<_RootGate> {
+  late bool _loggedIn = AuthService.instance.isLoggedIn;
+
+  void _onLoginSuccess() => setState(() => _loggedIn = true);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AuthService.instance.isWeb || _loggedIn) {
+      return const HomeShell();
+    }
+    return LoginPage(onLoginSuccess: _onLoginSuccess);
   }
 }
 
@@ -94,6 +128,67 @@ class _HomeShellState extends State<HomeShell> {
       const AgentPage(),
       const MorePage(),
     ];
+    final isWide = MediaQuery.sizeOf(context).width > 840;
+    if (isWide) {
+      // 宽屏（PC/平板浏览器）：NavigationRail + 内容区，充分利用横向空间。
+      return Scaffold(
+        backgroundColor: kBg,
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() => _index = i),
+              backgroundColor: kSurface,
+              indicatorColor: kPrimary.withValues(alpha: 0.16),
+              selectedIconTheme:
+                  IconThemeData(color: kPrimary),
+              selectedLabelTextStyle: TextStyle(
+                  color: kPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600),
+              unselectedIconTheme: IconThemeData(color: kTextDim),
+              unselectedLabelTextStyle:
+                  TextStyle(color: kTextDim, fontSize: 12),
+              labelType: NavigationRailLabelType.all,
+              destinations: const [
+                NavigationRailDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
+                  label: Text('首页'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.settings_suggest_outlined),
+                  selectedIcon: Icon(Icons.settings_suggest),
+                  label: Text('螺丝'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.grid_on_outlined),
+                  selectedIcon: Icon(Icons.grid_on),
+                  label: Text('牙板'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.gesture_outlined),
+                  selectedIcon: Icon(Icons.gesture),
+                  label: Text('冲头'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.auto_awesome_outlined),
+                  selectedIcon: Icon(Icons.auto_awesome),
+                  label: Text('助手'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.more_horiz),
+                  selectedIcon: Icon(Icons.more_horiz),
+                  label: Text('更多'),
+                ),
+              ],
+            ),
+            const VerticalDivider(width: 1, thickness: 1),
+            Expanded(child: IndexedStack(index: _index, children: pages)),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: kBg,
       body: IndexedStack(index: _index, children: pages),

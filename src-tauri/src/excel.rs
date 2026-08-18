@@ -112,6 +112,7 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
             ("冲头ID", "punchId"),
             ("螺丝规格ID", "screwSpecId"),
             ("备注", "remark"),
+            ("外显", "isPrimary"),
         ],
     ),
     (
@@ -164,6 +165,7 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
             ("牙板ID", "dieId"),
             ("螺丝规格ID", "screwSpecId"),
             ("备注", "remark"),
+            ("外显", "isPrimary"),
         ],
     ),
     (

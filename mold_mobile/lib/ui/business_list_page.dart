@@ -14,6 +14,8 @@ import 'detail_sheet.dart';
 import 'generic_form_page.dart';
 import 'generic_in_out_page.dart';
 import 'theme.dart';
+import 'widgets/online_fab.dart';
+import 'widgets/wide_grid_list.dart';
 
 class BusinessListPage extends StatefulWidget {
   final TableDef table;
@@ -118,12 +120,10 @@ class _BusinessListPageState extends State<BusinessListPage> {
       ),
       floatingActionButton: _config == null
           ? null
-          : FloatingActionButton.extended(
+          : OnlineFab(
               onPressed: _showEntryMenu,
-              backgroundColor: kPrimary,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add),
-              label: const Text('录入'),
+              icon: Icons.add,
+              label: '录入',
             ),
     );
   }
@@ -325,24 +325,19 @@ class _BusinessListPageState extends State<BusinessListPage> {
         ),
       );
     }
-    return RefreshIndicator(
-      color: kPrimary,
+    return WideGridList(
+      itemCount: rows.length,
       onRefresh: _load,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 20),
-        itemCount: rows.length,
-        itemBuilder: (context, i) {
-          final row = rows[i];
-          return _BusinessCard(
-            title: _primaryText(row),
-            fields: _fields(row),
-            onTap: () => showDetailSheet(context, widget.table, row),
-            onLongPress:
-                _config == null ? null : () => _showCardMenu(row),
-          );
-        },
-      ),
+      itemBuilder: (context, i) {
+        final row = rows[i];
+        return _BusinessCard(
+          title: _primaryText(row),
+          fields: _fields(row),
+          onTap: () => showDetailSheet(context, widget.table, row),
+          onLongPress:
+              _config == null ? null : () => _showCardMenu(row),
+        );
+      },
     );
   }
 

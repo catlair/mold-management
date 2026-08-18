@@ -1,0 +1,11 @@
+name = "cymy-lsgl"
+main = "worker.js"
+compatibility_date = "2025-08-17"
+
+# 将 Flutter Web 构建产物（build/web）作为静态资源托管。
+# not_found_handling = "single-page-application"：任意未匹配路径回退到 index.html，
+# 支持 Flutter 的客户端路由与浏览器刷新/深链。
+assets = { directory = "./build/web", binding = "ASSETS", not_found_handling = "single-page-application" }
+
+# 绑定已接入 Cloudflare 的自定义域名（CF 自动加 DNS 记录 + 签发 SSL 证书）。
+routes = [{ pattern = "cy.thefish.icu", custom_domain = true }]

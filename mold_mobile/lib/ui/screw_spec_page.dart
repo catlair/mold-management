@@ -9,7 +9,10 @@ import '../services/screw_spec_entry_service.dart';
 import '../services/sync_service.dart';
 import '../utils/die_normalize.dart';
 import '../utils/search_filter.dart';
+import 'widgets/tolerance_text.dart';
 import 'detail_sheet.dart';
+import 'widgets/online_fab.dart';
+import 'widgets/wide_grid_list.dart';
 import 'screw_spec_form_page.dart';
 import 'theme.dart';
 
@@ -104,12 +107,10 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
           Expanded(child: _body(rows)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: OnlineFab(
         onPressed: _openForm,
-        backgroundColor: kPrimary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('添加规格'),
+        icon: Icons.add,
+        label: '添加规格',
       ),
     );
   }
@@ -205,24 +206,19 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
     if (rows.isEmpty) {
       return const _EmptyView();
     }
-    return RefreshIndicator(
-      color: kPrimary,
+    return WideGridList(
+      itemCount: rows.length,
       onRefresh: _load,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 20),
-        itemCount: rows.length,
-        itemBuilder: (context, i) {
-          final r = rows[i];
-          return _ScrewCard(
-            row: r,
-            onTap: () {
-              showScrewDetail(context, r);
-            },
-            onLongPress: () => _showCardMenu(r),
-          );
-        },
-      ),
+      itemBuilder: (context, i) {
+        final r = rows[i];
+        return _ScrewCard(
+          row: r,
+          onTap: () {
+            showScrewDetail(context, r);
+          },
+          onLongPress: () => _showCardMenu(r),
+        );
+      },
     );
   }
 
@@ -391,19 +387,19 @@ class _ScrewCard extends StatelessWidget {
   }
 
   Widget _kv(String label, String value) {
+    final children = <InlineSpan>[
+      TextSpan(
+          text: '$label ',
+          style: TextStyle(color: kTextDim, fontSize: 12.5)),
+      ToleranceText.asInlineSpan(value,
+          valueStyle:
+              TextStyle(color: kText, fontSize: 13, fontWeight: FontWeight.w500),
+          smallStyle: TextStyle(
+              color: kText, fontSize: 9.5, height: 1.0, fontWeight: FontWeight.w400)),
+    ];
     return RichText(
-      text: TextSpan(
-        children: [
-          TextSpan(
-              text: '$label ',
-              style: TextStyle(color: kTextDim, fontSize: 12.5)),
-          TextSpan(
-              text: value,
-              style: TextStyle(
-                  color: kText, fontSize: 13, fontWeight: FontWeight.w500)),
-        ],
-      ),
-      maxLines: 1,
+      text: TextSpan(children: children),
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
   }

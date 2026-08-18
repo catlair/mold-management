@@ -12,6 +12,8 @@ import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'punch_form_page.dart';
 import 'punch_in_form_page.dart';
+import 'widgets/online_fab.dart';
+import 'widgets/wide_grid_list.dart';
 import 'punch_out_form_page.dart';
 import 'theme.dart';
 
@@ -113,12 +115,10 @@ class _PunchPageState extends State<PunchPage> {
           Expanded(child: _body(rows)),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: OnlineFab(
         onPressed: _showEntryMenu,
-        backgroundColor: kPrimary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('录入'),
+        icon: Icons.add,
+        label: '录入',
       ),
     );
   }
@@ -278,24 +278,19 @@ class _PunchPageState extends State<PunchPage> {
         ),
       );
     }
-    return RefreshIndicator(
-      color: kPrimary,
+    return WideGridList(
+      itemCount: rows.length,
       onRefresh: _load,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 20),
-        itemCount: rows.length,
-        itemBuilder: (context, i) {
-          final r = rows[i];
-          return _PunchCard(
-            row: r,
-            onTap: () {
-              showToolDetail(context, Tables.punchInfo, r);
-            },
-            onLongPress: () => _showCardMenu(r),
-          );
-        },
-      ),
+      itemBuilder: (context, i) {
+        final r = rows[i];
+        return _PunchCard(
+          row: r,
+          onTap: () {
+            showToolDetail(context, Tables.punchInfo, r);
+          },
+          onLongPress: () => _showCardMenu(r),
+        );
+      },
     );
   }
 

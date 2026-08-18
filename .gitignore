@@ -70,3 +70,16 @@ box_label_dump*.txt
 scripts/_pdf_previews/
 src-tauri/build_log.txt
 generated-images/
+
+# Tencent Cloud EdgeOne
+.env
+.edgeone/*
+.tef_dist/*
+
+# 临时草稿脚本（SQL/云操作调试用，不提交）
+_tmp_*
+**/_tmp_*
+
+# Flutter Web / Cloudflare 构建缓存
+mold_mobile/.wrangler/
+  

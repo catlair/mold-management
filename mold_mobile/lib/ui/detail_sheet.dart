@@ -2,10 +2,14 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import '../services/attachment_service.dart';
+import '../services/auth_service.dart';
 import 'theme.dart';
+import 'widgets/tolerance_text.dart';
 
 /// 通用底部弹层：显示一条记录的全部字段（非螺丝表使用）。
 void showDetailSheet(
@@ -344,18 +348,24 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   List<Map<String, Object?>> _dies = [];
   bool _loaded = false;
   String _err = '';
+  List<ScrewAttachmentMeta> _attachments = [];
+  bool _attLoading = false;
+  String _attErr = '';
 
   String _s(String key) => '${widget.row[key] ?? ''}'.trim();
+
+  String get _screwId => _s('id');
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadAttachments();
   }
 
   Future<void> _load() async {
     try {
-      final id = _s('id');
+      final id = _screwId;
       final results = await Future.wait([
         DbService.instance.screwPunches(id),
         DbService.instance.screwDies(id),
@@ -375,6 +385,128 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     }
   }
 
+  Future<void> _loadAttachments() async {
+    if (_screwId.isEmpty) return;
+    setState(() => _attLoading = true);
+    try {
+      final list = await AttachmentService.instance.listForScrew(_screwId);
+      if (!mounted) return;
+      setState(() {
+        _attachments = list;
+        _attLoading = false;
+        _attErr = '';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _attLoading = false;
+        _attErr = '附件读取失败：$e';
+      });
+    }
+  }
+
+  Future<void> _pickAndUpload() async {
+    if (!AuthService.instance.isLoggedIn) {
+      _toast('附件需登录后上传');
+      return;
+    }
+    if (_screwId.isEmpty) {
+      _toast('无法识别螺丝，无法上传附件');
+      return;
+    }
+    try {
+      final picked =
+          await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      _toast('正在上传…');
+      await AttachmentService.instance.upload(
+        screwSpecId: _screwId,
+        bytes: bytes,
+        fileName: picked.name.isNotEmpty ? picked.name : 'attachment.png',
+        mimeType: picked.mimeType,
+        displayName: picked.name.isNotEmpty ? picked.name : '图片',
+      );
+      if (!mounted) return;
+      _toast('上传成功');
+      _loadAttachments();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('上传失败：$e');
+    }
+  }
+
+  Future<void> _deleteAttachment(ScrewAttachmentMeta meta) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除附件'),
+        content: Text('确定删除「${meta.displayName}」吗？'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('删除', style: TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AttachmentService.instance.delete(meta);
+      if (!mounted) return;
+      _toast('已删除');
+      _loadAttachments();
+    } catch (e) {
+      if (!mounted) return;
+      _toast('删除失败：$e');
+    }
+  }
+
+  void _viewAttachment(ScrewAttachmentMeta meta) {
+    final url = AttachmentService.instance.publicUrl(meta);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            if (url.isNotEmpty)
+              InteractiveViewer(
+                child: Image.network(
+                  url,
+                  errorBuilder: (_, __, ___) => const Center(
+                      child: Text('加载失败',
+                          style: TextStyle(color: Colors.white))),
+                ),
+              )
+            else
+              const Center(
+                  child: Text('无法获取图片', style: TextStyle(color: Colors.white))),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: kSurface,
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = _s('name').isEmpty ? '#${_s('id')}' : _s('name');
@@ -383,7 +515,16 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('螺丝详情')),
+      appBar: AppBar(
+        title: const Text('螺丝详情'),
+        actions: [
+          IconButton(
+            tooltip: '上传附件',
+            icon: const Icon(Icons.attach_file),
+            onPressed: _pickAndUpload,
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: [
@@ -423,7 +564,108 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                   style: TextStyle(color: kWarn, fontSize: 13)),
             ),
           _remarkCard(),
+          const SizedBox(height: 10),
+          _attachmentCard(),
         ],
+      ),
+    );
+  }
+
+  Widget _attachmentCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.photo_library_outlined,
+                    size: 18, color: kPrimary),
+                const SizedBox(width: 6),
+                Text('附件（${_attachments.length}）',
+                    style: TextStyle(
+                        color: kText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_attLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                    child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2))),
+              )
+            else if (_attErr.isNotEmpty)
+              Text(_attErr,
+                  style: TextStyle(color: kWarn, fontSize: 13))
+            else if (_attachments.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text('暂无附件，点右上角 + 上传图纸',
+                    style: TextStyle(color: kTextDim, fontSize: 13)),
+              )
+            else
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: _attachments.map((m) {
+                  final url = AttachmentService.instance.publicUrl(m);
+                  return GestureDetector(
+                    onTap: () => _viewAttachment(m),
+                    onLongPress: () => _deleteAttachment(m),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: url.isNotEmpty
+                              ? Image.network(
+                                  url,
+                                  width: 76,
+                                  height: 76,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Container(
+                                    width: 76,
+                                    height: 76,
+                                    color: kSurface,
+                                    alignment: Alignment.center,
+                                    child: const Icon(Icons.broken_image_outlined,
+                                        color: Colors.grey),
+                                  ),
+                                )
+                              : Container(
+                                  width: 76,
+                                  height: 76,
+                                  color: kSurface,
+                                  alignment: Alignment.center,
+                                  child: const Icon(Icons.image_outlined),
+                                ),
+                        ),
+                        const SizedBox(height: 4),
+                        SizedBox(
+                          width: 76,
+                          child: Text(
+                            m.fileName.length > 10
+                                ? '${m.fileName.substring(0, 10)}…'
+                                : m.fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: kTextDim, fontSize: 10),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -515,9 +757,14 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       children: [
         Text(label, style: TextStyle(color: kTextDim, fontSize: 12)),
         const SizedBox(height: 2),
-        Text(value,
-            style: TextStyle(
-                color: kText, fontSize: 14, fontWeight: FontWeight.w500)),
+        // 非对称公差（如 99+0.05/-0.02）渲染为上下结构，其余值原样。
+        ToleranceText(
+          value,
+          style: TextStyle(
+              color: kText, fontSize: 14, fontWeight: FontWeight.w500),
+          smallStyle: TextStyle(
+              color: kText, fontSize: 10, height: 1.0, fontWeight: FontWeight.w400),
+        ),
       ],
     );
   }

@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../services/agent_knowledge_store.dart';
+import '../services/connectivity_service.dart';
 import 'theme.dart';
 
 class AgentKnowledgePage extends StatefulWidget {
@@ -39,6 +40,12 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
       _items = items;
       _loading = false;
     });
+  }
+
+  void _offlineTip(BuildContext context) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('当前离线，仅可浏览')));
   }
 
   Future<void> _add() async {
@@ -186,19 +193,26 @@ class _AgentKnowledgePageState extends State<AgentKnowledgePage> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _saving ? null : _add,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kPrimary,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: ConnectivityService.instance.onlineNotifier,
+                    builder: (context, online, _) => FilledButton(
+                      onPressed: _saving || !online
+                          ? (online ? null : () => _offlineTip(context))
+                          : _add,
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                            online ? kPrimary : kTextDim.withValues(alpha: 0.4),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      ),
+                      child: _saving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
+                          : Text(online ? '添加' : '离线',
+                              style: const TextStyle(fontSize: 14)),
                     ),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : const Text('添加', style: TextStyle(fontSize: 14)),
                   ),
                 ],
               ),

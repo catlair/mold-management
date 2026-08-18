@@ -159,6 +159,7 @@ create table if not exists public.punch_screw_rel (
     "punchId"       text,
     "screwSpecId"   text,
     "remark"        text,
+    "isPrimary"     boolean not null default false,
     "updated_at"    timestamptz not null default now()
 );
 
@@ -209,6 +210,7 @@ create table if not exists public.die_screw_rel (
     "dieId"         text,
     "screwSpecId"   text,
     "remark"        text,
+    "isPrimary"     boolean not null default false,
     "updated_at"    timestamptz not null default now()
 );
 

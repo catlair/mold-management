@@ -1,0 +1,15 @@
+name = "mold-attachments"
+main = "worker.js"
+compatibility_date = "2025-08-17"
+
+# 绑定 R2 bucket（需先在 CF Dashboard 创建：R2 -> Create bucket -> mold-attachments）
+[[r2_buckets]]
+binding = "MOLD_ATTACHMENTS"
+bucket_name = "mold-attachments"
+
+# 部署后 URL: https://mold-attachments.<account-subdomain>.workers.dev
+# 如需绑定自定义域名，取消注释并替换：
+# routes = [{ pattern = "attach.thefish.icu", custom_domain = true }]
+
+# secrets（CF Dashboard 配置）：
+#   ATTACH_TOKEN  共享鉴权 token（PC/移动端调用时携带，上传/删除用）

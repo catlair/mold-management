@@ -3,8 +3,6 @@
 /// 思考过程折叠、Markdown 表格渲染、建议问题。
 library;
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -65,8 +63,8 @@ class _AgentPageState extends State<AgentPage> {
   /// 当前启用配置（用于聊天）。
   AgentConfig? _activeConfig;
 
-  /// 待发送的本地图片路径（发送后清空）。
-  final List<String> _pickedImages = [];
+  /// 待发送的本地图片（发送后清空）。用 XFile：io/Web 双端均可 readAsBytes。
+  final List<XFile> _pickedImages = [];
 
   /// 选择本地图片（相册/文件）。
   Future<void> _pickImage() async {
@@ -80,8 +78,8 @@ class _AgentPageState extends State<AgentPage> {
       );
       if (xfile == null || !mounted) return;
       setState(() {
-        if (!_pickedImages.contains(xfile.path)) {
-          _pickedImages.add(xfile.path);
+        if (!_pickedImages.any((f) => f.path == xfile.path)) {
+          _pickedImages.add(xfile);
         }
       });
     } catch (e) {
@@ -303,7 +301,7 @@ class _AgentPageState extends State<AgentPage> {
 
   Future<void> _send([String? preset]) async {
     final text = (preset ?? _input.text).trim();
-    final images = List<String>.from(_pickedImages);
+    final images = List<XFile>.from(_pickedImages);
     // 允许带图片时文本可为空（纯图片提问）
     if ((text.isEmpty && images.isEmpty) || _sending) return;
     _input.clear();
@@ -351,7 +349,7 @@ class _AgentPageState extends State<AgentPage> {
   Future<void> _doChat({
     required String question,
     required String sid,
-    List<String> images = const [],
+    List<XFile> images = const [],
   }) async {
     // 捕获当前会话令牌：若期间用户新建/切换/清空会话（_generation 自增），
     // 本任务的流式与落库全部放弃，避免污染新会话。
@@ -970,18 +968,17 @@ class _AgentPageState extends State<AgentPage> {
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    for (final path in _pickedImages)
+                    for (final file in _pickedImages)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: Stack(
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: Image.file(
-                                File(path),
+                              child: _XFileImage(
+                                file,
                                 width: 64,
                                 height: 64,
-                                fit: BoxFit.cover,
                               ),
                             ),
                             Positioned(
@@ -990,7 +987,7 @@ class _AgentPageState extends State<AgentPage> {
                               child: InkWell(
                                 onTap: () {
                                   setState(() {
-                                    _pickedImages.remove(path);
+                                    _pickedImages.remove(file);
                                   });
                                 },
                                 child: Container(
@@ -1242,16 +1239,14 @@ class _MessageBubble extends StatelessWidget {
                 children: [
                   // 用户消息的本地图片
                   if (isUser && message.images.isNotEmpty) ...[
-                    for (final p in message.images)
+                    for (final file in message.images)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(8),
-                          child: Image.file(
-                            File(p),
+                          child: _XFileImage(
+                            file,
                             width: 200,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                           ),
                         ),
                       ),
@@ -1441,6 +1436,52 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 本地图片展示（XFile → bytes → Image.memory）。
+/// io 与 Web 双端通用：Web 端 XFile 为 Blob 引用，readAsBytes 可直接读取。
+class _XFileImage extends StatelessWidget {
+  final XFile file;
+  final double? width;
+  final double? height;
+
+  const _XFileImage(
+    this.file, {
+    this.width,
+    this.height,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List>(
+      future: file.readAsBytes(),
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes == null) {
+          return Container(
+            width: width,
+            height: height ?? 64,
+            color: kSurface,
+            child: const Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.grey),
+              ),
+            ),
+          );
+        }
+        return Image.memory(
+          bytes,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        );
+      },
     );
   }
 }

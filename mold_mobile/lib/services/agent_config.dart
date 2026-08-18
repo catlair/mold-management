@@ -14,6 +14,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// OpenCode Zen 网关地址（免费版/需 Key 版共用，对齐 PC 端 OPENCODE_ZEN_BASE）。
 const String kOpenCodeZenBase = 'https://opencode.ai/zen/v1';
 
+/// Cloudflare Workers LLM 代理网关地址（隐藏 API Key + 解决浏览器 CORS）。
+/// 当配置 endpoint 指向此代理时，请求走 CF 代理，apiKey 由 Worker 持有，
+/// 通过 X-Provider 头选择上游服务商。
+const String kCfLlmProxyBase = 'https://mold-llm-proxy.hi-dd7.workers.dev/v1';
+
 /// 内置服务商预设（对齐 PC 端 builtin_agent_providers）。
 class AgentPreset {
   final String id;
@@ -21,13 +26,27 @@ class AgentPreset {
   final String endpoint;
   final String model;
   final bool needsApiKey;
+  /// CF 代理上游服务商（非空表示走 CF Workers 代理，key 仍由用户填并透传）。
+  final String? provider;
   const AgentPreset({
     required this.id,
     required this.label,
     required this.endpoint,
     required this.model,
     required this.needsApiKey,
+    this.provider,
   });
+
+  /// 转为可编辑的 AgentConfig（从预设创建配置时用）。
+  AgentConfig toConfig() => AgentConfig(
+        id: id,
+        name: label,
+        endpoint: endpoint,
+        model: model,
+        needsApiKey: needsApiKey,
+        presetId: id,
+        provider: provider,
+      );
 }
 
 /// OpenCode Zen 模型预设（对齐 PC 端 src/config/zenModels.ts，2026-08-07）。
@@ -155,6 +174,23 @@ const List<AgentPreset> kAgentPresets = [
     model: 'qwen-plus',
     needsApiKey: true,
   ),
+  // CF Workers 代理：解决浏览器跨域（CORS）。key 仍由用户填，经代理透传上游，代理不持有 key。
+  AgentPreset(
+    id: 'cf-deepseek',
+    label: 'DeepSeek（CF 代理）',
+    endpoint: '$kCfLlmProxyBase/chat/completions',
+    model: 'deepseek-chat',
+    needsApiKey: true,
+    provider: 'deepseek',
+  ),
+  AgentPreset(
+    id: 'cf-opencode',
+    label: 'OpenCode Zen（CF 代理）',
+    endpoint: '$kCfLlmProxyBase/chat/completions',
+    model: 'deepseek-v4-flash',
+    needsApiKey: true,
+    provider: 'opencode',
+  ),
 ];
 
 /// 构建注入的默认配置（可选，空则用内置 Zen 免费版）。
@@ -173,6 +209,9 @@ class AgentConfig {
   final bool needsApiKey;
   /// 关联的内置预设 id（可选，用于识别是否为预设）。
   final String? presetId;
+  /// CF 代理的上游服务商（如 'opencode'/'deepseek'）。非空时表示走 CF Workers 代理，
+  /// apiKey 由 Worker 持有，请求带 X-Provider 头。
+  final String? provider;
   const AgentConfig({
     this.id = '',
     this.name = '',
@@ -181,10 +220,15 @@ class AgentConfig {
     this.apiKey = '',
     this.needsApiKey = true,
     this.presetId,
+    this.provider,
   });
 
   bool get isConfigured => endpoint.isNotEmpty && model.isNotEmpty;
   bool get keyRequired => needsApiKey && apiKey.trim().isEmpty;
+  /// 是否走 CF 代理（endpoint 指向 CF 代理且指定了 provider）。
+  bool get viaCfProxy => provider != null && provider!.trim().isNotEmpty;
+  /// CF 代理选用的上游服务商（无则默认 opencode）。
+  String get cfProvider => (provider ?? 'opencode').trim();
 
   String get displayName {
     if (name.trim().isNotEmpty) return name.trim();
@@ -204,6 +248,7 @@ class AgentConfig {
         'apiKey': apiKey,
         'needsApiKey': needsApiKey,
         'presetId': presetId,
+        'provider': provider,
       };
 
   static AgentConfig fromJson(Map<String, dynamic> json) => AgentConfig(
@@ -214,6 +259,7 @@ class AgentConfig {
         apiKey: '${json['apiKey'] ?? ''}',
         needsApiKey: json['needsApiKey'] == true,
         presetId: json['presetId'] as String?,
+        provider: json['provider'] as String?,
       );
 
   AgentConfig copyWith({
@@ -224,6 +270,7 @@ class AgentConfig {
     String? apiKey,
     bool? needsApiKey,
     String? presetId,
+    String? provider,
   }) =>
       AgentConfig(
         id: id ?? this.id,
@@ -233,6 +280,7 @@ class AgentConfig {
         apiKey: apiKey ?? this.apiKey,
         needsApiKey: needsApiKey ?? this.needsApiKey,
         presetId: presetId ?? this.presetId,
+        provider: provider ?? this.provider,
       );
 }
 
