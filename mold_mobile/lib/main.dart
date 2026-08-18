@@ -11,7 +11,7 @@ import 'services/app_log.dart';
 import 'services/auth_service.dart';
 import 'services/connectivity_service.dart';
 import 'services/sync_service.dart';
-import 'ui/agent_page.dart';
+import 'ui/agent_page.dart' deferred as agent_lib;
 import 'ui/die_page.dart';
 import 'ui/home_page.dart';
 import 'ui/login_page.dart';
@@ -110,12 +110,25 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  // agent_page 走 deferred import（代码分割）：首屏不打包其体积，首次进入再加载。
+  bool _agentReady = false;
 
   @override
   void initState() {
     super.initState();
     // 预取同步状态（供首页展示）
     SyncService.instance.lastSyncAt();
+    // 后台预加载「助手」模块（不阻塞首屏渲染）
+    agent_lib.loadLibrary().then((_) {
+      if (mounted) setState(() => _agentReady = true);
+    }).catchError((e) {
+      AppLog.log('预加载 agent_page 失败: $e');
+    });
+  }
+
+  Widget _agentTab() {
+    if (_agentReady) return agent_lib.AgentPage();
+    return const Center(child: CircularProgressIndicator());
   }
 
   @override
@@ -125,7 +138,7 @@ class _HomeShellState extends State<HomeShell> {
       const ScrewSpecPage(),
       const DiePage(),
       const PunchPage(),
-      const AgentPage(),
+      _agentTab(),
       const MorePage(),
     ];
     final isWide = MediaQuery.sizeOf(context).width > 840;

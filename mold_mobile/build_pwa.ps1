@@ -113,4 +113,68 @@ if (Test-Path $bootstrap) {
         Write-Host "neutralized default flutter_bootstrap.js load() — handoff to custom_bootstrap.js"
     }
 }
+
+# ---------------------------------------------------------------------------
+# 预压缩大文件（gzip + brotli），供 worker.js 内容协商直接返回，
+# 避免 14.5MB 的 main.dart.js / 6.8MB 的 canvaskit.wasm 以明文传输。
+# 需要 Prioritized: gzip (系统自带)；brotli 用 .NET 自带 API（Win10+）。
+# ---------------------------------------------------------------------------
+function Compress-Gzip {
+    param([string]$Src, [string]$Dst)
+    try {
+        $in = [System.IO.File]::OpenRead($Src)
+        $out = [System.IO.File]::Create($Dst)
+        $gz = New-Object System.IO.Compression.GZipStream($out, [System.IO.Compression.CompressionMode]::Compress)
+        $in.CopyTo($gz)
+        $gz.Dispose(); $out.Dispose(); $in.Dispose()
+        return $true
+    } catch { return $false }
+}
+function Compress-Brotli {
+    param([string]$Src, [string]$Dst)
+    try {
+        $in = [System.IO.File]::OpenRead($Src)
+        $out = [System.IO.File]::Create($Dst)
+        # SmallestSize = .NET 最高压缩级别（一次性构建产物，体积优先）。
+        # 注意：必须先把枚举赋给强类型变量再传入 New-Object，否则 PowerShell 会把
+        # 枚举表达式当成字符串参数导致 BrotliStream 构造失败。
+        $lvl = [System.IO.Compression.CompressionLevel]::SmallestSize
+        $br = New-Object System.IO.Compression.BrotliStream($out, $lvl)
+        $in.CopyTo($br)
+        # 仅 Dispose BrotliStream（它会一并释放底层 out）；不要再 Dispose $out，避免 ObjectDisposedException。
+        $br.Dispose()
+        $in.Dispose()
+        # 防御：空输出视为失败，删除残文件。
+        if (([System.IO.File]::Exists($Dst)) -and ((Get-Item $Dst).Length -eq 0)) {
+            Remove-Item $Dst -Force
+            return $false
+        }
+        return $true
+    } catch {
+        if ([System.IO.File]::Exists($Dst)) { Remove-Item $Dst -Force -ErrorAction SilentlyContinue }
+        return $false
+    }
+}
+
+$pwaWeb = Join-Path $PSScriptRoot "build/web"
+# 需要预压缩的候选文件（入口 JS、引擎 JS、canvaskit wasm、assets 下所有 .js/.wasm）
+$candidates = @(
+    (Join-Path $pwaWeb "main.dart.js"),
+    (Join-Path $pwaWeb "flutter.js")
+)
+$candidates += Get-ChildItem -Path (Join-Path $pwaWeb "canvaskit") -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in @('.wasm', '.js') } | ForEach-Object { $_.FullName }
+$candidates += Get-ChildItem -Path (Join-Path $pwaWeb "assets") -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in @('.js', '.wasm', '.json', '.bin') } | ForEach-Object { $_.FullName }
+
+$compressedCount = 0
+foreach ($f in $candidates) {
+    if (-not (Test-Path $f)) { continue }
+    $gz = $f + '.gz'
+    $br = $f + '.br'
+    if (Compress-Gzip $f $gz) { $compressedCount++; Write-Host ("gzip  -> " + [System.IO.Path]::GetFileName($gz) + " (" + [math]::Round((Get-Item $gz).Length/1MB, 2) + "MB)") }
+    if (Compress-Brotli $f $br) { $compressedCount++; Write-Host ("brotli-> " + [System.IO.Path]::GetFileName($br) + " (" + [math]::Round((Get-Item $br).Length/1MB, 2) + "MB)") }
+}
+Write-Host "precompressed $compressedCount variant(s) for content negotiation"
+
 exit 0

@@ -36,24 +36,54 @@
     });
   };
 
+  // -------- 加载进度（平滑模拟 + 真实阶段衔接） --------
+  // flutter.js loader 无逐字节下载进度回调，故用"阶段推进"：
+  //   下载 main.dart.js 期间缓慢爬升 -> 脚本就绪(onload) -> 引擎初始化 -> runApp 完成。
+  var __pwa = window.__pwaSetProgress || function () {};
+  var pct = 0, timer = null;
+  function tick() {
+    // 未到下载完成前，缓动逼近 85%（避免卡死在 100%）
+    if (pct < 85) { pct += Math.max(0.4, (85 - pct) * 0.015); __pwa(pct); }
+    timer = setTimeout(tick, 120);
+  }
+  tick();
+  // main.dart.js 通过 flutter.js 注入 <script>，监听其 onload 感知"下载完成"
+  function onEntrypointLoaded() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    // 引擎初始化中
+    pct = 90; __pwa(pct, '正在初始化…');
+  }
+
   // -------- Flutter 启动 --------
   if (!window._flutter) window._flutter = {};
   if (!_flutter.buildConfig) {
     console.error('[_bootstrap] _flutter.buildConfig 未就绪，无法启动 Flutter');
+    if (window.__pwaDone) window.__pwaDone();
     return;
   }
   _flutter.loader
     .load({
       onEntrypointLoaded: function (engineInitializer) {
+        onEntrypointLoaded();
         engineInitializer
           .initializeEngine({ renderer: 'canvaskit', canvasKitBaseUrl: 'canvaskit/' })
-          .then(function (appRunner) { return appRunner.runApp(); })
+          .then(function (appRunner) {
+            // 引擎就绪，即将渲染首屏
+            if (window.__pwaSetProgress) window.__pwaSetProgress(97, '即将完成…');
+            return appRunner.runApp();
+          })
+          .then(function () {
+            // runApp 完成：淡出加载层（Dart 首屏已接管）
+            if (window.__pwaDone) window.__pwaDone();
+          })
           .catch(function (e) {
             console.error('[_bootstrap] Flutter 启动失败:', e);
+            if (window.__pwaDone) window.__pwaDone();
           });
       },
     })
     .catch(function (e) {
       console.error('[_bootstrap] _flutter.loader.load 失败:', e);
+      if (window.__pwaDone) window.__pwaDone();
     });
 })();
