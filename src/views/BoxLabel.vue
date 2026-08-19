@@ -272,32 +272,6 @@ const rows = reactive<BoxLabelRow[]>(
     : [blankRow()]
 )
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-watch(
-  () => rows.map(r => qrContent(r)),
-  () => {
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            companyCode: companyCode.value,
-            companyName: companyName.value,
-            rows: rows.map(r => ({ ...r })),
-          })
-        )
-      } catch {
-        /* ignore quota */
-      }
-    }, 300)
-    for (let i = 0; i < rows.length; i++) {
-      void generateQr(rows[i])
-    }
-  },
-  { immediate: true }
-)
-
 function addRow() {
   rows.push(blankRow())
 }
@@ -395,6 +369,36 @@ async function generateQr(row: BoxLabelRow) {
     /* skip */
   }
 }
+
+// 注意：此 watch 必须在 qrContent / generateQr / qrMap 全部定义之后声明，
+// 因为 { immediate: true } 会在 setup 同步阶段立即执行，若 qrMap 尚未初始化
+// 会触发 TDZ（ReferenceError: Cannot access 'qrMap' before initialization），
+// 导致 BoxLabel 组件挂载失败、整个应用布局被破坏。
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => rows.map(r => qrContent(r)),
+  () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            companyCode: companyCode.value,
+            companyName: companyName.value,
+            rows: rows.map(r => ({ ...r })),
+          })
+        )
+      } catch {
+        /* ignore quota */
+      }
+    }, 300)
+    for (let i = 0; i < rows.length; i++) {
+      void generateQr(rows[i])
+    }
+  },
+  { immediate: true }
+)
 
 const printGroups = computed(() => {
   // 按每行 qty 数量展开
