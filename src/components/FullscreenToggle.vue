@@ -1,14 +1,13 @@
 <template>
-  <el-button @click="toggleFullscreen">
-    <el-icon><FullScreen v-if="!isFullscreen" /><Close v-else /></el-icon>
+  <t-button variant="outline" @click="toggleFullscreen">
+    <template #icon><t-icon :name="isFullscreen ? 'close' : 'fullscreen'" /></template>
     {{ isFullscreen ? '退出全屏' : '全屏' }}
-  </el-button>
+  </t-button>
 </template>
 
 <script setup lang="ts">
 import { inject } from 'vue'
 import type { Ref } from 'vue'
-import { FullScreen, Close } from '@element-plus/icons-vue'
 
 interface FullscreenContext {
   isFullscreen: Ref<boolean>

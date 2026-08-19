@@ -15,7 +15,10 @@ function isThemeMode(value: string | null): value is ThemeMode {
 function syncDocumentTheme() {
   if (typeof document === 'undefined') return
   const dark = themeMode.value === 'dark' || (themeMode.value === 'system' && systemPrefersDark.value)
+  // 业务自定义 CSS 变量使用 `.dark`；TDesign 组件库暗色要求 `td-theme-dark` 类。
+  // 两个 class 同步切换，确保自定义变量与 TDesign 组件变量在同一套暗色下生效。
   document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.classList.toggle('td-theme-dark', dark)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
 }

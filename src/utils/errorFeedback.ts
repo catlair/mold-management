@@ -1,4 +1,4 @@
-import { ElNotification } from 'element-plus'
+import { NotificationPlugin } from 'tdesign-vue-next'
 
 export interface NamedError {
   label: string
@@ -79,13 +79,13 @@ function notifyOnce(title: string, message: string) {
     if (now - time > 10_000) recentNotifications.delete(storedKey)
   }
 
-  ElNotification({
+  NotificationPlugin.error({
     title,
-    message,
-    type: 'error',
+    content: message,
     duration: 12_000,
-    showClose: true,
-    customClass: 'detailed-error-notification',
+    closeBtn: true,
+    placement: 'top-right',
+    className: 'detailed-error-notification',
   })
 }
 

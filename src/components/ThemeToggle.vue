@@ -1,34 +1,36 @@
 <template>
-  <el-dropdown trigger="click" placement="top-start" @command="handleCommand">
+  <t-dropdown trigger="click" placement="top-start" @click="handleCommand">
     <button
       class="theme-toggle"
       type="button"
       :aria-label="`当前主题：${currentLabel}，点击切换`"
       :title="`主题：${currentLabel}`"
     >
-      <el-icon><component :is="currentIcon" /></el-icon>
+      <t-icon :name="currentIcon" size="18px" />
       <span v-if="!collapsed" class="theme-label">{{ currentLabel }}</span>
-      <el-icon v-if="!collapsed" class="theme-arrow"><ArrowUp /></el-icon>
+      <t-icon v-if="!collapsed" name="chevron-up" class="theme-arrow" size="12px" />
     </button>
-    <template #dropdown>
-      <el-dropdown-menu>
-        <el-dropdown-item command="light" :class="{ 'is-theme-active': themeMode === 'light' }">
-          <el-icon><Sunny /></el-icon>浅色
-        </el-dropdown-item>
-        <el-dropdown-item command="dark" :class="{ 'is-theme-active': themeMode === 'dark' }">
-          <el-icon><Moon /></el-icon>深色
-        </el-dropdown-item>
-        <el-dropdown-item command="system" :class="{ 'is-theme-active': themeMode === 'system' }">
-          <el-icon><Monitor /></el-icon>跟随系统
-        </el-dropdown-item>
-      </el-dropdown-menu>
+    <template #content>
+      <t-dropdown-menu>
+        <t-dropdown-item value="light" :active="themeMode === 'light'" @click="setTheme('light')">
+          <template #prefix-icon><t-icon name="sunny" /></template>
+          浅色
+        </t-dropdown-item>
+        <t-dropdown-item value="dark" :active="themeMode === 'dark'" @click="setTheme('dark')">
+          <template #prefix-icon><t-icon name="moon" /></template>
+          深色
+        </t-dropdown-item>
+        <t-dropdown-item value="system" :active="themeMode === 'system'" @click="setTheme('system')">
+          <template #prefix-icon><t-icon name="computer" /></template>
+          跟随系统
+        </t-dropdown-item>
+      </t-dropdown-menu>
     </template>
-  </el-dropdown>
+  </t-dropdown>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowUp, Monitor, Moon, Sunny } from '@element-plus/icons-vue'
 import { useTheme, type ThemeMode } from '../composables/useTheme'
 
 withDefaults(defineProps<{
@@ -46,13 +48,13 @@ const currentLabel = computed(() => ({
 })[themeMode.value])
 
 const currentIcon = computed(() => ({
-  light: Sunny,
-  dark: Moon,
-  system: Monitor,
+  light: 'sunny',
+  dark: 'moon',
+  system: 'computer',
 })[themeMode.value])
 
-function handleCommand(command: ThemeMode) {
-  setTheme(command)
+function handleCommand(data: { value?: ThemeMode }) {
+  if (data.value) setTheme(data.value)
 }
 </script>
 
@@ -97,12 +99,11 @@ function handleCommand(command: ThemeMode) {
 }
 
 .theme-arrow {
-  font-size: 12px;
   opacity: 0.6;
 }
 
-:global(.el-dropdown-menu__item.is-theme-active) {
-  color: var(--el-color-primary);
+.t-dropdown-item.t-is-active {
+  color: var(--td-brand-color, var(--primary));
   font-weight: 600;
   background: var(--sidebar-active);
 }

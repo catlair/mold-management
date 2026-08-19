@@ -1,6 +1,6 @@
 <template>
-  <el-container class="app-container">
-    <el-aside :width="isCollapse ? '56px' : '180px'" class="app-aside">
+  <t-layout class="app-container">
+    <t-aside :width="isCollapse ? '56px' : '180px'" class="app-aside">
       <div class="logo" :class="{ 'logo-collapse': isCollapse }">
         <img v-if="!isCollapse" src="./assets/logo.png" alt="" class="logo-icon" />
         <span v-show="!isCollapse" class="logo-text">螺丝管理</span>
@@ -8,69 +8,66 @@
       <div class="search-wrapper" :class="{ 'search-collapsed': isCollapse }">
         <GlobalSearch :collapsed="isCollapse" />
       </div>
-      <el-scrollbar class="menu-scrollbar">
-        <el-menu
-          :default-active="activeMenu"
-          :collapse="isCollapse"
-          class="el-menu-vertical"
-          router
-        >
-          <el-menu-item-group>
-            <template #title><span v-show="!isCollapse" class="menu-group-title">数据管理</span></template>
-            <el-menu-item index="/screw-spec">
-              <el-icon><Document /></el-icon>
-              <template #title>螺丝规格</template>
-            </el-menu-item>
-            <el-menu-item index="/punch">
-              <el-icon><SetUp /></el-icon>
-              <template #title>冲头管理</template>
-            </el-menu-item>
-            <el-menu-item index="/die">
-              <el-icon><Grid /></el-icon>
-              <template #title>牙板管理</template>
-            </el-menu-item>
-            <el-menu-item index="/belt">
-              <el-icon><Connection /></el-icon>
-              <template #title>皮带管理</template>
-            </el-menu-item>
-            <el-menu-item index="/main-mold">
-              <el-icon><Box /></el-icon>
-              <template #title>主模具管理</template>
-            </el-menu-item>
-            <el-menu-item index="/scissor">
-              <el-icon><Scissor /></el-icon>
-              <template #title>剪刀管理</template>
-            </el-menu-item>
-            <el-menu-item index="/upper-punch">
-              <el-icon><Top /></el-icon>
-              <template #title>上冲管理</template>
-            </el-menu-item>
-          </el-menu-item-group>
-          <el-menu-item-group>
-            <template #title><span v-show="!isCollapse" class="menu-group-title">系统功能</span></template>
-            <el-menu-item index="/configuration-management">
-              <el-icon><Operation /></el-icon>
-              <template #title>配置管理</template>
-            </el-menu-item>
-            <el-menu-item index="/operation-log">
-              <el-icon><List /></el-icon>
-              <template #title>操作日志</template>
-            </el-menu-item>
-            <el-menu-item index="/box-label">
-              <el-icon><Ticket /></el-icon>
-              <template #title>包装箱标识</template>
-            </el-menu-item>
-            <el-menu-item index="/agent">
-              <el-icon><MagicStick /></el-icon>
-              <template #title>AI 助手</template>
-            </el-menu-item>
-            <el-menu-item index="/settings">
-              <el-icon><Setting /></el-icon>
-              <template #title>数据与备份</template>
-            </el-menu-item>
-          </el-menu-item-group>
-        </el-menu>
-      </el-scrollbar>
+      <t-menu
+        :value="activeMenu"
+        :collapsed="isCollapse"
+        theme="light"
+        class="app-menu"
+        :width="[180, 56]"
+      >
+        <template #logo>
+          <div class="menu-group-title t-menu-placeholder">数据管理</div>
+        </template>
+        <t-menu-item value="/screw-spec" to="/screw-spec">
+          <template #icon><t-icon name="document-update" /></template>
+          螺丝规格
+        </t-menu-item>
+        <t-menu-item value="/punch" to="/punch">
+          <template #icon><t-icon name="tools" /></template>
+          冲头管理
+        </t-menu-item>
+        <t-menu-item value="/die" to="/die">
+          <template #icon><t-icon name="grid-view" /></template>
+          牙板管理
+        </t-menu-item>
+        <t-menu-item value="/belt" to="/belt">
+          <template #icon><t-icon name="link" /></template>
+          皮带管理
+        </t-menu-item>
+        <t-menu-item value="/main-mold" to="/main-mold">
+          <template #icon><t-icon name="view-module" /></template>
+          主模具管理
+        </t-menu-item>
+        <t-menu-item value="/scissor" to="/scissor">
+          <template #icon><t-icon name="cut" /></template>
+          剪刀管理
+        </t-menu-item>
+        <t-menu-item value="/upper-punch" to="/upper-punch">
+          <template #icon><t-icon name="arrow-up" /></template>
+          上冲管理
+        </t-menu-item>
+        <div class="menu-group-title t-menu-placeholder">系统功能</div>
+        <t-menu-item value="/configuration-management" to="/configuration-management">
+          <template #icon><t-icon name="setting" /></template>
+          配置管理
+        </t-menu-item>
+        <t-menu-item value="/operation-log" to="/operation-log">
+          <template #icon><t-icon name="view-list" /></template>
+          操作日志
+        </t-menu-item>
+        <t-menu-item value="/box-label" to="/box-label">
+          <template #icon><t-icon name="ticket" /></template>
+          包装箱标识
+        </t-menu-item>
+        <t-menu-item value="/agent" to="/agent">
+          <template #icon><t-icon name="chat" /></template>
+          AI 助手
+        </t-menu-item>
+        <t-menu-item value="/settings" to="/settings">
+          <template #icon><t-icon name="cloud" /></template>
+          数据与备份
+        </t-menu-item>
+      </t-menu>
       <ThemeToggle :collapsed="isCollapse" />
       <button
         class="collapse-btn"
@@ -79,19 +76,16 @@
         :title="isCollapse ? '展开侧边栏' : '收起侧边栏'"
         @click="isCollapse = !isCollapse"
       >
-        <el-icon>
-          <DArrowLeft v-if="!isCollapse" />
-          <DArrowRight v-else />
-        </el-icon>
+        <t-icon :name="isCollapse ? 'chevron-right' : 'chevron-left'" />
       </button>
-    </el-aside>
-    <el-main class="app-main">
+    </t-aside>
+    <t-content class="app-main">
       <!-- 启动后自动从云端同步数据的全局提示：避免用户误以为需手动点击同步 -->
       <transition name="sync-bar-fade">
         <div v-if="syncBar.visible" class="sync-bar" :class="`sync-bar--${syncBar.status}`" role="status" aria-live="polite">
-          <el-icon v-if="syncBar.status === 'syncing'" class="sync-bar-spin"><Loading /></el-icon>
-          <el-icon v-else-if="syncBar.status === 'done'" class="sync-bar-icon"><CircleCheck /></el-icon>
-          <el-icon v-else class="sync-bar-icon"><WarningFilled /></el-icon>
+          <t-icon v-if="syncBar.status === 'syncing'" name="loading" class="sync-bar-spin" />
+          <t-icon v-else-if="syncBar.status === 'done'" name="check-circle-filled" class="sync-bar-icon" />
+          <t-icon v-else name="error-circle-filled" class="sync-bar-icon" />
           <span class="sync-bar-text">{{ syncBar.message }}</span>
         </div>
       </transition>
@@ -102,13 +96,13 @@
           </keep-alive>
         </transition>
       </router-view>
-    </el-main>
+    </t-content>
 
     <!-- 全局全屏退出按钮（所有页面共用） -->
-    <el-button v-if="isFullscreen" class="fullscreen-exit-btn" type="danger" circle @click="toggleFullscreen">
-      <el-icon :size="20"><Close /></el-icon>
-    </el-button>
-  </el-container>
+    <t-button v-if="isFullscreen" class="fullscreen-exit-btn" theme="danger" shape="circle" @click="toggleFullscreen">
+      <template #icon><t-icon name="close" size="20px" /></template>
+    </t-button>
+  </t-layout>
 </template>
 
 <script setup lang="ts">
@@ -186,6 +180,41 @@ onBeforeUnmount(() => {
 <style>
 :root {
   color-scheme: light;
+  /* TDesign 品牌主色（浅色模式） */
+  --td-brand-color: #0052d9;
+  --td-brand-color-1: #e8f3ff;
+  --td-brand-color-2: #d9e1ff;
+  --td-brand-color-3: #94ddff;
+  --td-brand-color-4: #6e9fff;
+  --td-brand-color-5: #366ef4;
+  --td-brand-color-6: #0052d9;
+  --td-brand-color-7: #0047b8;
+  --td-brand-color-8: #00338a;
+  --td-brand-color-9: #001f61;
+  --td-brand-color-10: #001043;
+  --td-brand-color-focused: #d9e1ff;
+  --td-brand-color-hover: #366ef4;
+  --td-brand-color-active: #0052d9;
+  --td-brand-color-light: #d9e1ff;
+  --td-brand-color-light-hover: #e8f3ff;
+  --td-brand-color-dark: #0047b8;
+  --td-brand-color-disabled: #d9e1ff;
+  /* TDesign 基础色（浅色） */
+  --td-bg-color-container: #ffffff;
+  --td-bg-color-page: #f5f6f7;
+  --td-bg-color-container-hover: #f3f5fa;
+  --td-bg-color-container-active: #eef1f6;
+  --td-bg-color-secondarycontainer: #f5f6f7;
+  --td-bg-color-secondarycontainer-hover: #eef0f3;
+  --td-bg-color-secondarycontainer-active: #e6e9ef;
+  --td-text-color-primary: #1d2735;
+  --td-text-color-secondary: #667085;
+  --td-text-color-placeholder: #8a94a4;
+  --td-border-level-1-color: #dfe4ea;
+  --td-border-level-2-color: #cdd4dd;
+  --td-error-color: #e34d59;
+  --td-success-color: #00a870;
+  --td-warning-color: #ed7b2f;
   --primary: #315ea8;
   --primary-light: #4774bc;
   /* 表格列高亮统一色（实色，不随行背景混合） */
@@ -238,6 +267,41 @@ onBeforeUnmount(() => {
 
 :root.dark {
   color-scheme: dark;
+  /* TDesign 品牌主色（暗色模式） */
+  --td-brand-color: #366ef4;
+  --td-brand-color-1: #001043;
+  --td-brand-color-2: #001f61;
+  --td-brand-color-3: #00338a;
+  --td-brand-color-4: #0047b8;
+  --td-brand-color-5: #0052d9;
+  --td-brand-color-6: #366ef4;
+  --td-brand-color-7: #6e9fff;
+  --td-brand-color-8: #94ddff;
+  --td-brand-color-9: #d9e1ff;
+  --td-brand-color-10: #e8f3ff;
+  --td-brand-color-focused: #00338a;
+  --td-brand-color-hover: #0052d9;
+  --td-brand-color-active: #366ef4;
+  --td-brand-color-light: #001f61;
+  --td-brand-color-light-hover: #001043;
+  --td-brand-color-dark: #6e9fff;
+  --td-brand-color-disabled: #001f61;
+  /* TDesign 基础色（暗色） */
+  --td-bg-color-container: #1a2029;
+  --td-bg-color-page: #10141a;
+  --td-bg-color-container-hover: #202731;
+  --td-bg-color-container-active: #27313d;
+  --td-bg-color-secondarycontainer: #202731;
+  --td-bg-color-secondarycontainer-hover: #27313d;
+  --td-bg-color-secondarycontainer-active: #2c3642;
+  --td-text-color-primary: #edf1f7;
+  --td-text-color-secondary: #b7c0ce;
+  --td-text-color-placeholder: #8995a6;
+  --td-border-level-1-color: #303946;
+  --td-border-level-2-color: #3d4857;
+  --td-error-color: #e34d59;
+  --td-success-color: #00a870;
+  --td-warning-color: #ed7b2f;
   --primary: #7ca1dc;
   --primary-light: #99b8e6;
   /* 表格列高亮统一色（暗色主题） */
@@ -378,54 +442,48 @@ body {
   padding: 0 8px 8px;
 }
 
-.el-menu-vertical {
+.app-menu {
   border-right: none;
   background: transparent;
   padding: 8px 0;
+  flex: 1;
+  overflow-y: auto;
 }
 
-.el-menu-vertical:not(.el-menu--collapse) {
-  width: 180px;
-}
-
-.el-menu-vertical.el-menu--collapse {
-  width: 56px;
-}
-
-.el-menu-vertical .el-menu-item {
+.app-menu .t-menu__item {
   color: var(--sidebar-text);
   height: 40px;
   line-height: 40px;
   margin: 2px 8px;
   border-radius: 6px;
   transition: all 0.2s ease;
-  padding: 0 16px !important;
   display: flex;
   align-items: center;
-  justify-content: center;
   text-align: center;
 }
 
-/* 折叠态图标居中：Element Plus 通过 .el-menu-tooltip__trigger 渲染折叠菜单项，
-   其默认 padding:0 20px + 左对齐会与自定义 56px 侧栏宽度错位，导致图标偏右。
-   折叠时取消 padding 并让内容居中；展开态不受影响。 */
-.el-menu-vertical.el-menu--collapse .el-menu-item .el-menu-tooltip__trigger {
-  padding: 0;
-  justify-content: center;
+.app-menu.t-is-collapsed {
+  padding: 8px 4px;
 }
 
-.el-menu-vertical .el-menu-item:hover {
+/* 折叠态图标居中 */
+.app-menu.t-is-collapsed .t-menu__item {
+  justify-content: center;
+  padding: 0;
+}
+
+.app-menu .t-menu__item:hover {
   background: var(--sidebar-hover);
   color: var(--sidebar-text-active);
 }
 
-.el-menu-vertical .el-menu-item.is-active {
+.app-menu .t-menu__item.t-is-active {
   background: var(--sidebar-active);
   color: var(--primary);
   font-weight: 600;
 }
 
-.el-menu-vertical .el-menu-item .el-icon {
+.app-menu .t-menu__item .t-icon {
   font-size: 18px;
 }
 
@@ -434,15 +492,18 @@ body {
   color: var(--text-muted);
   letter-spacing: 1.5px;
   font-weight: 600;
+  padding: 12px 16px 4px;
 }
 
-/* 折叠态隐藏分组标题占位（标题文字已隐藏，但容器默认 padding 会留出空白） */
-.el-menu-vertical.el-menu--collapse .el-menu-item-group__title {
-  height: 0;
-  padding: 0;
-  font-size: 0;
-  line-height: 0;
+.t-menu-placeholder {
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-menu.t-is-collapsed .t-menu-placeholder {
+  display: none;
 }
 
 .collapse-btn {
@@ -470,8 +531,8 @@ body {
 }
 
 .collapse-btn:focus-visible,
-.el-button:focus-visible,
-.el-link:focus-visible {
+.t-button:focus-visible,
+.t-link:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -480,10 +541,8 @@ body {
   background: var(--bg);
   padding: 24px;
   overflow: hidden;
-}
-.app-main.el-main {
   height: 100vh;
-  overflow: hidden;
+  box-sizing: border-box;
 }
 
 /* 过渡动画 */
@@ -684,9 +743,16 @@ body {
   transform: translateY(-6px);
 }
 
-/* 菜单隐藏滚动条 */
-.menu-scrollbar .el-scrollbar__bar {
-  display: none !important;
+/* 菜单滚动条样式 */
+.app-menu::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+.app-menu::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+.app-menu::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .el-table .el-table__cell {
@@ -716,7 +782,7 @@ body {
   width: min(480px, calc(100vw - 32px));
 }
 
-.detailed-error-notification .el-notification__content {
+.detailed-error-notification .t-notification__content {
   color: var(--text-secondary);
   white-space: pre-line;
   overflow-wrap: anywhere;

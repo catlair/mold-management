@@ -1,33 +1,32 @@
 <template>
   <div class="page-container" :class="{ 'is-fullscreen': isFullscreen }">
-    <el-card>
+    <t-card :header-bordered="true">
       <template #header>
         <div class="card-header">
           <span>{{ title }}</span>
           <div class="header-right">
             <slot name="header-extra" />
-            <el-button @click="toggleFullscreen">
-              <el-icon><FullScreen v-if="!isFullscreen" /><Close v-else /></el-icon>
+            <t-button variant="outline" @click="toggleFullscreen">
+              <template #icon><t-icon :name="isFullscreen ? 'close' : 'fullscreen'" /></template>
               {{ isFullscreen ? '退出全屏' : '全屏' }}
-            </el-button>
+            </t-button>
           </div>
         </div>
       </template>
 
-      <el-tabs v-model="activeTab">
+      <t-tabs v-model="activeTab">
         <slot />
-      </el-tabs>
-    </el-card>
+      </t-tabs>
+    </t-card>
 
-    <el-button v-if="isFullscreen" class="fullscreen-exit-btn" type="danger" circle @click="toggleFullscreen">
-      <el-icon :size="20"><Close /></el-icon>
-    </el-button>
+    <t-button v-if="isFullscreen" class="fullscreen-exit-btn" theme="danger" shape="circle" @click="toggleFullscreen">
+      <template #icon><t-icon name="close" size="20px" /></template>
+    </t-button>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, provide, onMounted, onUnmounted } from 'vue'
-import { FullScreen, Close } from '@element-plus/icons-vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { showDetailedError } from '../utils/errorFeedback'
 
