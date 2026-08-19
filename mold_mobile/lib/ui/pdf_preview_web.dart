@@ -71,7 +71,7 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
     return Stack(
       children: [
         HtmlElementView(viewType: _viewType),
-        // 解析完成前：先显示已生成的缩略图（半透明）+ 加载提示，直到 PDF 渲染成功
+        // 解析完成前：清晰显示已生成的缩略图，仅底部加轻量加载提示，不遮挡画面
         if (showThumb)
           Positioned.fill(
             child: Stack(
@@ -80,11 +80,31 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
                 Image.network(
                   widget.thumbUrl,
                   fit: BoxFit.contain,
-                  color: Colors.white.withOpacity(0.25),
-                  colorBlendMode: BlendMode.modulate,
                 ),
-                Container(color: const Color(0xCC0f1729)),
-                Center(child: widget.loader),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    color: Colors.black54,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('正在加载 PDF…',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
