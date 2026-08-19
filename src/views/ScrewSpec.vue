@@ -1,21 +1,23 @@
 <template>
   <div class="page-container" :class="{ 'is-fullscreen': isFullscreen }">
-    <el-card>
+    <t-card>
       <template #header>
         <div class="card-header">
-          <el-icon><Document /></el-icon>
+          <t-icon name="document" />
           <span>螺丝规格管理</span>
           <div class="header-right">
-              <el-button @click="askAgent">问 AI</el-button>
-            <el-button @click="openPrint">
-              <el-icon><Printer /></el-icon>
+              <t-button @click="askAgent">问 AI</t-button>
+            <t-button @click="openPrint">
+              <template #icon><t-icon name="printer" /></template>
               打印
-            </el-button>
-            <el-button type="primary" @click="handleAdd">
-              <el-icon><Plus /></el-icon>
+            </t-button>
+            <t-button theme="primary" @click="handleAdd">
+              <template #icon><t-icon name="add" /></template>
               添加规格
-            </el-button>
-            <el-input v-model="tableSearch" placeholder="筛选当前表格..." prefix-icon="Search" clearable size="default" class="header-search-input" />
+            </t-button>
+            <t-input v-model="tableSearch" placeholder="筛选当前表格..." clearable class="header-search-input">
+              <template #prefix-icon><t-icon name="search" /></template>
+            </t-input>
             <FullscreenToggle />
           </div>
         </div>
@@ -27,7 +29,7 @@
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
           <template #default="{ row }">
             <span v-if="row.punch === NONE_OPTION">无需冲头</span>
-            <el-link v-else-if="row.punch" type="primary" :underline="false" @click="showPunchDialog(row)">{{ row.punch }}</el-link>
+            <t-link v-else-if="row.punch" theme="primary" hover="color" @click="showPunchDialog(row)">{{ row.punch }}</t-link>
             <span v-else class="unselected-text">未选择</span>
           </template>
         </ConfigurableTable>
@@ -35,7 +37,7 @@
         <ConfigurableTable field="die" title="牙板" width="120" sortable>
           <template #default="{ row }">
             <span v-if="row.die === NONE_OPTION">无需牙板</span>
-            <el-link v-else-if="row.die" type="success" :underline="false" @click="showDieDialog(row)">{{ row.die }}</el-link>
+            <t-link v-else-if="row.die" theme="success" hover="color" @click="showDieDialog(row)">{{ row.die }}</t-link>
             <span v-else class="unselected-text">未选择</span>
           </template>
         </ConfigurableTable>
@@ -61,164 +63,164 @@
         <ConfigurableTable field="remark" title="备注" min-width="140" />
         <ConfigurableTable title="附件" width="100" align="center">
           <template #default="{ row }">
-            <el-button class="attachment-count-button" size="small" :type="row._attachmentCount ? 'primary' : 'info'" link @click="openAttachmentPreview(row)">
-              <el-icon><Paperclip /></el-icon>
+            <t-button class="attachment-count-button" size="small" :theme="row._attachmentCount ? 'primary' : 'default'" variant="text" @click="openAttachmentPreview(row)">
+              <template #icon><t-icon name="paperclip" /></template>
               {{ row._attachmentCount || 0 }}
-            </el-button>
+            </t-button>
           </template>
         </ConfigurableTable>
         <ConfigurableTable title="操作" :width="allowDelete ? 160 : 90" class-name="operation-column" header-class-name="operation-column">
           <template #default="{ row }">
-            <el-button size="small" @click="handleEdit(row)">编辑</el-button>
-            <el-button size="small" type="danger" v-if="allowDelete" @click="handleDelete(row)">删除</el-button>
+            <t-button size="small" @click="handleEdit(row)">编辑</t-button>
+            <t-button size="small" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
           </template>
         </ConfigurableTable>
       </DataTable>
       <div v-if="!loading && tableData.length === 0" class="empty-state">
-        <el-empty description="暂无数据" />
+        <t-empty description="暂无数据" />
       </div>
-    </el-card>
+    </t-card>
 
 
     <!-- 添加/编辑对话框 -->
-    <el-dialog v-model="dialogVisible" class="screw-spec-dialog" :title="isEdit ? '编辑螺丝规格' : '添加螺丝规格'" width="800px">
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="100px">
-        <el-row :gutter="20">
-          <el-col :span="12">
-            <el-form-item label="螺丝名称" prop="name">
+    <t-dialog v-model:visible="dialogVisible" class="screw-spec-dialog" :header="isEdit ? '编辑螺丝规格' : '添加螺丝规格'" width="800px">
+      <t-form ref="formRef" :data="form" :rules="formRules" :label-width="100">
+        <t-row :gutter="20">
+          <t-col :span="12">
+            <t-form-item label="螺丝名称" name="name">
               <SpecInput v-model="form.name" placeholder="如 4.2 X 13" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="螺丝头型">
-              <el-select v-model="form.headType" filterable allow-create clearable default-first-option placeholder="选择历史头型或输入新头型" style="width: 100%">
-                <el-option v-for="option in headTypeOptions" :key="option.value" :label="option.label" :value="option.value">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="螺丝头型">
+              <t-select v-model="form.headType" filterable creatable clearable placeholder="选择历史头型或输入新头型" style="width: 100%">
+                <t-option v-for="option in headTypeOptions" :key="option.value" :label="option.label" :value="option.value">
                   <span>{{ option.label }}</span>
                   <span class="reuse-count">{{ option.count }} 次</span>
-                </el-option>
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="冲头" prop="punch">
-              <el-select v-model="form.punch" placeholder="请选择冲头" filterable allow-create multiple collapse-tags style="width: 100%" @change="handleNoneSelection('punch', $event)">
-                <el-option label="无需冲头" :value="NONE_OPTION" />
-                <el-option v-for="item in punchOptions" :key="item.name" :label="item.name" :value="item.name">
+                </t-option>
+              </t-select>
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="冲头" name="punch">
+              <t-select v-model="form.punch" placeholder="请选择冲头" filterable creatable multiple :min-collapsed-num="1" style="width: 100%" @change="handleNoneSelection('punch', $event)">
+                <t-option label="无需冲头" :value="NONE_OPTION" />
+                <t-option v-for="item in punchOptions" :key="item.name" :label="item.name" :value="item.name">
                   <span>{{ item.name }}</span>
                   <span style="float: right; color: #8492a6; font-size: 12px">{{ item.specs }}</span>
-                </el-option>
-              </el-select>
+                </t-option>
+              </t-select>
               <div class="form-item-spacer"></div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="牙型">
-              <el-select v-model="form.threadType" filterable allow-create clearable default-first-option placeholder="选择历史牙型或输入新牙型" style="width: 100%">
-                <el-option v-for="option in threadTypeOptions" :key="option.value" :label="option.label" :value="option.value">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="牙型">
+              <t-select v-model="form.threadType" filterable creatable clearable placeholder="选择历史牙型或输入新牙型" style="width: 100%">
+                <t-option v-for="option in threadTypeOptions" :key="option.value" :label="option.label" :value="option.value">
                   <span>{{ option.label }}</span>
                   <span class="reuse-count">{{ option.count }} 次</span>
-                </el-option>
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="牙板" prop="die">
-              <el-select v-model="form.die" placeholder="请选择牙板" filterable allow-create multiple collapse-tags style="width: 100%" @change="handleNoneSelection('die', $event)">
-                <el-option label="无需牙板" :value="NONE_OPTION" />
-                <el-option v-for="item in dieOptions" :key="item.id" :label="item.label" :value="item.value">
+                </t-option>
+              </t-select>
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="牙板" name="die">
+              <t-select v-model="form.die" placeholder="请选择牙板" filterable creatable multiple :min-collapsed-num="1" style="width: 100%" @change="handleNoneSelection('die', $event)">
+                <t-option label="无需牙板" :value="NONE_OPTION" />
+                <t-option v-for="item in dieOptions" :key="item.id" :label="item.label" :value="item.value">
                   <span>{{ item.shortName }}</span>
                   <span v-if="item.specs" style="float: right; color: #8492a6; font-size: 12px">{{ item.specs }}</span>
-                </el-option>
-              </el-select>
+                </t-option>
+              </t-select>
               <div class="form-item-spacer"></div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="头/垫片大小">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="头/垫片大小">
               <SpecInput v-model="form.headSize" virtual-keyboard placeholder="如 9.1~9.3、5.3±0.1" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="头高">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="头高">
               <SpecInput v-model="form.headHeight" virtual-keyboard placeholder="如 2.3~2.4、2.3±0.1" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="长度">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="长度">
               <SpecInput v-model="form.length" virtual-keyboard placeholder="如 8±0.5、8-0.5、7.7~8.1" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="牙径">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="牙径">
               <SpecInput v-model="form.threadDiameter" virtual-keyboard placeholder="如 2.5~2.6、4.22-0.18" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="光钉长度">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="光钉长度">
               <SpecInput v-model="form.shankLength" virtual-keyboard placeholder="如 11、11±0.1" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="线材">
-              <el-select v-model="form.wireMaterial" filterable allow-create clearable default-first-option placeholder="选择历史线材或输入新线材" style="width: 100%">
-                <el-option v-for="option in wireMaterialOptions" :key="option.value" :label="option.label" :value="option.value">
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="线材">
+              <t-select v-model="form.wireMaterial" filterable creatable clearable placeholder="选择历史线材或输入新线材" style="width: 100%">
+                <t-option v-for="option in wireMaterialOptions" :key="option.value" :label="option.label" :value="option.value">
                   <span>{{ option.label }}</span>
                   <span class="reuse-count">{{ option.count }} 次</span>
-                </el-option>
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="电镀">
-              <el-select v-model="form.plating" filterable allow-create clearable default-first-option placeholder="选择常用电镀或输入新值" style="width: 100%">
-                <el-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value">
+                </t-option>
+              </t-select>
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="电镀">
+              <t-select v-model="form.plating" filterable creatable clearable placeholder="选择常用电镀或输入新值" style="width: 100%">
+                <t-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value">
                   <span>{{ option.label }}</span>
                   <span v-if="option.count" class="reuse-count">{{ option.count }} 次</span>
                   <span v-else class="reuse-count">常用</span>
-                </el-option>
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="客户名">
-              <el-select v-model="form.customer" filterable allow-create clearable default-first-option placeholder="选择历史客户或输入新客户" style="width: 100%">
-                <el-option v-for="customer in customerOptions" :key="customer" :label="customer" :value="customer" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="外部ID">
+                </t-option>
+              </t-select>
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="客户名">
+              <t-select v-model="form.customer" filterable creatable clearable placeholder="选择历史客户或输入新客户" style="width: 100%">
+                <t-option v-for="customer in customerOptions" :key="customer" :label="customer" :value="customer" />
+              </t-select>
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
+            <t-form-item label="外部ID">
               <SpecInput v-model="form.externalId" placeholder="如 A-001" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="24">
-            <el-form-item label="备注">
-              <el-input v-model="form.remark" type="textarea" />
+            </t-form-item>
+          </t-col>
+          <t-col :span="24">
+            <t-form-item label="备注">
+              <t-input v-model="form.remark" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
               <div class="form-item-spacer"></div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="24">
-            <el-form-item label="附件">
+            </t-form-item>
+          </t-col>
+          <t-col :span="24">
+            <t-form-item label="附件">
               <div class="form-attachment-panel">
                 <div>
-                  <span class="form-attachment-icon"><el-icon><Paperclip /></el-icon></span>
+                  <span class="form-attachment-icon"><t-icon name="paperclip" /></span>
                   <div>
                     <strong>{{ isEdit ? `${editingAttachmentCount} 个附件` : '保存后可添加附件' }}</strong>
                     <span>支持多张图片与 PDF，可添加图形标注</span>
                   </div>
                 </div>
-                <el-button v-if="isEdit" type="primary" plain @click="openAttachmentEditor(form)">管理与标注</el-button>
-                <el-tag v-else type="info" effect="plain">先保存规格</el-tag>
+                <t-button v-if="isEdit" theme="primary" variant="outline" @click="openAttachmentEditor(form)">管理与标注</t-button>
+                <t-tag v-else theme="default" variant="light">先保存规格</t-tag>
               </div>
-            </el-form-item>
-          </el-col>
-        </el-row>
-      </el-form>
+            </t-form-item>
+          </t-col>
+        </t-row>
+      </t-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit">确定</el-button>
+        <t-button @click="dialogVisible = false">取消</t-button>
+        <t-button theme="primary" @click="handleSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 冲头关联弹窗 -->
     <RelatedDataDialog
@@ -243,11 +245,11 @@
         </div>
       </template>
       <div v-if="punchDialogItems.length === 0" class="related-dialog-empty">
-        <div class="empty-icon"><el-icon><Box /></el-icon></div>
+        <div class="empty-icon"><t-icon name="box" /></div>
         <div class="empty-title">暂无关联冲头</div>
         <div>该螺丝规格尚未关联任何冲头，可到冲头管理页面添加</div>
       </div>
-      <ConfigurableVxeTable v-else table-id="screw-spec.punch-dialog" :data="punchDialogItems" border round stripe size="small">
+      <ConfigurableVxeTable v-else table-id="screw-spec.punch-dialog" :data="punchDialogItems" bordered stripe size="small">
         <ConfigurableTable title="冲头名称" min-width="140">
           <template #default="{ row: r }">{{ r.name }}</template>
         </ConfigurableTable>
@@ -261,15 +263,15 @@
         </ConfigurableTable>
         <ConfigurableTable title="状态" width="90" align="center">
           <template #default="{ row: r }">
-            <el-tag v-if="r.status" :type="r.status === '需入库' ? 'danger' : 'success'" size="small" round>{{ r.status }}</el-tag>
+            <t-tag v-if="r.status" :theme="r.status === '需入库' ? 'danger' : 'success'" size="small" shape="round" variant="light">{{ r.status }}</t-tag>
             <span v-else>-</span>
           </template>
         </ConfigurableTable>
         <ConfigurableTable title="外显" width="60" align="center">
           <template #default="{ row: item }">
-            <el-link :type="matchPunchNames(item.name, punchDialogPrimary) ? 'info' : 'warning'" :underline="false" @click="setPunchPrimary(item)">
-              <el-icon><View /></el-icon>
-            </el-link>
+            <t-link :theme="matchPunchNames(item.name, punchDialogPrimary) ? 'default' : 'warning'" @click="setPunchPrimary(item)">
+              <t-icon name="view" />
+            </t-link>
           </template>
         </ConfigurableTable>
       </ConfigurableVxeTable>
@@ -298,11 +300,11 @@
         </div>
       </template>
       <div v-if="dieDialogItems.length === 0" class="related-dialog-empty">
-        <div class="empty-icon"><el-icon><Box /></el-icon></div>
+        <div class="empty-icon"><t-icon name="box" /></div>
         <div class="empty-title">暂无关联牙板</div>
         <div>该螺丝规格尚未关联任何牙板，可到牙板管理页面添加</div>
       </div>
-      <ConfigurableVxeTable v-else table-id="screw-spec.die-dialog" :data="dieDialogItems" border round stripe size="small">
+      <ConfigurableVxeTable v-else table-id="screw-spec.die-dialog" :data="dieDialogItems" bordered stripe size="small">
         <ConfigurableTable field="name" title="牙板名称" min-width="140" />
         <ConfigurableTable field="machineType" title="机型" width="100" />
         <ConfigurableTable field="wireDiameter" title="线径" width="80" />
@@ -314,15 +316,15 @@
         </ConfigurableTable>
         <ConfigurableTable title="状态" width="90" align="center">
           <template #default="{ row: r }">
-            <el-tag v-if="r.status" :type="r.status === '需入库' ? 'danger' : 'success'" size="small" round>{{ r.status }}</el-tag>
+            <t-tag v-if="r.status" :theme="r.status === '需入库' ? 'danger' : 'success'" size="small" shape="round" variant="light">{{ r.status }}</t-tag>
             <span v-else>-</span>
           </template>
         </ConfigurableTable>
         <ConfigurableTable title="外显" width="60" align="center">
           <template #default="{ row: item }">
-            <el-link :type="dieDisplayValue(item) === dieDialogPrimary ? 'info' : 'warning'" :underline="false" @click="setDiePrimary(item)">
-              <el-icon><View /></el-icon>
-            </el-link>
+            <t-link :theme="dieDisplayValue(item) === dieDialogPrimary ? 'default' : 'warning'" @click="setDiePrimary(item)">
+              <t-icon name="view" />
+            </t-link>
           </template>
         </ConfigurableTable>
       </ConfigurableVxeTable>
@@ -359,10 +361,9 @@ mode="print"
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { useRouter } from 'vue-router'
-import { View, Paperclip, Printer } from '@element-plus/icons-vue'
-import type { FormInstance } from 'element-plus'
+import type { FormInstanceFunctions } from 'tdesign-vue-next'
 import { screwSpecApi, screwAttachmentApi, punchApi, dieApi, punchLinkApi, dieLinkApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
 import { useHighlight } from '../composables/useHighlight'
@@ -385,6 +386,20 @@ import { exactFilter, buildFilters } from '../utils/tableFilters'
 const { allowDelete } = useAllowDelete()
 // 全屏状态由 App 全局提供（isFullscreen 仅用于页面容器样式）
 const { isFullscreen } = inject<any>('fullscreen')!
+
+function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const dialog = DialogPlugin.confirm({
+      header: options.header || '提示',
+      body: options.body,
+      theme: options.theme || 'warning',
+      confirmBtn: options.confirmText || '确定',
+      cancelBtn: options.cancelText || '取消',
+      onConfirm: () => { dialog.destroy(); resolve() },
+      onClose: () => { dialog.destroy(); reject(new Error('cancel')) },
+    })
+  })
+}
 
 const tableData = ref<any[]>([])
 const tableSearch = ref('')
@@ -445,7 +460,7 @@ const printDialogVisible = ref(false)
 
 function openPrint() {
   if (!tableData.value.length) {
-    ElMessage.info('暂无数据可打印')
+    MessagePlugin.info('暂无数据可打印')
     return
   }
   printDialogVisible.value = true
@@ -463,7 +478,7 @@ onMounted(() => {
   loadData()
 })
 
-const formRef = ref<FormInstance>()
+const formRef = ref<FormInstanceFunctions>()
 const formRules = { name: [{ required: true, message: '请输入螺丝名称', trigger: 'blur' }] }
 const NONE_OPTION = '无'
 
@@ -681,7 +696,7 @@ async function setPunchPrimary(item: any) {
     await screwSpecApi.update(row.id, { punch: item.name })
     punchDialogVisible.value = false
     loadData()
-    ElMessage.success('外显冲头已设置')
+    MessagePlugin.success('外显冲头已设置')
   } catch (error) {
     showDetailedError('设置螺丝规格外显冲头', error)
   }
@@ -721,7 +736,7 @@ async function setDiePrimary(item: any) {
     await screwSpecApi.update(row.id, { die: display })
     dieDialogVisible.value = false
     loadData()
-    ElMessage.success('外显牙板已设置')
+    MessagePlugin.success('外显牙板已设置')
   } catch (error) {
     showDetailedError('设置螺丝规格外显牙板', error)
   }
@@ -774,16 +789,16 @@ function handleEdit(row: any) {
 
 async function handleDelete(row: any) {
   try {
-    await ElMessageBox.confirm('确定删除此规格？', '提示', { type: 'warning' })
+    await confirmDialog({ body: '确定删除此规格？', header: '提示' })
     await screwSpecApi.remove(row.id)
     // 清理关联表
     const [pl, dl] = await Promise.all([punchLinkApi.getAll(), dieLinkApi.getAll()])
     for (const l of pl) { if (l.screwSpecId === row.id) await punchLinkApi.remove(l.id) }
     for (const l of dl) { if (l.screwSpecId === row.id) await dieLinkApi.remove(l.id) }
-    ElMessage.success('删除成功')
+    MessagePlugin.success('删除成功')
     loadData()
   } catch (error) {
-    if (error !== 'cancel') showDetailedError('删除螺丝规格及关联', error)
+    if (!(error instanceof Error && error.message === 'cancel')) showDetailedError('删除螺丝规格及关联', error)
   }
 }
 
@@ -863,29 +878,25 @@ function buildDuplicateReport(): string[] {
 
 async function handleSubmit() {
   if (!formRef.value) return
-  await formRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      // 重复规格确认：程序只提示，由用户决定是否新增（可强制保存）
-      const duplicateReport = buildDuplicateReport()
-      if (duplicateReport.length) {
-        try {
-          await ElMessageBox.confirm(
-            `检测到与现有记录相同：\n\n${duplicateReport.join('\n')}\n\n` +
+  const valid = await formRef.value.validate()
+  if (valid !== true) return
+  try {
+    // 重复规格确认：程序只提示，由用户决定是否新增（可强制保存）
+    const duplicateReport = buildDuplicateReport()
+    if (duplicateReport.length) {
+      try {
+        await confirmDialog({
+          body: `检测到与现有记录相同：\n\n${duplicateReport.join('\n')}\n\n` +
             '如果这是不同客户或不同要求的独立规格，请点「仍要保存」继续；\n' +
             '如果重复了，请点「返回修改」。',
-            '重复规格确认',
-            {
-              type: 'warning',
-              confirmButtonText: '仍要保存',
-              cancelButtonText: '返回修改',
-              distinguishCancelAndClose: true,
-            },
-          )
-        } catch {
-          return // 用户选择返回修改或直接关闭
-        }
+          header: '重复规格确认',
+          confirmText: '仍要保存',
+          cancelText: '返回修改',
+        })
+      } catch {
+        return // 用户选择返回修改或直接关闭
       }
+    }
 
       const selectedPunchNames: string[] = Array.isArray(form.value.punch) ? form.value.punch : []
       const selectedDieNames: string[] = Array.isArray(form.value.die) ? form.value.die : []
@@ -919,23 +930,22 @@ async function handleSubmit() {
       await syncLinks(specId, 'dieId', dieNames, dieLinkApi, dieList.value, true)
       dialogVisible.value = false
       loadData()
-      ElMessage.success(isEdit.value ? '规格已更新' : '规格已添加')
-    } catch (error) {
-      showDetailedError(isEdit.value ? '更新螺丝规格及关联' : '添加螺丝规格及关联', error)
-    }
-  })
+      MessagePlugin.success(isEdit.value ? '规格已更新' : '规格已添加')
+  } catch (error) {
+    showDetailedError(isEdit.value ? '更新螺丝规格及关联' : '添加螺丝规格及关联', error)
+  }
 }
 </script>
 
 <style scoped>
 .page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: #fff; padding: 0; overflow: visible; }
-.page-container.is-fullscreen .el-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
-.page-container.is-fullscreen .el-card__header { display: none; }
-.page-container.is-fullscreen .el-card__body { flex: 1; overflow: hidden; padding: 12px; }
+.page-container.is-fullscreen .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.page-container.is-fullscreen .t-card__header { display: none; }
+.page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
 
 /* 编辑对话框：保留规范提示所需高度，同时收紧表单项之间的空隙 */
-.screw-spec-dialog :deep(.el-form-item) { margin-bottom: 8px; }
-.screw-spec-dialog :deep(.el-form-item__label) { line-height: 32px; }
+.screw-spec-dialog :deep(.t-form-item) { margin-bottom: 8px; }
+.screw-spec-dialog :deep(.t-form__label) { line-height: 32px; }
 .form-item-spacer { height: 8px; }
 /* 「未选择」= 不清楚（以后会改），区别于「无」= 不需要（以后不变） */
 .unselected-text { color: #8492a6; font-size: 12px; }
@@ -950,5 +960,5 @@ async function handleSubmit() {
 .form-attachment-panel strong { color: var(--text-primary); font-size: 13px; }
 .form-attachment-panel span { color: var(--text-muted); font-size: 11px; }
 .form-attachment-icon { width: 38px; height: 38px; display: grid; place-items: center; flex-shrink: 0; border-radius: 10px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card-bg)); }
-.form-attachment-icon .el-icon { font-size: 18px; }
+.form-attachment-icon .t-icon { font-size: 18px; }
 </style>
