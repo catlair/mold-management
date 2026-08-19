@@ -364,7 +364,7 @@ impl SupabaseClient {
         let mut url = self.endpoint(table_en);
         if let Some(after) = updated_after {
             let sep = if url.contains('?') { "&" } else { "?" };
-            url = format!("{}{}updated_at=gt.{}", url, sep, after);
+            url = format!("{}{}updated_at=gt.{}", url, sep, url_encode(after));
         }
         let resp = self
             .inner

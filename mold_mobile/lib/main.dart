@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'data/db_service.dart';
 import 'services/app_log.dart';
@@ -127,9 +128,15 @@ class _HomeShellState extends State<HomeShell> {
   // agent_page 走 deferred import（代码分割）：首屏不打包其体积，首次进入再加载。
   bool _agentReady = false;
 
+  static const String _kTabIndexKey = 'home_tab_index';
+  // 各 Tab 允许持久化的索引集合：首页/螺丝/牙板/冲头/助手/更多。
+  static const int _kTabCount = 6;
+
   @override
   void initState() {
     super.initState();
+    // 恢复上次选中的 Tab（PWA/移动端刷新或重启后回到浏览页而非首页）。
+    _restoreTabIndex();
     // 预取同步状态（供首页展示）
     SyncService.instance.lastSyncAt();
     // 后台预加载「助手」模块（不阻塞首屏渲染）
@@ -140,6 +147,27 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  /// 从本地偏好恢复上次浏览的 Tab 索引。
+  Future<void> _restoreTabIndex() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final saved = sp.getInt(_kTabIndexKey);
+      if (saved != null && saved >= 0 && saved < _kTabCount) {
+        if (mounted) setState(() => _index = saved);
+      }
+    } catch (_) {
+      // 读取失败保持首页
+    }
+  }
+
+  /// 切换 Tab 并持久化索引，刷新/重启后仍停留在当前浏览页。
+  void _switchTab(int i) {
+    setState(() => _index = i);
+    SharedPreferences.getInstance().then((sp) {
+      sp.setInt(_kTabIndexKey, i);
+    }).catchError((_) {});
+  }
+
   Widget _agentTab() {
     if (_agentReady) return agent_lib.AgentPage();
     return const Center(child: CircularProgressIndicator());
@@ -148,7 +176,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      HomePage(onSwitchTab: (i) => setState(() => _index = i)),
+      HomePage(onSwitchTab: _switchTab),
       const ScrewSpecPage(),
       const DiePage(),
       const PunchPage(),
@@ -164,7 +192,7 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             NavigationRail(
               selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
+              onDestinationSelected: _switchTab,
               backgroundColor: kSurface,
               indicatorColor: kPrimary.withValues(alpha: 0.16),
               selectedIconTheme:

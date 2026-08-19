@@ -520,6 +520,13 @@ pub fn meta_set(conn: &Connection, key: &str, value: &str) -> Result<(), String>
     .map_err(|e| format!("写入元数据「{}」失败: {}", key, e))
 }
 
+/// 删除 meta 键；键不存在时同样视为成功。
+pub fn meta_remove(conn: &Connection, key: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM meta WHERE key = ?1", params![key])
+        .map(|_| ())
+        .map_err(|e| format!("删除元数据「{}」失败: {}", key, e))
+}
+
 /// 收敛 WAL 文件：执行 TRUNCATE checkpoint，把 WAL 合并回主库并清空 -wal 文件。
 /// 在备份、快照、上传等可能复制/移动主库文件前调用，避免 -wal 残留数据丢失
 /// 及 WAL 长期无限膨胀。失败不影响主流程（仅记录告警）。
@@ -781,6 +788,8 @@ mod tests {
             meta_get(&conn, "last_sync_at").unwrap().as_deref(),
             Some("2026-08-16T11:00:00Z")
         );
+        meta_remove(&conn, "last_sync_at").unwrap();
+        assert!(meta_get(&conn, "last_sync_at").unwrap().is_none());
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

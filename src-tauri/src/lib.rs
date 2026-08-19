@@ -1617,16 +1617,14 @@ async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> 
     .map_err(|e| format!("执行 Supabase 拉取失败: {}", e))?
 }
 
-/// 增量同步：从云端拉取自上次水位以来变更的行，合并到本地。
-/// - 无水位（首次）→ 全量拉取 + 记录水位
-/// - 有水位 → 每表拉 `updated_at > 水位` 的行 upsert
+/// 增量同步：从云端拉取各表自上次水位以来变更的行，合并到本地。
+/// - 无水位（首次）→ 全量拉取 + 逐表记录水位
+/// - 有水位 → 每表按自己的 `updated_at > 水位` 拉取并 upsert
+/// - 旧版全局 `last_sync_at` 仅作为升级后的首次迁移起点
 /// 删除很少见：不做删除对账，云端已删的行由「手动拉取云端到本地」全量同步清理。
-fn sync_from_cloud(
-    client: &supabase::SupabaseClient,
-    file_path: &str,
-) -> Result<Value, String> {
+fn sync_from_cloud(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
     let conn = db::connect(file_path)?;
-    let watermark = db::meta_get(&conn, "last_sync_at")?;
+    let legacy_watermark = db::meta_get(&conn, "last_sync_at")?;
     drop(conn);
     let all = excel::SHEETS
         .iter()
@@ -1634,38 +1632,48 @@ fn sync_from_cloud(
         .collect::<Vec<_>>();
     let mut total = 0u64;
     let mut obj = serde_json::Map::new();
-    let mut max_updated: Option<String> = None;
+    let mut incremental = legacy_watermark.is_some();
 
     for sheet_name in &all {
-        let rows = client.pull_table(sheet_name, watermark.as_deref())?;
+        let watermark_key = format!("last_sync_at:{}", sheet_name);
+        let conn = db::connect(file_path)?;
+        let table_watermark =
+            db::meta_get(&conn, &watermark_key)?.or_else(|| legacy_watermark.clone());
+        drop(conn);
+        incremental |= table_watermark.is_some();
+
+        let rows = client.pull_table(sheet_name, table_watermark.as_deref())?;
         total += rows.len() as u64;
         obj.insert(sheet_name.to_string(), json!(rows.len()));
         if !rows.is_empty() {
             let mut conn = db::connect(file_path)?;
             db::upsert_rows(&mut conn, sheet_name, &rows)?;
         }
-        // 记录本次同步中云端最新的 updated_at 作为新水位。
+
+        // 本表成功写入本地后再推进自己的水位，避免其他表的较新时间戳
+        // 越过本表尚未拉取的更新。
+        let mut next_watermark = table_watermark;
         for row in &rows {
             if let Some(ts) = row.get("updated_at") {
-                if max_updated.as_deref().map_or(true, |cur| ts.as_str() > cur) {
-                    max_updated = Some(ts.clone());
+                if next_watermark
+                    .as_deref()
+                    .map_or(true, |cur| ts.as_str() > cur)
+                {
+                    next_watermark = Some(ts.clone());
                 }
             }
         }
+        let next_watermark =
+            next_watermark.unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string());
+        let conn = db::connect(file_path)?;
+        db::meta_set(&conn, &watermark_key, &next_watermark)?;
     }
 
-    // 更新水位（仅当有变更行或尚未建立水位时推进）。
-    if max_updated.is_some() || watermark.is_none() {
-        let conn = db::connect(file_path)?;
-        if let Some(ts) = &max_updated {
-            let _ = db::meta_set(&conn, "last_sync_at", ts);
-        } else if watermark.is_none() {
-            // 首次全量拉取但云端为空表时，水位置为 now，避免每次启动都重复全量拉。
-            let now = chrono::Utc::now().to_rfc3339();
-            let _ = db::meta_set(&conn, "last_sync_at", &now);
-        }
-    }
-    let mut result = json!({ "success": true, "total": total, "incremental": watermark.is_some() });
+    // 全部表均已建立独立水位，移除旧版全局值，完成一次性迁移。
+    let conn = db::connect(file_path)?;
+    db::meta_remove(&conn, "last_sync_at")?;
+
+    let mut result = json!({ "success": true, "total": total, "incremental": incremental });
     result["tables"] = Value::Object(obj);
     Ok(result)
 }

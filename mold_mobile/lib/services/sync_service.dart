@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db_service.dart';
+import 'error_log.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 
@@ -13,7 +14,9 @@ class SyncService extends ChangeNotifier {
   SyncService._();
   static final SyncService instance = SyncService._();
 
-  static const _kLastSync = 'last_sync_at';
+  static const _kLegacyLastSync = 'last_sync_at';
+  static const _kLastSyncPrefix = 'last_sync_at:';
+  static const _kEmptyTableWatermark = '1970-01-01T00:00:00.000Z';
 
   /// 数据版本号：每次从云端成功同步后自增，供各页面监听并刷新数据。
   int dataVersion = 0;
@@ -28,8 +31,82 @@ class SyncService extends ChangeNotifier {
 
   Future<DateTime?> lastSyncAt() async {
     final sp = await _sp;
-    final v = sp.getString(_kLastSync);
-    return v == null ? null : DateTime.tryParse(v);
+    DateTime? latest;
+    final values = <String?>[
+      sp.getString(_kLegacyLastSync),
+      ...kTableEn.keys.map((name) => sp.getString(_watermarkKey(name))),
+    ];
+    for (final value in values) {
+      final parsed = value == null ? null : DateTime.tryParse(value);
+      if (parsed != null && (latest == null || parsed.isAfter(latest))) {
+        latest = parsed;
+      }
+    }
+    return latest;
+  }
+
+  static String _watermarkKey(String sheetName) =>
+      '$_kLastSyncPrefix${kTableEn[sheetName] ?? sheetName}';
+
+  static String? _maxUpdatedAt(List<Map<String, String>> rows) {
+    String? latest;
+    for (final row in rows) {
+      final value = row['updated_at'];
+      if (value != null && value.isNotEmpty &&
+          (latest == null || value.compareTo(latest) > 0)) {
+        latest = value;
+      }
+    }
+    return latest;
+  }
+
+  static bool _isClockSkewError(Object error) {
+    final message = '$error';
+    return message.contains('PGRST303') ||
+        message.contains('JWT issued at future');
+  }
+
+  /// 是否属于「可重试」的瞬时错误：网络超时/断开、5xx、限流等。
+  /// 鉴权类（4xx 的 PGRST/401/403）和业务类错误不重试，直接抛出定位。
+  static bool _isRetryableError(Object error) {
+    final message = '$error';
+    if (message.contains('SocketException')) return true;
+    if (message.contains('TimeoutException')) return true;
+    if (message.contains('ClientException')) return true;
+    if (message.contains('HttpException')) return true;
+    if (message.contains('handshake')) return true;
+    if (message.contains('500') || message.contains('502') ||
+        message.contains('503') || message.contains('504')) {
+      return true;
+    }
+    // PGRST301 连接池耗尽 / 网络瞬时失败
+    if (message.contains('PGRST301')) return true;
+    return false;
+  }
+
+  /// 单表拉取，带瞬时错误自动重试（网络抖动/超时/5xx），退避 1s/3s/7s。
+  Future<List<Map<String, String>>> _pullTableWithRetry(
+    SupabaseClient client,
+    String sheetName, {
+    String? since,
+  }) async {
+    var delay = const Duration(seconds: 1);
+    for (var attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await client.pullTable(sheetName, since: since);
+      } catch (error) {
+        // 时钟偏差：等 3 秒后重试一次（JWT future 一般等系统时间对上即可）。
+        if (_isClockSkewError(error) && attempt == 0) {
+          await Future<void>.delayed(const Duration(seconds: 3));
+          continue;
+        }
+        if (!_isRetryableError(error)) rethrow;
+        if (attempt >= 3) rethrow; // 重试耗尽，抛出给上层处理
+        await Future<void>.delayed(delay);
+        delay = Duration(seconds: delay.inSeconds * 2 + 1);
+      }
+    }
+    throw StateError('unreachable: pullTable retry exhausted');
   }
 
   static const _kSupabaseUrl = 'supabase_url';
@@ -64,8 +141,9 @@ class SyncService extends ChangeNotifier {
   ///
   /// 同步策略（增量优先）：
   /// - 无水位（首次）→ 全量拉取 + 整表替换（保留历史兼容）
-  /// - 有水位 → 每表拉 `updated_at > 水位` 的行 upsert，再对 id 集合
-  ///   对账删除（增量拉取无法感知云端已删的行），水位推进到本次最新 updated_at。
+  /// - 有水位 → 每张表按各自的 `updated_at > 水位` 拉取并 upsert
+  /// - 旧版全局水位仅作为升级后的首次增量起点，成功后迁移为逐表水位
+  /// 删除无法由增量查询感知，仍由手动强制全量同步清理。
   Future<SupabasePullResult> syncFromSupabase({
     SupabaseCredential? credential,
     void Function(String stage)? onProgress,
@@ -73,16 +151,49 @@ class SyncService extends ChangeNotifier {
   }) async {
     final cred = credential ?? builtInSupabaseCredential;
     final progress = onProgress;
+    // 整体重试：瞬时网络错误（抖动/超时/5xx）自动整轮重试，最多 3 次。
+    // 避免「某张表偶发拉取失败 → 整次同步失败 → 水位不推进 → 每次都要手动重试」。
+    var lastError;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await _doSync(cred, progress, force);
+      } catch (e) {
+        lastError = e;
+        // 仅瞬时错误重试；鉴权/业务错误直接抛出。
+        if (!_isRetryableError(e) && !_isClockSkewError(e)) rethrow;
+        if (attempt < 2) {
+          await Future<void>.delayed(
+              Duration(seconds: 2 + attempt * 3));
+        }
+      }
+    }
+    throw lastError ?? StateError('sync failed');
+  }
+
+  Future<SupabasePullResult> _doSync(
+    SupabaseCredential cred,
+    void Function(String stage)? progress,
+    bool force,
+  ) async {
     progress?.call('连接 Supabase…');
     final client = SupabaseClient(cred);
 
     final sp = await _sp;
+    final sheetNames = kTableEn.keys.toList();
     // 强制刷新：清空增量水位，退化为首次全量拉取 + 整表替换。
     if (force) {
-      await sp.remove(_kLastSync);
+      await sp.remove(_kLegacyLastSync);
+      for (final name in sheetNames) {
+        await sp.remove(_watermarkKey(name));
+      }
     }
-    final watermark = sp.getString(_kLastSync);
-    final incremental = watermark != null && watermark.isNotEmpty;
+    final legacyWatermark = sp.getString(_kLegacyLastSync);
+    final watermarks = <String, String?>{
+      for (final name in sheetNames)
+        name: sp.getString(_watermarkKey(name)) ?? legacyWatermark,
+    };
+    final incremental = watermarks.values.every(
+        (value) => value != null && value.isNotEmpty);
 
     // 确保本地库已打开（io 端自动创建缺失的数据库文件；Web 端直接打开 IndexedDB）。
     if (!DbService.instance.isOpen) {
@@ -94,80 +205,58 @@ class SyncService extends ChangeNotifier {
     progress?.call(
         force ? '清空本地并全量拉取云端…'
               : (incremental ? '增量拉取云端变更…' : '拉取云端数据…'));
-    final sheetNames = kTableEn.keys.toList();
     var total = 0;
-    // 记录本次同步中云端最新的 updated_at 作为新水位。
-    String? newWatermark = watermark;
+    final counts = <String, int>{};
+    final nextWatermarks = <String, String>{
+      if (incremental)
+        for (final name in sheetNames) name: watermarks[name]!,
+    };
 
-    try {
-      if (!incremental) {
-        // 首次：全量拉取 + 整表替换。
-        final dataByCn = <String, List<Map<String, String>>>{};
-        for (final name in sheetNames) {
-          final rows = await client.pullTable(name);
-          dataByCn[name] = rows;
-          total += rows.length;
-        }
-        await DbService.instance.importSupabaseData(dataByCn);
-      } else {
-        // 增量：逐表拉取变更行并 upsert（删除很少见，不做删除对账；
-        // 云端已删的行由手动全量同步清理）。
-        for (final name in sheetNames) {
-          final rows = await client.pullTable(name, since: watermark);
-          if (rows.isNotEmpty) {
-            await DbService.instance.upsertRows(name, rows);
-            total += rows.length;
-            for (final row in rows) {
-              final ts = row['updated_at'];
-              if (ts != null &&
-                  (newWatermark == null || ts.compareTo(newWatermark) > 0)) {
-                newWatermark = ts;
-              }
-            }
+    if (!incremental) {
+      // 首次：全量拉取 + 整表替换。
+      final dataByCn = <String, List<Map<String, String>>>{};
+      for (final name in sheetNames) {
+        final rows = await _pullTableWithRetry(client, name);
+        dataByCn[name] = rows;
+        counts[name] = rows.length;
+        total += rows.length;
+        nextWatermarks[name] =
+            _maxUpdatedAt(rows) ?? _kEmptyTableWatermark;
+      }
+      await DbService.instance.importSupabaseData(dataByCn);
+    } else {
+      // 增量：每张表只使用自己的水位，避免同步期间其他表的较新时间戳
+      // 越过本表尚未拉取的更新。
+      for (final name in sheetNames) {
+        final watermark = watermarks[name]!;
+        final rows = await _pullTableWithRetry(
+          client,
+          name,
+          since: watermark,
+        );
+        counts[name] = rows.length;
+        total += rows.length;
+        if (rows.isNotEmpty) {
+          await DbService.instance.upsertRows(name, rows);
+          final latest = _maxUpdatedAt(rows);
+          if (latest != null && latest.compareTo(watermark) > 0) {
+            nextWatermarks[name] = latest;
           }
         }
       }
-    } catch (e) {
-      // PGRST303(JWT issued at future)：设备本地时间比服务器快导致的偶发
-      // 校验失败，等待 3 秒后重试一次（期间系统可能已校准时间/请求落在容差内）。
-      final msg = '$e';
-      if (msg.contains('PGRST303') || msg.contains('JWT issued at future')) {
-        await Future<void>.delayed(const Duration(seconds: 3));
-        if (!incremental) {
-          final dataByCn = <String, List<Map<String, String>>>{};
-          for (final name in sheetNames) {
-            final rows = await client.pullTable(name);
-            dataByCn[name] = rows;
-            total += rows.length;
-          }
-          await DbService.instance.importSupabaseData(dataByCn);
-        } else {
-          for (final name in sheetNames) {
-            final rows = await client.pullTable(name, since: watermark);
-            if (rows.isNotEmpty) {
-              await DbService.instance.upsertRows(name, rows);
-              total += rows.length;
-            }
-          }
-        }
-      } else {
-        rethrow;
-      }
     }
 
-    // 推进水位：取本次增量行中最大的 updated_at；无增量但首次已建水位的保持。
-    if (newWatermark != null) {
-      await sp.setString(_kLastSync, newWatermark);
-    } else if (!incremental) {
-      // 首次全量（云端全空）也建水位，避免每次启动都重复全量拉取。
-      await sp.setString(_kLastSync, DateTime.now().toIso8601String());
+    // 所有本地写入成功后再推进水位；失败时下次会重复拉取，upsert 保证幂等。
+    for (final entry in nextWatermarks.entries) {
+      await sp.setString(_watermarkKey(entry.key), entry.value);
     }
+    await sp.remove(_kLegacyLastSync);
 
     // 通知各页面数据已更新，自动刷新内容。
     dataVersion++;
     notifyListeners();
 
     progress?.call('完成');
-    return SupabasePullResult(total: total, tableCounts: {});
+    return SupabasePullResult(total: total, tableCounts: counts);
   }
 }

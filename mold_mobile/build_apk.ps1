@@ -37,7 +37,11 @@ $vLine = Select-String -Path "C:/Users/Administrator/mold-management/mold_mobile
 if ($vLine) {
     $appVer = $vLine.Matches[0].Groups[1].Value
     # 追加 git 短哈希，便于「关于」页区分构建来源（建议打包前先 commit，哈希才准确对应改动）。
-    $gitHash = (& git rev-parse --short HEAD 2>$null)
+    # 注意：git 仓库在 mold_mobile 的父目录（mold-management/），而本脚本在 mold_mobile/ 下执行，
+    # 因此必须用 --show-toplevel 找到仓库根目录后再取 hash，否则 git rev-parse 会因找不到 .git 而静默失败。
+    $repoRoot = (& git rev-parse --show-toplevel 2>$null)
+    if (-not $repoRoot) { $repoRoot = (Split-Path $PSScriptRoot -Parent) }
+    $gitHash = (& git -C $repoRoot rev-parse --short HEAD 2>$null)
     if ($gitHash) { $appVer = "$appVer-$gitHash" }
     $args += "--dart-define=APP_VERSION=$appVer"
     Write-Host "inject APP_VERSION=$appVer"

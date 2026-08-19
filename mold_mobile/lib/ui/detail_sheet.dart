@@ -357,9 +357,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   bool _attLoading = false;
   String _attErr = '';
 
-  // 整页缩放：放大后允许单指全向拖动查看内容；未缩放时禁用 pan 让 ListView 正常滚动
-  final TransformationController _pageTransform = TransformationController();
-  bool _pageZoomed = false;
+  // 规格参数卡片的局部缩放控制器（整页保持 ListView 滚动）。
+  final TransformationController _specTransform = TransformationController();
 
   String _s(String key) => '${widget.row[key] ?? ''}'.trim();
 
@@ -374,7 +373,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 
   @override
   void dispose() {
-    _pageTransform.dispose();
+    _specTransform.dispose();
     super.dispose();
   }
 
@@ -526,53 +525,114 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     }
   }
 
-  void _viewAttachment(ScrewAttachmentMeta meta) {
-    if (_isPdf(meta)) {
-      _viewPdf(meta);
-      return;
+  /// 图片附件查看器：支持左右滑动切换多图，顶部显示文件名与页码。
+  /// [index] 初始定位的附件索引；PDF 附件自动跳过（跳转到下一个非 PDF 图片）。
+  void _viewAttachment(int index) {
+    // 收集非 PDF（图片）附件，PDF 单独走 _viewPdf。
+    final images = <ScrewAttachmentMeta>[];
+    final imgIndices = <int>[]; // 原 _attachments 中的索引，用于文件名/排序
+    for (var i = 0; i < _attachments.length; i++) {
+      if (!_isPdf(_attachments[i])) {
+        images.add(_attachments[i]);
+        imgIndices.add(i);
+      }
     }
-    final url = AttachmentService.instance.publicUrl(meta);
+    if (images.isEmpty) return;
+    // 定位到目标图片在图片列表中的位置。
+    var start = 0;
+    final find = imgIndices.indexOf(index);
+    if (find >= 0) start = find;
+    // 若点击的本身是 PDF，则定位到最近的下一个图片。
+    if (_isPdf(_attachments[index])) {
+      if (start >= images.length) start = images.length - 1;
+    }
+
+    final pageCtrl = PageController(initialPage: start);
+    var current = start;
     showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.black,
-        child: Stack(
-          children: [
-            if (url.isNotEmpty)
-              InteractiveViewer(
-                child: Image.network(
-                  url,
-                  // 加载动画占位，避免网络慢时白屏
-                  loadingBuilder: (_, child, progress) => progress == null
-                      ? child
-                      : _imageLoadingHint(),
-                  frameBuilder: (_, child, frame, wasSync) => wasSync
-                      ? child
-                      : AnimatedOpacity(
-                          opacity: frame == null ? 0 : 1,
-                          duration: const Duration(milliseconds: 250),
-                          child: child,
+      builder: (ctx) {
+        return Dialog(
+          backgroundColor: Colors.black,
+          child: StatefulBuilder(
+            builder: (ctx, setLocal) {
+              return Stack(
+                children: [
+                  // 左右滑动切换多图
+                  PageView.builder(
+                    controller: pageCtrl,
+                    itemCount: images.length,
+                    onPageChanged: (p) => setLocal(() => current = p),
+                    itemBuilder: (_, p) {
+                      final m = images[p];
+                      final url = AttachmentService.instance.publicUrl(m);
+                      return InteractiveViewer(
+                        minScale: 1,
+                        maxScale: 4,
+                        child: Center(
+                          child: url.isNotEmpty
+                              ? Image.network(
+                                  url,
+                                  fit: BoxFit.contain,
+                                  loadingBuilder: (_, child, progress) =>
+                                      progress == null
+                                          ? child
+                                          : _imageLoadingHint(),
+                                  frameBuilder: (_, child, frame, wasSync) =>
+                                      wasSync
+                                          ? child
+                                          : AnimatedOpacity(
+                                              opacity: frame == null ? 0 : 1,
+                                              duration: const Duration(
+                                                  milliseconds: 250),
+                                              child: child,
+                                            ),
+                                  errorBuilder: (_, __, ___) => const Center(
+                                      child: Text('加载失败',
+                                          style: TextStyle(
+                                              color: Colors.white))),
+                                )
+                              : const Center(
+                                  child: Text('无法获取图片',
+                                      style: TextStyle(color: Colors.white))),
                         ),
-                  errorBuilder: (_, __, ___) => const Center(
-                      child: Text('加载失败',
-                          style: TextStyle(color: Colors.white))),
-                ),
-              )
-            else
-              const Center(
-                  child: Text('无法获取图片', style: TextStyle(color: Colors.white))),
-            Positioned(
-              top: 4,
-              right: 4,
-              child: IconButton(
-                onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close, color: Colors.white),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+                      );
+                    },
+                  ),
+                  // 顶部标题栏：文件名 + 页码
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      color: Colors.black87,
+                      padding: const EdgeInsets.fromLTRB(44, 8, 44, 8),
+                      child: Text(
+                        '${images[current].displayName.isNotEmpty ? images[current].displayName : images[current].fileName}'
+                        '${images.length > 1 ? '  ${current + 1}/${images.length}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white, fontSize: 14),
+                      ),
+                    ),
+                  ),
+                  // 关闭按钮
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    ).then((_) => pageCtrl.dispose());
   }
 
   /// PDF 全屏预览（pdfx 跨端渲染），下载/渲染期间显示加载动画，避免网络慢时白屏。
@@ -723,26 +783,9 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           ),
         ],
       ),
-      body: InteractiveViewer(
-        // 整页双指缩放：未缩放时关闭 pan，让 ListView 正常单指滚动；
-        // 放大后开启 pan，单指可全向拖动查看超出内容（解决放大后无法左右滑动）。
-        transformationController: _pageTransform,
-        panEnabled: _pageZoomed,
-        scaleEnabled: true,
-        minScale: 1.0,
-        maxScale: 4.0,
-        alignment: Alignment.center,
-        onInteractionUpdate: (_) {
-          final z = _pageTransform.value.getMaxScaleOnAxis() > 1.001;
-          if (z != _pageZoomed) setState(() => _pageZoomed = z);
-        },
-        onInteractionEnd: (_) {
-          final z = _pageTransform.value.getMaxScaleOnAxis() > 1.001;
-          if (z != _pageZoomed) setState(() => _pageZoomed = z);
-        },
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-          children: [
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        children: [
           _headerCard(name, headType, threadType),
           const SizedBox(height: 10),
           _specCard(),
@@ -782,7 +825,6 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           const SizedBox(height: 10),
           _attachmentCard(),
         ],
-        ),
       ),
     );
   }
@@ -829,10 +871,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
-                children: _attachments.map((m) {
+                children: _attachments.asMap().entries.map((e) {
+                  final m = e.value;
                   final url = AttachmentService.instance.publicUrl(m);
                   return GestureDetector(
-                    onTap: () => _viewAttachment(m),
+                    onTap: () =>
+                        _isPdf(m) ? _viewPdf(m) : _viewAttachment(e.key),
                     onLongPress: () => _deleteAttachment(m),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -962,8 +1006,15 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                 style: TextStyle(
                     color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
-            // 整页已支持双指缩放（build 层 InteractiveViewer），此处无需局部缩放
-            _kvGrid(shown),
+            // 规格参数卡片支持双指缩放查看细节（缩放开销：整页可滚动不受影响）。
+            InteractiveViewer(
+              transformationController: _specTransform,
+              panEnabled: true,
+              scaleEnabled: true,
+              minScale: 1.0,
+              maxScale: 4.0,
+              child: _kvGrid(shown),
+            ),
           ],
         ),
       ),
