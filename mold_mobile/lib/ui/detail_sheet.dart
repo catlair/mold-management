@@ -713,9 +713,17 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-        children: [
+      body: InteractiveViewer(
+        // 整页双指缩放：单指仍由 ListView 处理滚动（panEnabled=false 避免抢手势），
+        // 双指捏合统一缩放整页（规格参数/附件等全内容），绕开局部缩放命中区太小的问题
+        panEnabled: false,
+        scaleEnabled: true,
+        minScale: 1.0,
+        maxScale: 4.0,
+        alignment: Alignment.center,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+          children: [
           _headerCard(name, headType, threadType),
           const SizedBox(height: 10),
           _specCard(),
@@ -755,6 +763,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           const SizedBox(height: 10),
           _attachmentCard(),
         ],
+        ),
       ),
     );
   }
@@ -924,55 +933,18 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     ];
     final shown = pairs.where((p) => p.$2.isNotEmpty).toList();
     if (shown.isEmpty) return const SizedBox.shrink();
-    final controller = TransformationController();
-    final zoomed = ValueNotifier<bool>(false);
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('规格参数',
-                      style: TextStyle(
-                          color: kText,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600)),
-                ),
-                // 一键放大/还原：绕过双指精度问题，手指宽也能操作
-                ValueListenableBuilder<bool>(
-                  valueListenable: zoomed,
-                  builder: (_, z, __) => IconButton(
-                    tooltip: z ? '还原' : '放大',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    icon: Icon(z ? Icons.zoom_out : Icons.zoom_in,
-                        color: kTextDim, size: 20),
-                    onPressed: () {
-                      zoomed.value = !z;
-                      controller.value = z
-                          ? Matrix4.identity()
-                          : Matrix4.diagonal3Values(2.5, 2.5, 1);
-                    },
-                  ),
-                ),
-              ],
-            ),
+            Text('规格参数',
+                style: TextStyle(
+                    color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
-            // 规格参数可缩放：双指 + 一键放大。给定最小高度，确保命中区域够大不会被外层滚动吞掉手势
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 120),
-              child: InteractiveViewer(
-                transformationController: controller,
-                minScale: 1.0,
-                maxScale: 5.0,
-                panEnabled: true,
-                boundaryMargin: const EdgeInsets.all(40),
-                child: _kvGrid(shown),
-              ),
-            ),
+            // 整页已支持双指缩放（build 层 InteractiveViewer），此处无需局部缩放
+            _kvGrid(shown),
           ],
         ),
       ),
