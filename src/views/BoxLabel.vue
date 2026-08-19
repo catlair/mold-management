@@ -141,6 +141,7 @@
             <div v-if="slotIndex(row * 2 - 2)! < page.length" class="preview-label">
               <img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 2)!]!)" alt="二维码" />
               <table>
+                <tbody>
                 <tr>
                   <td class="p-a">名称及规格</td>
                   <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.name_spec }}</td>
@@ -152,12 +153,14 @@
                 <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_unit || '袋' }}）</td></tr>
                 <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 2)!]!.pack_qty }}PCS</td></tr>
                 <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
+                </tbody>
               </table>
             </div>
             <div v-else class="preview-label empty"></div>
             <div v-if="slotIndex(row * 2 - 1)! < page.length" class="preview-label">
               <img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 1)!]!)" alt="二维码" />
               <table>
+                <tbody>
                 <tr>
                   <td class="p-a">名称及规格</td>
                   <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.name_spec }}</td>
@@ -169,6 +172,7 @@
                 <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_unit || '袋' }}）</td></tr>
                 <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 1)!]!.pack_qty }}PCS</td></tr>
                 <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
+                </tbody>
               </table>
             </div>
             <div v-else class="preview-label empty"></div>
@@ -264,7 +268,7 @@ function blankRow(): BoxLabelRow {
 
 const rows = reactive<BoxLabelRow[]>(
   persisted?.rows && persisted.rows.length > 0
-    ? persisted.rows.map(r => ({ ...r, qty: r.qty ?? 1 }))
+    ? persisted.rows.map(r => ({ ...blankRow(), ...r, qty: r.qty ?? 1 }))
     : [blankRow()]
 )
 
@@ -360,11 +364,11 @@ function confirmPreset(presetIndex: number) {
 }
 
 function compactBatch(no: string): string {
-  return no.trim().replace(/[-/]/g, '')
+  return String(no ?? '').trim().replace(/[-/]/g, '')
 }
 
 function qrContent(r: BoxLabelRow): string {
-  return `${companyCode.value.trim()}-${r.repo_no.trim()}-${compactBatch(r.batch_no)}-${r.pack_qty}`
+  return `${String(companyCode.value ?? '').trim()}-${String(r.repo_no ?? '').trim()}-${compactBatch(r.batch_no)}-${r.pack_qty ?? ''}`
 }
 
 const qrMap = shallowRef(new Map<BoxLabelRow, string>())
@@ -532,6 +536,7 @@ function buildPrintHtml(): string {
           <div class="label">
             <img class="qr-img" src="${qr}" alt="" />
             <table>
+              <tbody>
               <tr>
                 <td class="a">名称及规格</td>
                 <td class="bc name-val" colspan="2">${escapeHtml(r.name_spec)}</td>
@@ -543,6 +548,7 @@ function buildPrintHtml(): string {
               <tr><td class="a">内包装数量</td><td class="bc" colspan="2">${r.inner_pack_qty}（${escapeHtml(r.inner_pack_unit || '袋')}）</td></tr>
               <tr><td class="a">包装数量</td><td class="pack" colspan="3">${r.pack_qty}PCS</td></tr>
               <tr><td class="company" colspan="4">${escapeHtml(companyName.value)}</td></tr>
+              </tbody>
             </table>
           </div>`)
         } else {

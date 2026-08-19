@@ -96,7 +96,7 @@ const filtered = computed(() => {
   return allLogs.value.filter((log) => {
     if (filters.operation && log.operation !== filters.operation) return false
     if (filters.tableName && log.tableName !== filters.tableName) return false
-    if (keyword && !log.summary.toLowerCase().includes(keyword) && !log.recordId.toLowerCase().includes(keyword)) return false
+    if (keyword && !String(log.summary ?? '').toLowerCase().includes(keyword) && !String(log.recordId ?? '').toLowerCase().includes(keyword)) return false
     return true
   })
 })
