@@ -1,23 +1,23 @@
 <template>
   <div class="settings-page">
-    <el-card class="settings-card">
+    <t-card class="settings-card">
       <template #header>
         <div class="card-header">
-          <el-icon><Upload /></el-icon>
+          <t-icon name="upload" />
           <span>数据导入导出</span>
         </div>
       </template>
       <div class="action-group">
         <div class="action-group-title">完整数据包（推荐用于迁移和完整归档）</div>
         <div class="action-buttons">
-          <el-button type="success" @click="handleExportPackage" :loading="packageExporting">
-            <el-icon><Download /></el-icon>
+          <t-button theme="success" @click="handleExportPackage" :loading="packageExporting">
+            <template #icon><t-icon name="download" /></template>
             导出完整数据包
-          </el-button>
-          <el-button type="danger" plain @click="handleImportPackage" :loading="packageImporting">
-            <el-icon><Upload /></el-icon>
+          </t-button>
+          <t-button theme="danger" variant="outline" @click="handleImportPackage" :loading="packageImporting">
+            <template #icon><t-icon name="upload" /></template>
             导入完整数据包
-          </el-button>
+          </t-button>
         </div>
         <div class="action-desc">
           <p>完整数据包包含数据库、全部附件和版本清单，适合换电脑、完整迁移和离线归档。</p>
@@ -26,19 +26,19 @@
       <div class="action-group secondary-action-group">
         <div class="action-group-title">Excel 导出（按业务分组，每组一个文件）</div>
         <div class="action-buttons">
-          <el-button
+          <t-button
             v-for="group in exportGroups"
             :key="group.id"
             size="small"
-            type="primary"
-            plain
+            theme="primary"
+            variant="outline"
             class="export-group-button"
             :loading="exportingGroup === group.id"
             @click="handleExportGroup(group.id)"
           >
-            <el-icon><Download /></el-icon>
+            <template #icon><t-icon name="download" /></template>
             {{ group.label }}
-          </el-button>
+          </t-button>
         </div>
         <div class="action-desc">
           <p>每组生成一个独立 Excel（如“冲头.xlsx”包含冲头信息、入库、领用、关联与库存汇总），不再把所有表放进一个文件。</p>
@@ -47,137 +47,142 @@
       <div class="action-group secondary-action-group">
         <div class="action-group-title">Excel 导入（可勾选要导入的工作表）</div>
         <div class="action-buttons">
-          <el-button type="warning" @click="handleImport" :loading="importing">
-            <el-icon><Upload /></el-icon>
+          <t-button theme="warning" @click="handleImport" :loading="importing">
+            <template #icon><t-icon name="upload" /></template>
             选择 Excel 并导入
-          </el-button>
+          </t-button>
         </div>
         <div class="action-desc">
           <p>导入前先列出 Excel 中的业务表，勾选后整表替换对应数据；导入前自动创建联合备份。</p>
         </div>
       </div>
-    </el-card>
+    </t-card>
 
-    <el-card class="settings-card">
+    <t-card class="settings-card">
       <template #header>
         <div class="card-header">
-          <el-icon><Folder /></el-icon>
+          <t-icon name="folder" />
           <span>数据文件配置</span>
         </div>
       </template>
       <div class="path-config">
         <div class="current-path">
           <span class="label">当前数据文件：</span>
-          <el-tag type="info" class="path-tag" :title="dataPath || '加载中...'">
+          <t-tag theme="default" variant="light" class="path-tag" :title="dataPath || '加载中...'">
             <span class="path-text">{{ dataPath || '加载中...' }}</span>
-          </el-tag>
+          </t-tag>
         </div>
         <div class="path-actions">
-          <el-button type="primary" @click="handleSelectPath">
-            <el-icon><FolderOpened /></el-icon>
+          <t-button theme="primary" @click="handleSelectPath">
+            <template #icon><t-icon name="folder-open" /></template>
             选择文件
-          </el-button>
+          </t-button>
         </div>
       </div>
       <div class="action-desc">
         <p>选择一个 .db 数据库文件作为数据存储位置</p>
         <p>修改后需要重启应用才能生效</p>
       </div>
-    </el-card>
+    </t-card>
 
-    <el-card class="settings-card webdav-card">
+    <t-card class="settings-card webdav-card">
       <template #header>
         <div class="card-header">
-          <el-icon><Connection /></el-icon>
+          <t-icon name="link" />
           <span>WebDAV 数据同步</span>
-          <el-tag v-if="webdavConfig.credentialsConfigured" size="small" type="success" class="header-status-tag">
+          <t-tag v-if="webdavConfig.credentialsConfigured" size="small" theme="success" variant="light" class="header-status-tag">
             {{ webdavConfig.usingDevelopmentConfig ? '开发配置' : '已加密保存' }}
-          </el-tag>
+          </t-tag>
         </div>
       </template>
-      <el-alert
+      <t-alert
         title="本地数据库始终是运行时主数据；WebDAV 仅同步完整数据包快照。"
-        type="info"
+        theme="info"
         :closable="false"
         show-icon
         class="webdav-alert"
       />
-      <el-form label-width="118px" class="webdav-form">
-        <el-form-item label="服务器地址">
-          <el-input v-model="webdavForm.url" placeholder="https://example.com/dav/" clearable />
-        </el-form-item>
-        <el-form-item label="远端文件">
-          <el-input v-model="webdavForm.remotePath" placeholder="mold-management.moldpkg" clearable />
-        </el-form-item>
-        <el-form-item label="已保存账户">
+      <div class="webdav-form">
+        <div class="webdav-field">
+          <label class="field-label">服务器地址</label>
+          <t-input v-model="webdavForm.url" placeholder="https://example.com/dav/" clearable />
+        </div>
+        <div class="webdav-field">
+          <label class="field-label">远端文件</label>
+          <t-input v-model="webdavForm.remotePath" placeholder="mold-management.moldpkg" clearable />
+        </div>
+        <div class="webdav-field">
+          <label class="field-label">已保存账户</label>
           <div class="credential-status-row">
-            <el-tag :type="webdavConfig.credentialsConfigured ? 'success' : 'info'">
+            <t-tag :theme="webdavConfig.credentialsConfigured ? 'success' : 'default'">
               {{ webdavConfig.usernameMasked || '尚未配置' }}
-            </el-tag>
+            </t-tag>
             <span class="form-tip">填写下面两项会替换已保存凭据，留空则保持不变</span>
           </div>
-        </el-form-item>
-        <el-form-item label="新账户">
-          <el-input v-model="webdavForm.username" autocomplete="off" placeholder="留空保持现有账户" clearable />
-        </el-form-item>
-        <el-form-item label="新应用密码">
-          <el-input
+        </div>
+        <div class="webdav-field">
+          <label class="field-label">新账户</label>
+          <t-input v-model="webdavForm.username" autocomplete="off" placeholder="留空保持现有账户" clearable />
+        </div>
+        <div class="webdav-field">
+          <label class="field-label">新应用密码</label>
+          <t-input
             v-model="webdavForm.password"
             type="password"
             autocomplete="new-password"
             placeholder="留空保持现有密码"
-            show-password
             clearable
           />
-        </el-form-item>
-        <el-form-item label="自动同步">
+        </div>
+        <div class="webdav-field">
+          <label class="field-label">自动同步</label>
           <div class="sync-policy-row">
-            <el-checkbox v-model="webdavForm.autoUploadOnStart">启动后上传</el-checkbox>
-            <el-checkbox v-model="webdavForm.autoUploadOnExit">退出时上传</el-checkbox>
+            <t-checkbox v-model="webdavForm.autoUploadOnStart">启动后上传</t-checkbox>
+            <t-checkbox v-model="webdavForm.autoUploadOnExit">退出时上传</t-checkbox>
           </div>
-        </el-form-item>
-      </el-form>
+        </div>
+      </div>
       <div class="action-buttons webdav-actions">
-        <el-button type="primary" :loading="webdavSaving" :disabled="webdavWriteBusy && !webdavSaving" @click="handleSaveWebdav">
-          <el-icon><Check /></el-icon>
+        <t-button theme="primary" :loading="webdavSaving" :disabled="webdavWriteBusy && !webdavSaving" @click="handleSaveWebdav">
+          <template #icon><t-icon name="check" /></template>
           保存配置
-        </el-button>
-        <el-button :loading="webdavTesting" @click="handleTestWebdav">
-          <el-icon><Link /></el-icon>
+        </t-button>
+        <t-button :loading="webdavTesting" @click="handleTestWebdav">
+          <template #icon><t-icon name="link" /></template>
           测试连接
-        </el-button>
-        <el-button
-          type="success"
-          plain
+        </t-button>
+        <t-button
+          theme="success"
+          variant="outline"
           :loading="webdavUploading"
           :disabled="webdavWriteBusy && !webdavUploading"
           @click="handleWebdavUpload(false)"
         >
-          <el-icon><Upload /></el-icon>
+          <template #icon><t-icon name="upload" /></template>
           上传当前数据
-        </el-button>
-        <el-button
-          type="warning"
-          plain
+        </t-button>
+        <t-button
+          theme="warning"
+          variant="outline"
           :loading="webdavDownloading"
           :disabled="webdavWriteBusy && !webdavDownloading"
           @click="handleWebdavDownload"
         >
-          <el-icon><Download /></el-icon>
+          <template #icon><t-icon name="download" /></template>
           下载并恢复
-        </el-button>
+        </t-button>
       </div>
       <div v-if="webdavStatus" class="webdav-status" aria-live="polite">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item label="远端状态">
-            <el-tag :type="webdavStatus.exists ? 'success' : 'info'">
+        <t-descriptions :column="2" bordered size="small">
+          <t-descriptions-item label="远端状态">
+            <t-tag :theme="webdavStatus.exists ? 'success' : 'default'">
               {{ webdavStatus.exists ? '已有同步快照' : '尚无远端快照' }}
-            </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="文件大小">{{ formatBytes(webdavStatus.size) }}</el-descriptions-item>
-          <el-descriptions-item label="最后修改">{{ webdavStatus.lastModified || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="ETag"><span class="etag-text">{{ webdavStatus.etag || '—' }}</span></el-descriptions-item>
-        </el-descriptions>
+            </t-tag>
+          </t-descriptions-item>
+          <t-descriptions-item label="文件大小">{{ formatBytes(webdavStatus.size) }}</t-descriptions-item>
+          <t-descriptions-item label="最后修改">{{ webdavStatus.lastModified || '—' }}</t-descriptions-item>
+          <t-descriptions-item label="ETag"><span class="etag-text">{{ webdavStatus.etag || '—' }}</span></t-descriptions-item>
+        </t-descriptions>
       </div>
       <div class="action-desc">
         <p>账户与应用密码由 Rust 后端保存到当前系统安全凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service）；页面不会读取或显示已保存的密码。Linux 无 Secret Service 时不会降级为明文保存。</p>
@@ -185,68 +190,71 @@
       </div>
     </el-card>
 
-    <el-card class="settings-card">
+    <t-card class="settings-card">
       <template #header>
         <div class="card-header">
-          <el-icon><Clock /></el-icon>
+          <t-icon name="time" />
           <span>自动备份配置</span>
         </div>
       </template>
       <div class="backup-config">
-        <el-form label-width="120px">
-          <el-form-item label="备份目录">
-            <div class="backup-path-row">
-              <el-tag
-                type="info"
-                class="path-tag"
-                :title="backupConfig.effectiveBackupDir || '加载中...'"
-              >
-                <span class="path-text">{{ backupConfig.effectiveBackupDir || '加载中...' }}</span>
-              </el-tag>
-              <el-button size="small" @click="handleSelectBackupDir">更改</el-button>
-              <el-button size="small" type="info" @click="resetBackupDir">恢复默认</el-button>
-            </div>
-          </el-form-item>
-          <el-form-item label="备份策略">
-            <el-tag type="success">启动时自动备份</el-tag>
-            <el-tag type="success" class="backup-policy-tag">退出时自动备份</el-tag>
-          </el-form-item>
-        </el-form>
+        <div class="backup-field">
+          <label class="field-label">备份目录</label>
+          <div class="backup-path-row">
+            <t-tag
+              theme="default"
+              variant="light"
+              class="path-tag"
+              :title="backupConfig.effectiveBackupDir || '加载中...'"
+            >
+              <span class="path-text">{{ backupConfig.effectiveBackupDir || '加载中...' }}</span>
+            </t-tag>
+            <t-button size="small" @click="handleSelectBackupDir">更改</t-button>
+            <t-button size="small" theme="default" variant="outline" @click="resetBackupDir">恢复默认</t-button>
+          </div>
+        </div>
+        <div class="backup-field">
+          <label class="field-label">备份策略</label>
+          <div class="backup-policy-row">
+            <t-tag theme="success" variant="light">启动时自动备份</t-tag>
+            <t-tag theme="success" variant="light" class="backup-policy-tag">退出时自动备份</t-tag>
+          </div>
+        </div>
       </div>
       <div class="action-desc">
         <p>每次备份生成一个单文件 ZIP（包含 Excel 与全部附件），备份记录按保留份数自动清理。</p>
       </div>
       <div class="action-buttons backup-action">
-        <el-button type="primary" @click="handleBackupNow" :loading="backingUp">
-          <el-icon><CopyDocument /></el-icon>
+        <t-button theme="primary" @click="handleBackupNow" :loading="backingUp">
+          <template #icon><t-icon name="file-copy" /></template>
           立即备份
-        </el-button>
+        </t-button>
       </div>
-    </el-card>
+    </t-card>
 
-    <el-card class="settings-card backup-records-card">
+    <t-card class="settings-card backup-records-card">
       <template #header>
         <div class="card-header">
-          <el-icon><Document /></el-icon>
+          <t-icon name="file" />
           <span>备份记录</span>
-          <el-button size="small" class="refresh-button" @click="loadBackups">刷新</el-button>
+          <t-button size="small" variant="outline" class="refresh-button" @click="loadBackups">刷新</t-button>
         </div>
       </template>
       <div class="backup-table-scroll">
-        <ConfigurableVxeTable table-id="settings.backups" :data="backups" :fit="true" class="backup-table" max-height="400">
-          <ConfigurableTable field="backup_time" title="备份时间" width="24%" min-width="140" show-overflow="tooltip" />
-          <ConfigurableTable field="backup_reason" title="备份原因" width="18%" min-width="100" show-overflow="tooltip" />
-          <ConfigurableTable field="backup_md5" title="MD5" width="34%" min-width="200" show-overflow="tooltip" />
-          <ConfigurableTable title="锁定" width="10%" min-width="64" align="center">
+        <ConfigurableVxeTable table-id="settings.backups" :data="backups" class="backup-table">
+          <ConfigurableTable field="backup_time" title="备份时间" width="24%" min-width="140" />
+          <ConfigurableTable field="backup_reason" title="备份原因" width="18%" min-width="100" />
+          <ConfigurableTable field="backup_md5" title="MD5" width="34%" min-width="200" />
+          <ConfigurableTable title="锁定" width="10%" min-width="64">
             <template #default="{ row, rowIndex }">
-              <el-button size="small" :type="row.locked ? 'warning' : 'info'" link @click="handleToggleLock(rowIndex)">
-                <el-icon><Lock v-if="row.locked" /><Unlock v-else /></el-icon>
-              </el-button>
+              <t-button size="small" :theme="row.locked ? 'warning' : 'default'" variant="text" @click="handleToggleLock(rowIndex)">
+                <template #icon><t-icon :name="row.locked ? 'lock-on' : 'lock-off'" /></template>
+              </t-button>
             </template>
           </ConfigurableTable>
           <ConfigurableTable title="操作" width="14%" min-width="96" class-name="operation-column backup-operation-column" header-class-name="operation-column backup-operation-column">
             <template #default="{ row }">
-              <el-button size="small" type="warning" @click="handleRestore(row)">恢复</el-button>
+              <t-button size="small" theme="warning" variant="outline" @click="handleRestore(row)">恢复</t-button>
             </template>
           </ConfigurableTable>
         </ConfigurableVxeTable>
@@ -254,24 +262,24 @@
       <div v-if="backups.length === 0" class="backup-empty">
         暂无备份记录
       </div>
-    </el-card>
+    </t-card>
 
-    <el-dialog v-model="importDialogVisible" title="选择要导入的工作表" width="520px" :close-on-click-modal="false">
+    <t-dialog v-model:visible="importDialogVisible" header="选择要导入的工作表" width="520px" :close-on-overlay-click="false">
       <div class="import-sheet-tip">该 Excel 中包含以下业务表，勾选后将整表替换对应数据（库存汇总为系统计算表，默认不导入）：</div>
-      <el-checkbox-group v-model="selectedSheets" class="import-sheet-group">
-        <el-checkbox v-for="sheet in availableSheets" :key="sheet.name" :value="sheet" class="import-sheet-item">
+      <t-checkbox-group v-model="selectedSheets" class="import-sheet-group">
+        <t-checkbox v-for="sheet in availableSheets" :key="sheet.name" :value="sheet" class="import-sheet-item">
           <span class="import-sheet-name">
             {{ sheet.matchedByHeader ? `${sheet.name}（识别为${sheet.table}）` : sheet.table }}
           </span>
           <span class="import-sheet-meta">
             {{ sheet.rowCount }} 行
-            <el-tag v-if="sheet.systemCalculated" size="small" type="info" class="import-sheet-tag">系统计算表</el-tag>
+            <t-tag v-if="sheet.systemCalculated" size="small" theme="default" variant="light" class="import-sheet-tag">系统计算表</t-tag>
           </span>
-        </el-checkbox>
-      </el-checkbox-group>
+        </t-checkbox>
+      </t-checkbox-group>
       <template #footer>
-        <el-button @click="importDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="importing" @click="confirmImport">确定导入</el-button>
+        <t-button @click="importDialogVisible = false">取消</t-button>
+        <t-button theme="primary" :loading="importing" @click="confirmImport">确定导入</t-button>
       </template>
     </el-dialog>
   </div>
@@ -279,7 +287,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { save, open } from '@tauri-apps/plugin-dialog'
 import {
   dataApi,
@@ -293,6 +301,49 @@ import {
   type WebDavRemoteStatus,
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
+
+// 确认对话框封装：确认 resolve，取消 reject('cancel')（兼容旧 ElMessageBox.confirm 语义）
+function confirmDialog(options: {
+  body: string
+  header?: string
+  theme?: 'warning' | 'info' | 'danger' | 'success'
+  confirmText?: string
+  cancelText?: string
+}): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const instance = DialogPlugin.confirm({
+      header: options.header || '提示',
+      body: options.body,
+      theme: options.theme || 'warning',
+      confirmBtn: options.confirmText || '确定',
+      cancelBtn: options.cancelText || '取消',
+      onConfirm: () => {
+        instance.destroy()
+        resolve()
+      },
+      onClose: () => {
+        instance.destroy()
+        reject('cancel')
+      },
+    })
+  })
+}
+
+// 提示对话框封装：仅有确定按钮（兼容旧 ElMessageBox.alert 语义）
+function alertDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success' }): Promise<void> {
+  return new Promise((resolve) => {
+    const instance = DialogPlugin.alert({
+      header: options.header || '提示',
+      body: options.body,
+      theme: options.theme || 'info',
+      confirmBtn: '确定',
+      onConfirm: () => {
+        instance.destroy()
+        resolve()
+      },
+    })
+  })
+}
 
 const exportGroups = EXPORT_GROUPS
 const exportingGroup = ref('')
@@ -371,7 +422,7 @@ async function handleSaveWebdav() {
   const username = webdavForm.value.username.trim()
   const password = webdavForm.value.password
   if ((username && !password) || (!username && password)) {
-    ElMessage.warning('更新凭据时必须同时填写账户和应用密码')
+    MessagePlugin.warning('更新凭据时必须同时填写账户和应用密码')
     return
   }
   webdavSaving.value = true
@@ -387,7 +438,7 @@ async function handleSaveWebdav() {
     webdavForm.value.username = ''
     webdavForm.value.password = ''
     await loadWebdavConfig()
-    ElMessage.success('WebDAV 配置已加密保存')
+    MessagePlugin.success('WebDAV 配置已加密保存')
   } catch (error) {
     showDetailedError('保存 WebDAV 配置', error)
   } finally {
@@ -399,7 +450,7 @@ async function handleTestWebdav() {
   webdavTesting.value = true
   try {
     webdavStatus.value = await webdavApi.testConnection()
-    ElMessage.success(webdavStatus.value.exists ? '连接成功，远端已有同步快照' : '连接成功，远端尚无同步快照')
+    MessagePlugin.success(webdavStatus.value.exists ? '连接成功，远端已有同步快照' : '连接成功，远端尚无同步快照')
   } catch (error) {
     showDetailedError('测试 WebDAV 连接', error, '请检查 HTTPS 地址、账户与应用密码，并确认 WebDAV 服务可用。')
   } finally {
@@ -411,18 +462,20 @@ async function handleWebdavUpload(forceOverwrite: boolean) {
   webdavUploading.value = true
   try {
     const result = await webdavApi.upload(forceOverwrite)
-    ElMessage.success(`上传成功，数据包 ${formatBytes(result.size)}`)
+    MessagePlugin.success(`上传成功，数据包 ${formatBytes(result.size)}`)
     await loadWebdavConfig()
     webdavStatus.value = await webdavApi.getStatus()
   } catch (error) {
     const reason = String(error || '')
     if (!forceOverwrite && reason.includes('WEBDAV_CONFLICT|')) {
       try {
-        await ElMessageBox.confirm(
-          `${reason.split('|').slice(1).join('|')}\n\n强制覆盖会替换远端快照，确定继续？`,
-          '远端数据冲突',
-          { type: 'warning', confirmButtonText: '强制覆盖远端', cancelButtonText: '取消' }
-        )
+        await confirmDialog({
+          body: `${reason.split('|').slice(1).join('|')}\n\n强制覆盖会替换远端快照，确定继续？`,
+          header: '远端数据冲突',
+          theme: 'warning',
+          confirmText: '强制覆盖远端',
+          cancelText: '取消',
+        })
         webdavUploading.value = false
         await handleWebdavUpload(true)
         return
@@ -432,11 +485,13 @@ async function handleWebdavUpload(forceOverwrite: boolean) {
     }
     if (!forceOverwrite && reason.includes('WEBDAV_LEGACY_MANIFEST|')) {
       try {
-        await ElMessageBox.confirm(
-          `${reason.split('|').slice(1).join('|')}\n\n上传将用新版格式替换该远端快照，确定继续？`,
-          '远端快照为旧版本格式',
-          { type: 'warning', confirmButtonText: '强制覆盖远端', cancelButtonText: '取消' }
-        )
+        await confirmDialog({
+          body: `${reason.split('|').slice(1).join('|')}\n\n上传将用新版格式替换该远端快照，确定继续？`,
+          header: '远端快照为旧版本格式',
+          theme: 'warning',
+          confirmText: '强制覆盖远端',
+          cancelText: '取消',
+        })
         webdavUploading.value = false
         await handleWebdavUpload(true)
         return
@@ -452,18 +507,20 @@ async function handleWebdavUpload(forceOverwrite: boolean) {
 
 async function handleWebdavDownload() {
   try {
-    await ElMessageBox.confirm(
-      '下载远端完整数据包将替换当前数据库和全部附件。系统会先创建本地联合备份，确定继续？',
-      '确认从 WebDAV 恢复',
-      { type: 'warning', confirmButtonText: '下载并恢复', cancelButtonText: '取消' }
-    )
+    await confirmDialog({
+      body: '下载远端完整数据包将替换当前数据库和全部附件。系统会先创建本地联合备份，确定继续？',
+      header: '确认从 WebDAV 恢复',
+      theme: 'warning',
+      confirmText: '下载并恢复',
+      cancelText: '取消',
+    })
   } catch {
     return
   }
   webdavDownloading.value = true
   try {
     await webdavApi.download()
-    ElMessage.success('下载恢复成功，SHA-256 校验通过')
+    MessagePlugin.success('下载恢复成功，SHA-256 校验通过')
     window.location.reload()
   } catch (error) {
     showDetailedError('下载并恢复 WebDAV 数据', error, '请确认远端快照完整；本地数据不会在下载或校验失败时被替换。')
@@ -504,7 +561,7 @@ async function handleToggleLock(index: number) {
     const result = await backupApi.toggleLock(index)
     if (result.success) {
       backups.value[index].locked = result.locked
-      ElMessage.success(result.locked ? '已锁定' : '已解锁')
+      MessagePlugin.success(result.locked ? '已锁定' : '已解锁')
     }
   } catch (error) {
     showDetailedError('切换备份锁定状态', error)
@@ -513,11 +570,13 @@ async function handleToggleLock(index: number) {
 
 async function handleBackupNow() {
   try {
-    await ElMessageBox.confirm(
-      '确定要立即备份当前数据吗？',
-      '确认备份',
-      { type: 'info', confirmButtonText: '确定备份', cancelButtonText: '取消' }
-    )
+    await confirmDialog({
+      body: '确定要立即备份当前数据吗？',
+      header: '确认备份',
+      theme: 'info',
+      confirmText: '确定备份',
+      cancelText: '取消',
+    })
   } catch {
     return
   }
@@ -525,9 +584,9 @@ async function handleBackupNow() {
   try {
     const result = await backupApi.backup()
     if (result.skipped) {
-      ElMessage.info(result.message || '文件内容未变化，跳过备份')
+      MessagePlugin.info(result.message || '文件内容未变化，跳过备份')
     } else {
-      ElMessage.success('备份成功')
+      MessagePlugin.success('备份成功')
     }
     await loadBackups()
   } catch (error) {
@@ -539,13 +598,15 @@ async function handleBackupNow() {
 
 async function handleRestore(backup: any) {
   try {
-    await ElMessageBox.confirm(
-      `确定要恢复此备份吗？\n${backup.file_path}\n\n当前数据将自动备份。`,
-      '确认恢复',
-      { type: 'warning', confirmButtonText: '确定恢复', cancelButtonText: '取消' }
-    )
+    await confirmDialog({
+      body: `确定要恢复此备份吗？\n${backup.file_path}\n\n当前数据将自动备份。`,
+      header: '确认恢复',
+      theme: 'warning',
+      confirmText: '确定恢复',
+      cancelText: '取消',
+    })
     await backupApi.restore(backup.file_path)
-    ElMessage.success('恢复成功，请重启应用')
+    MessagePlugin.success('恢复成功，请重启应用')
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('恢复数据备份', error)
   }
@@ -565,7 +626,7 @@ async function handleSelectBackupDir() {
       await backupApi.setConfig(backupCount.value, selected as string)
       backupConfig.value.backupPath = selected as string
       backupConfig.value.effectiveBackupDir = selected as string
-      ElMessage.success('备份目录已更新')
+      MessagePlugin.success('备份目录已更新')
     } catch (error) {
       backupConfig.value.backupPath = previousPath
       backupConfig.value.effectiveBackupDir = previousEffectiveDir
@@ -583,7 +644,7 @@ async function resetBackupDir() {
     await backupApi.setConfig(backupCount.value, null)
     backupConfig.value.backupPath = null
     backupConfig.value.effectiveBackupDir = backupConfig.value.defaultBackupDir
-    ElMessage.success('已恢复默认备份目录')
+    MessagePlugin.success('已恢复默认备份目录')
   } catch (error) {
     backupConfig.value.backupPath = previousPath
     backupConfig.value.effectiveBackupDir = previousEffectiveDir
@@ -601,7 +662,7 @@ async function handleExportPackage() {
     })
     if (!filePath) return
     await dataApi.exportPackage(filePath)
-    ElMessage.success('完整数据包导出成功')
+    MessagePlugin.success('完整数据包导出成功')
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('导出完整数据包', error)
   } finally {
@@ -618,20 +679,22 @@ async function handleImportPackage() {
       title: '选择完整数据包'
     })
     if (!filePath) return
-    await ElMessageBox.confirm(
-      '完整数据包将同时替换当前 Excel 和全部附件。当前数据集会先创建联合备份，确定继续？',
-      '确认导入完整数据包',
-      { type: 'warning', confirmButtonText: '确定导入', cancelButtonText: '取消' }
-    )
+    await confirmDialog({
+      body: '完整数据包将同时替换当前 Excel 和全部附件。当前数据集会先创建联合备份，确定继续？',
+      header: '确认导入完整数据包',
+      theme: 'warning',
+      confirmText: '确定导入',
+      cancelText: '取消',
+    })
     const result = await dataApi.importPackage(filePath as string)
     const statsText = Object.entries(result.stats)
       .map(([name, count]) => `${name}: ${count} 条`)
       .join('\n')
-    await ElMessageBox.alert(
-      `完整数据包导入成功！\n附件：${result.attachmentCount} 个\n\n${statsText}`,
-      '导入结果',
-      { type: 'success' }
-    )
+    await alertDialog({
+      body: `完整数据包导入成功！\n附件：${result.attachmentCount} 个\n\n${statsText}`,
+      header: '导入结果',
+      theme: 'success',
+    })
     window.location.reload()
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('导入完整数据包', error)
@@ -650,7 +713,7 @@ async function handleExportGroup(groupId: string) {
     })
     if (!filePath) return
     await dataApi.exportGroup(groupId, filePath)
-    ElMessage.success(`「${groupId}」导出成功`)
+    MessagePlugin.success(`「${groupId}」导出成功`)
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError(`导出「${groupId}」`, error)
   } finally {
@@ -682,23 +745,25 @@ async function handleImport() {
 
 async function confirmImport() {
   if (selectedSheets.value.length === 0) {
-    ElMessage.warning('请至少勾选一个工作表')
+    MessagePlugin.warning('请至少勾选一个工作表')
     return
   }
   importing.value = true
   importDialogVisible.value = false
   try {
     const names = selectedSheets.value.map(selection => selection.table).join('、')
-    await ElMessageBox.confirm(
-      `将导入 ${selectedSheets.value.length} 个工作表：${names}\n（导入前自动创建联合备份），确定继续？`,
-      '确认导入',
-      { type: 'warning', confirmButtonText: '确定导入', cancelButtonText: '取消' }
-    )
+    await confirmDialog({
+      body: `将导入 ${selectedSheets.value.length} 个工作表：${names}\n（导入前自动创建联合备份），确定继续？`,
+      header: '确认导入',
+      theme: 'warning',
+      confirmText: '确定导入',
+      cancelText: '取消',
+    })
     const result = await dataApi.importExcelSheets(importSourcePath.value, selectedSheets.value)
     const statsText = Object.entries(result.stats)
       .map(([name, count]) => `${name}: ${count} 条`)
       .join('\n')
-    await ElMessageBox.alert(`导入成功！\n\n${statsText}`, '导入结果', { type: 'success' })
+    await alertDialog({ body: `导入成功！\n\n${statsText}`, header: '导入结果', theme: 'success' })
     window.location.reload()
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('导入 Excel 工作表', error)
@@ -717,16 +782,18 @@ async function handleSelectPath() {
     if (!selected) return
 
     const newPath = selected as string
-    await ElMessageBox.confirm(
-      `确定将数据文件切换到：\n${newPath}\n\n修改后需要重启应用才能生效。`,
-      '确认修改',
-      { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
-    )
+    await confirmDialog({
+      body: `确定将数据文件切换到：\n${newPath}\n\n修改后需要重启应用才能生效。`,
+      header: '确认修改',
+      theme: 'warning',
+      confirmText: '确定',
+      cancelText: '取消',
+    })
 
     const result = await settingsApi.setDataPath(newPath)
     if (result.success) {
       dataPath.value = result.filePath
-      ElMessage.success('数据文件已更新，请重启应用')
+      MessagePlugin.success('数据文件已更新，请重启应用')
     }
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('切换数据文件', error)
