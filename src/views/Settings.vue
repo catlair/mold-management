@@ -188,7 +188,7 @@
         <p>账户与应用密码由 Rust 后端保存到当前系统安全凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service）；页面不会读取或显示已保存的密码。Linux 无 Secret Service 时不会降级为明文保存。</p>
         <p>上传遇到远端变化时会停止并提示确认，下载恢复前自动创建本地联合备份。</p>
       </div>
-    </el-card>
+    </t-card>
 
     <t-card class="settings-card">
       <template #header>
@@ -281,7 +281,7 @@
         <t-button @click="importDialogVisible = false">取消</t-button>
         <t-button theme="primary" :loading="importing" @click="confirmImport">确定导入</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
   </div>
 </template>
 

@@ -49,7 +49,7 @@
         </template>
         <div ref="messagesRef" class="messages">
           <div v-if="messages.length === 0" class="empty-chat">
-            <el-icon :size="42"><MagicStick /></el-icon>
+            <t-icon name="magic" :size="42" />
             <strong>从一个问题开始</strong>
             <span>例如：找出库存低于安全库存的冲头</span>
             <div class="suggestions">

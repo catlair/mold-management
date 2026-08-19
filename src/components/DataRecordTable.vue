@@ -1,18 +1,17 @@
 <template>
   <div>
     <div class="tab-header">
-      <el-button type="primary" size="small" @click="$emit('add')">{{ addLabel }}</el-button>
+      <t-button theme="primary" size="small" @click="$emit('add')">{{ addLabel }}</t-button>
     </div>
-    <el-table :data="paginatedData" border style="width: 100%">
+    <t-table :data="paginatedData" bordered style="width: 100%">
       <slot />
-    </el-table>
-    <el-pagination
-      v-model:current-page="currentPage"
+    </t-table>
+    <t-pagination
+      v-model:current="currentPage"
       v-model:page-size="pageSize"
-      :page-sizes="[10, 20, 50]"
+      :page-size-options="[10, 20, 50]"
       :total="data.length"
-      layout="total, sizes, prev, pager, next"
-      small
+      size="small"
       style="margin-top: 12px; justify-content: flex-end;"
     />
   </div>

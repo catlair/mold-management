@@ -1,6 +1,6 @@
 <template>
   <t-dialog
-    v-model:visible="modelValue"
+    :visible="modelValue"
     :width="width"
     class="related-data-dialog"
     placement="center"

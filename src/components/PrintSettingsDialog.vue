@@ -1,9 +1,10 @@
 <template>
   <t-dialog
-    v-model:visible="modelValue"
+    :visible="modelValue"
     :header="mode === 'print' ? '打印设置' : '导出 PDF 设置'"
     width="760px"
     class="print-settings-dialog"
+    @update:visible="emit('update:modelValue', $event)"
     @closed="resetDraft"
   >
     <div class="settings-layout">

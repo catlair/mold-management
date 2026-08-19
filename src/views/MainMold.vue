@@ -171,7 +171,7 @@
         <t-button @click="dialogVisible = false">取消</t-button>
         <t-button theme="primary" @click="handleSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 入库对话框 -->
     <t-dialog v-model:visible="showOrderDialog" header="新增入库" width="500px">
