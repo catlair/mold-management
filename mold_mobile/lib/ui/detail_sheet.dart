@@ -924,22 +924,54 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     ];
     final shown = pairs.where((p) => p.$2.isNotEmpty).toList();
     if (shown.isEmpty) return const SizedBox.shrink();
+    final controller = TransformationController();
+    final zoomed = ValueNotifier<bool>(false);
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('规格参数',
-                style: TextStyle(
-                    color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('规格参数',
+                      style: TextStyle(
+                          color: kText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600)),
+                ),
+                // 一键放大/还原：绕过双指精度问题，手指宽也能操作
+                ValueListenableBuilder<bool>(
+                  valueListenable: zoomed,
+                  builder: (_, z, __) => IconButton(
+                    tooltip: z ? '还原' : '放大',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    icon: Icon(z ? Icons.zoom_out : Icons.zoom_in,
+                        color: kTextDim, size: 20),
+                    onPressed: () {
+                      zoomed.value = !z;
+                      controller.value = z
+                          ? Matrix4.identity()
+                          : Matrix4.diagonal3Values(2.5, 2.5, 1);
+                    },
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
-            // 双指缩放规格参数（内容不溢出时可平移，maxScale 放大看清公差）
-            InteractiveViewer(
-              minScale: 1.0,
-              maxScale: 4.0,
-              panEnabled: true,
-              child: _kvGrid(shown),
+            // 规格参数可缩放：双指 + 一键放大。给定最小高度，确保命中区域够大不会被外层滚动吞掉手势
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 120),
+              child: InteractiveViewer(
+                transformationController: controller,
+                minScale: 1.0,
+                maxScale: 5.0,
+                panEnabled: true,
+                boundaryMargin: const EdgeInsets.all(40),
+                child: _kvGrid(shown),
+              ),
             ),
           ],
         ),
