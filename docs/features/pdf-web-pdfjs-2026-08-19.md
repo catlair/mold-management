@@ -50,3 +50,9 @@
   - GitHub release `v0.1.9`：上传 `mold-management-arm64.apk`（20.2MB），并**删除**昨天误打的旧 `app-release.apk`（57.7MB fat APK）。release 现仅含正确 APK。
   - 本地临时副本 `mold_mobile/mold-management-arm64.apk` 已清理。
   - 注：App 版本仍为 `0.1.9+4`（本次仅 Web 预览优化 + 打包修正，未升版本号）。
+- 2026-08-19（安卓预览也显示缩略图 + 规格参数缩放）：
+  - 安卓预览缩略图根因：之前只给 Web 的 `PdfPreviewWebWidget` 加了缩略图占位，安卓端 `_PdfPreviewDialog`（pdfx `PdfViewPinch`）加载期只显示纯 loading，未显示缩略图。
+  - 修改 `detail_sheet.dart`：给 `_PdfPreviewDialog` 加 `thumbUrl` 参数；加载期（非 `_done` 且无错误且 `thumbUrl` 非空）显示清晰缩略图 + 底部「正在加载 PDF…」提示，解析成功切到 `PdfViewPinch`；`_viewPdf` 安卓分支传入 `AttachmentService.instance.thumbUrl(meta)`。
+  - 规格参数缩放：螺丝规格详情页「规格参数」卡片 `_specCard` 用 `InteractiveViewer`（minScale 1.0 / maxScale 4.0 / panEnabled）包裹 `_kvGrid`，支持双指放大看清公差。
+  - 构建与发布：Web `flutter build web --release` 通过 + `build_pwa.ps1` 打包 + `wrangler deploy`（CACHE_BUST=1787105943，Version 94b30606）；APK `build_apk.ps1 --arm64` 重打 20.2MB 上传 GitHub release `v0.1.9`（覆盖 `mold-management-arm64.apk`）。
+  - 提交哈希：**待补（见 git log feat/pwa）**。

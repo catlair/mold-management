@@ -605,6 +605,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         }
         return _PdfPreviewDialog(
           url: url,
+          thumbUrl: AttachmentService.instance.thumbUrl(meta),
           loader: _pdfLoader(),
           errorFallback: _pdfError(),
         );
@@ -933,7 +934,13 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                 style: TextStyle(
                     color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
-            _kvGrid(shown),
+            // 双指缩放规格参数（内容不溢出时可平移，maxScale 放大看清公差）
+            InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 4.0,
+              panEnabled: true,
+              child: _kvGrid(shown),
+            ),
           ],
         ),
       ),
@@ -1280,11 +1287,13 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 class _PdfPreviewDialog extends StatefulWidget {
   const _PdfPreviewDialog({
     required this.url,
+    this.thumbUrl = '',
     required this.loader,
     required this.errorFallback,
   });
 
   final String url;
+  final String thumbUrl;
   final Widget loader;
   final Widget errorFallback;
 
@@ -1341,6 +1350,8 @@ class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final showThumb =
+        !_done && _error == null && widget.thumbUrl.isNotEmpty;
     return Dialog(
       backgroundColor: kSurface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
@@ -1364,6 +1375,40 @@ class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
                 )
               else if (_error != null)
                 widget.errorFallback
+              else if (showThumb)
+                Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.network(
+                      widget.thumbUrl,
+                      fit: BoxFit.contain,
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        color: Colors.black54,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            ),
+                            SizedBox(width: 8),
+                            Text('正在加载 PDF…',
+                                style: TextStyle(
+                                    color: Colors.white, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                )
               else
                 widget.loader,
               Positioned(
