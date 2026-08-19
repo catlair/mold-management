@@ -19,6 +19,7 @@ import 'ui/more_page.dart';
 import 'ui/punch_page.dart';
 import 'ui/screw_spec_page.dart';
 import 'ui/theme.dart';
+import 'ui/font_size.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,6 +29,8 @@ Future<void> main() async {
   ConnectivityService.instance.init();
   // 恢复上次选择的主题（深色/浅色/跟随系统）
   await ThemeController.instance.load();
+  // 恢复上次选择的字号档位（标准/大/特大，大字模式）
+  await FontSizeController.instance.load();
   // 启动时打开本地数据库（存在则读，不存在则待同步）
   try {
     await DbService.instance.open();
@@ -51,28 +54,39 @@ class MoldMobileApp extends StatelessWidget {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: ThemeController.instance.notifier,
       builder: (context, mode, _) {
-        return MaterialApp(
-          title: '模具管理',
-          debugShowCheckedModeBanner: false,
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          theme: buildLightTheme(),
-          darkTheme: buildDarkTheme(),
-          themeMode: mode,
-          // 关键：主题模式变化时用 KeyedSubtree 强制重建整棵子树。
-          // 页面里大量使用全局颜色 getter（kBg/kSurface 等），它们不依赖
-          // Theme InheritedWidget，MaterialApp 切换 themeMode 不会触发页面重建；
-          // 用「key = 主题模式」强制 rebuild，颜色 getter 才会重新求值生效。
-          builder: (context, child) => KeyedSubtree(
-            key: ValueKey(mode),
-            child: child!,
-          ),
-          home: const _RootGate(),
+        return ValueListenableBuilder<FontSizeTier>(
+          valueListenable: FontSizeController.instance.notifier,
+          builder: (context, tier, _) {
+            return MediaQuery(
+              // 应用全局字号缩放（大字模式）。clamp 限制范围，避免极端档位溢出界面。
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(tier.factor),
+              ),
+              child: MaterialApp(
+                title: '模具管理',
+                debugShowCheckedModeBanner: false,
+                locale: const Locale('zh', 'CN'),
+                supportedLocales: const [Locale('zh', 'CN')],
+                localizationsDelegates: const [
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+                theme: buildLightTheme(),
+                darkTheme: buildDarkTheme(),
+                themeMode: mode,
+                // 关键：主题模式/字号档位变化时用 KeyedSubtree 强制重建整棵子树。
+                // 页面里大量使用全局颜色 getter（kBg/kSurface 等），它们不依赖
+                // Theme InheritedWidget，MaterialApp 切换 themeMode 不会触发页面重建；
+                // 用「key = 主题模式+字号档位」强制 rebuild，颜色 getter 才会重新求值生效。
+                builder: (context, child) => KeyedSubtree(
+                  key: ValueKey('$mode|$tier'),
+                  child: child!,
+                ),
+                home: const _RootGate(),
+              ),
+            );
+          },
         );
       },
     );

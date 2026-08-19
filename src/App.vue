@@ -86,6 +86,15 @@
       </button>
     </el-aside>
     <el-main class="app-main">
+      <!-- 启动后自动从云端同步数据的全局提示：避免用户误以为需手动点击同步 -->
+      <transition name="sync-bar-fade">
+        <div v-if="syncBar.visible" class="sync-bar" :class="`sync-bar--${syncBar.status}`" role="status" aria-live="polite">
+          <el-icon v-if="syncBar.status === 'syncing'" class="sync-bar-spin"><Loading /></el-icon>
+          <el-icon v-else-if="syncBar.status === 'done'" class="sync-bar-icon"><CircleCheck /></el-icon>
+          <el-icon v-else class="sync-bar-icon"><WarningFilled /></el-icon>
+          <span class="sync-bar-text">{{ syncBar.message }}</span>
+        </div>
+      </transition>
       <router-view v-slot="{ Component }">
         <transition name="fade-slide" mode="out-in">
           <keep-alive include="Agent">
@@ -103,8 +112,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, provide } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue'
 import { useRoute } from 'vue-router'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
@@ -128,6 +138,48 @@ onMounted(() => {
     loading.style.opacity = '0'
     setTimeout(() => loading.remove(), 300)
   }
+})
+
+// 启动后自动从云端同步数据时，Rust 侧会广播 sync-status 事件。
+// 这里展示全局「正在同步」提示，同步完成/跳过后自动隐藏或转为短暂成功提示，
+// 避免用户误以为需要手动点击同步（与移动端登录后自动加载提示一致）。
+const syncBar = ref<{ visible: boolean; status: 'syncing' | 'done' | 'skipped' | 'error'; message: string }>({
+  visible: false,
+  status: 'syncing',
+  message: '正在从云端同步数据…',
+})
+let syncHideTimer: ReturnType<typeof setTimeout> | null = null
+let unlistenSync: UnlistenFn | null = null
+
+async function setupSyncListener() {
+  try {
+    unlistenSync = await listen<{ status: string; message: string }>('sync-status', (event) => {
+      const { status, message } = event.payload
+      if (syncHideTimer) {
+        clearTimeout(syncHideTimer)
+        syncHideTimer = null
+      }
+      if (status === 'syncing') {
+        syncBar.value = { visible: true, status: 'syncing', message: message || '正在从云端同步数据…' }
+      } else if (status === 'done') {
+        // 成功：保留 2.5 秒再淡出，让用户看到「已同步」反馈。
+        syncBar.value = { visible: true, status: 'done', message: message || '已从云端同步数据' }
+        syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 2500)
+      } else {
+        // skipped / error：保留 4 秒再淡出，避免一闪而过看不清。
+        syncBar.value = { visible: true, status: status as any, message: message || '同步未完成' }
+        syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 4000)
+      }
+    })
+  } catch {
+    // Web 环境下无 Tauri 事件，静默忽略。
+  }
+}
+
+onMounted(setupSyncListener)
+onBeforeUnmount(() => {
+  if (syncHideTimer) clearTimeout(syncHideTimer)
+  unlistenSync?.()
 })
 </script>
 
@@ -577,6 +629,59 @@ body {
   right: 12px;
   z-index: 2001;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+}
+
+/* 启动后自动从云端同步数据的全局提示条 */
+.sync-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: var(--shadow-card);
+  border: 1px solid transparent;
+  align-self: flex-start;
+}
+.sync-bar--syncing {
+  color: var(--primary);
+  background: rgba(49, 94, 168, 0.08);
+  border-color: rgba(49, 94, 168, 0.18);
+}
+.sync-bar--done {
+  color: #2e7d32;
+  background: rgba(46, 125, 50, 0.08);
+  border-color: rgba(46, 125, 50, 0.18);
+}
+.sync-bar--skipped,
+.sync-bar--error {
+  color: #b26a00;
+  background: rgba(178, 106, 0, 0.08);
+  border-color: rgba(178, 106, 0, 0.18);
+}
+.sync-bar-spin {
+  animation: sync-bar-rotate 0.9s linear infinite;
+}
+.sync-bar-icon {
+  flex-shrink: 0;
+}
+.sync-bar-text {
+  font-weight: 500;
+}
+@keyframes sync-bar-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.sync-bar-fade-enter-active,
+.sync-bar-fade-leave-active {
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.sync-bar-fade-enter-from,
+.sync-bar-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
 /* 菜单隐藏滚动条 */

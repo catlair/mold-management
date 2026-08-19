@@ -397,8 +397,8 @@ class _ScrewCard extends StatelessWidget {
           smallStyle: TextStyle(
               color: kText, fontSize: 9.5, height: 1.0, fontWeight: FontWeight.w400)),
     ];
-    return RichText(
-      text: TextSpan(children: children),
+    return Text.rich(
+      TextSpan(children: children),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );

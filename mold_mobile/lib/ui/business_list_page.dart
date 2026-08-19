@@ -442,8 +442,8 @@ class _BusinessCard extends StatelessWidget {
   }
 
   Widget _kv(String label, String value) {
-    return RichText(
-      text: TextSpan(
+    return Text.rich(
+      TextSpan(
         children: [
           TextSpan(
               text: '$label ',

@@ -110,7 +110,12 @@ export default {
         });
       }
       case 'DELETE': {
-        await bucket.delete(key);
+        // 同步删除 PDF 首页缩略图（.thumb.jpg / .thumb.png），缺失不报错
+        await Promise.allSettled([
+          bucket.delete(key),
+          bucket.delete(key + '.thumb.jpg'),
+          bucket.delete(key + '.thumb.png'),
+        ]);
         return new Response(JSON.stringify({ ok: true, key }), {
           status: 200,
           headers: { ...cors, 'Content-Type': 'application/json' },

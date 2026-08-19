@@ -23,11 +23,21 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   Map<String, int> _counts = {};
-  bool _syncing = false;
-  bool _autoSyncing = false;
+  bool _syncing = false; // 手动同步进行中
+  bool _autoSyncing = false; // 启动后自动同步进行中
   String _syncMsg = '';
   DateTime? _lastSync;
   String? _syncError;
+
+  /// 是否正在「从云端加载数据」（手动或自动任一进行中）。
+  /// 用于同步卡片的转圈动画与提示文案，避免自动同步期间静止、
+  /// 误导用户以为需要手动点击。
+  bool get _busy => _syncing || _autoSyncing;
+  /// 当前加载提示文案（自动同步优先显示其阶段，否则用已缓存的 _syncMsg）。
+  String get _busyMsg =>
+      _autoSyncing ? _autoSyncMsg : (_syncing ? _syncMsg : '');
+
+  String _autoSyncMsg = '正在从云端加载数据…';
 
   @override
   void initState() {
@@ -70,11 +80,21 @@ class _HomePageState extends State<HomePage> {
 
   /// 启动后自动同步：每次启动都在后台静默从云端拉取最新数据，
   /// 不阻塞 UI，不弹错误弹窗；同步完成由 SyncService 通知各页面刷新。
+  /// 同步期间通过 _autoSyncing 驱动卡片转圈 + 「正在从云端加载数据…」提示。
   Future<void> _autoSync() async {
     if (_autoSyncing) return;
     _autoSyncing = true;
+    setState(() => _autoSyncMsg = '正在从云端加载数据…');
     try {
-      await SyncService.instance.syncFromSupabase();
+      await SyncService.instance.syncFromSupabase(
+        onProgress: (stage) {
+          if (!mounted) return;
+          // 自动同步也实时显示云端阶段（如「增量拉取云端变更…」），但首尾保持加载语义。
+          setState(() => _autoSyncMsg = stage.startsWith('完成')
+              ? '正在更新本地数据…'
+              : '正在从云端加载数据…（$stage）');
+        },
+      );
       if (!mounted) return;
       setState(() => _syncError = null);
       await _refresh();
@@ -83,6 +103,7 @@ class _HomePageState extends State<HomePage> {
       await ErrorLog.instance.write('sync', e);
     } finally {
       _autoSyncing = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -186,13 +207,9 @@ class _HomePageState extends State<HomePage> {
           children: [
             _syncCard(),
             const SizedBox(height: 14),
-            _sectionTitle('数据概览'),
-            const SizedBox(height: 8),
-            _overviewGrid(),
-            const SizedBox(height: 14),
             _sectionTitle('业务模块'),
             const SizedBox(height: 8),
-            _moduleList(),
+            _moduleCards(),
           ],
         ),
       ),
@@ -201,7 +218,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _syncCard() {
     final has = DbService.instance.hasDatabase;
-    final syncing = _syncing;
+    final busy = _busy;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -214,7 +231,8 @@ class _HomePageState extends State<HomePage> {
                 color: kPrimary.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: syncing
+              // 手动或自动同步进行中均显示转圈动画，明确告知「正在加载」。
+              child: busy
                   ? Padding(
                       padding: const EdgeInsets.all(12),
                       child: CircularProgressIndicator(
@@ -228,7 +246,12 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    syncing ? _syncMsg : _statusLine(has),
+                    // 加载中显示实时阶段文案；否则显示数据状态/同步结果。
+                    busy
+                        ? _busyMsg
+                        : _syncError != null
+                            ? '同步失败'
+                            : _statusLine(has),
                     style: TextStyle(
                         color: kText, fontSize: 15, fontWeight: FontWeight.w500),
                   ),
@@ -236,9 +259,12 @@ class _HomePageState extends State<HomePage> {
                   Text(
                     _syncError != null
                         ? _syncError!
-                        : _lastSync == null
-                            ? '尚未同步，点击右侧按钮拉取数据'
-                            : '上次同步：${_fmtTime(_lastSync!)}',
+                        : busy
+                            // 加载期间明确提示：系统正在自动加载，无需手动点击。
+                            ? '正在自动从云端加载数据，请稍候…'
+                            : _lastSync == null
+                                ? '尚未同步，点击右侧按钮拉取数据'
+                                : '上次同步：${_fmtTime(_lastSync!)}',
                     style: TextStyle(
                       color: _syncError != null ? kWarn : kTextDim,
                       fontSize: 12,
@@ -250,8 +276,9 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const SizedBox(width: 8),
+            // 加载中禁用按钮（转圈代替），避免重复触发。
             FilledButton.icon(
-              onPressed: syncing ? null : _sync,
+              onPressed: busy ? null : _sync,
               style: FilledButton.styleFrom(
                 backgroundColor: kPrimary,
                 foregroundColor: Colors.white,
@@ -280,133 +307,119 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _overviewGrid() {
-    final entries = [
-      (Tables.screwSpec.name, Icons.settings_suggest),
-      (Tables.punchInfo.name, Icons.gesture),
-      (Tables.dieInfo.name, Icons.grid_on),
-      (Tables.beltInfo.name, Icons.linear_scale),
-      (Tables.mainMoldInfo.name, Icons.precision_manufacturing),
-      (Tables.scissorInfo.name, Icons.content_cut),
-      (Tables.upperPunchInfo.name, Icons.vertical_align_top),
-    ];
-    return GridView.count(
-      crossAxisCount: 4,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 0.92,
-      children: entries.map((e) {
-        final name = e.$1;
-        final count = _counts[name] ?? 0;
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            final table = _tableByName(name);
-            // 底部 Tab 已有独立页面（螺丝=1、牙板=2、冲头=3）：直接切换，避免重复页面
-            if (table == Tables.screwSpec && widget.onSwitchTab != null) {
-              widget.onSwitchTab!(1);
-              return;
-            }
-            if (table == Tables.dieInfo && widget.onSwitchTab != null) {
-              widget.onSwitchTab!(2);
-              return;
-            }
-            if (table == Tables.punchInfo && widget.onSwitchTab != null) {
-              widget.onSwitchTab!(3);
-              return;
-            }
-            Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => BusinessListPage(table: table),
-            ));
-          },
-          child: Container(
-            decoration: BoxDecoration(
-              color: kCard,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: kBorder),
-            ),
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(e.$2, color: kPrimary, size: 22),
-                const SizedBox(height: 6),
-                Text('$count',
-                    style: TextStyle(
-                        color: kText,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(_shortName(name),
-                    style: TextStyle(color: kTextDim, fontSize: 10.5),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-              ],
-            ),
-          ),
+  /// 统一的业务模块入口：只出现一次，卡片网格风格（与列表页卡片一致）。
+  static const _modules = [
+    (Tables.screwSpec, Icons.settings_suggest, '螺丝规格'),
+    (Tables.punchInfo, Icons.gesture, '冲头信息'),
+    (Tables.dieInfo, Icons.grid_on, '牙板信息'),
+    (Tables.beltInfo, Icons.linear_scale, '皮带信息'),
+    (Tables.mainMoldInfo, Icons.precision_manufacturing, '主模具信息'),
+    (Tables.scissorInfo, Icons.content_cut, '剪刀信息'),
+    (Tables.upperPunchInfo, Icons.vertical_align_top, '上冲信息'),
+  ];
+
+  Widget _moduleCards() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final crossAxisCount = width > 600 ? 2 : 1;
+        const spacing = 12.0;
+        final itemWidth =
+            (width - (crossAxisCount - 1) * spacing) / crossAxisCount;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: _modules.map((e) {
+            final (table, icon, label) = e;
+            final count = _counts[table.name] ?? 0;
+            return SizedBox(
+              width: itemWidth,
+              child: _ModuleCard(
+                icon: icon,
+                label: label,
+                count: count,
+                onTap: () => _openModule(table),
+              ),
+            );
+          }).toList(),
         );
-      }).toList(),
+      },
     );
   }
 
-  String _shortName(String tableName) {
-    if (tableName == '螺丝规格表') return '螺丝';
-    if (tableName == '冲头信息表') return '冲头';
-    if (tableName == '牙板信息表') return '牙板';
-    if (tableName == '皮带信息表') return '皮带';
-    if (tableName == '主模具信息表') return '主模具';
-    if (tableName == '剪刀信息表') return '剪刀';
-    if (tableName == '上冲信息表') return '上冲';
-    return tableName;
-  }
-
-  TableDef _tableByName(String name) {
-    for (final t in [
-      Tables.screwSpec,
-      Tables.punchInfo,
-      Tables.dieInfo,
-      Tables.beltInfo,
-      Tables.mainMoldInfo,
-      Tables.scissorInfo,
-      Tables.upperPunchInfo,
-    ]) {
-      if (t.name == name) return t;
+  void _openModule(TableDef table) {
+    // 螺丝/牙板/冲头有底部 Tab 专用页（UI 更完整），其余走通用列表页。
+    if (table == Tables.screwSpec && widget.onSwitchTab != null) {
+      widget.onSwitchTab!(1);
+      return;
     }
-    return Tables.screwSpec;
+    if (table == Tables.dieInfo && widget.onSwitchTab != null) {
+      widget.onSwitchTab!(2);
+      return;
+    }
+    if (table == Tables.punchInfo && widget.onSwitchTab != null) {
+      widget.onSwitchTab!(3);
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => BusinessListPage(table: table, searchKey: 'name'),
+    ));
   }
+}
 
-  Widget _moduleList() {
-    // 螺丝/牙板/冲头走专用页（shell 中），这里列其余模块
-    final items = [
-      ('皮带管理', Tables.beltInfo, Icons.linear_scale),
-      ('主模具管理', Tables.mainMoldInfo, Icons.precision_manufacturing),
-      ('剪刀管理', Tables.scissorInfo, Icons.content_cut),
-      ('上冲管理', Tables.upperPunchInfo, Icons.vertical_align_top),
-    ];
+/// 模块入口卡片：风格与螺丝规格等列表页卡片保持一致。
+class _ModuleCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final int count;
+  final VoidCallback onTap;
+
+  const _ModuleCard({
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Card(
-      child: Column(
-        children: items
-            .map((e) => ListTile(
-                  leading: Icon(e.$3, color: kPrimary),
-                  title: Text(e.$2.name,
-                      style: TextStyle(
-                          color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text('共 ${_counts[e.$2.name] ?? 0} 条',
-                      style: TextStyle(color: kTextDim, fontSize: 12)),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: () {
-                    Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => BusinessListPage(
-                        table: e.$2,
-                        searchKey: 'name',
-                      ),
-                    ));
-                  },
-                ))
-            .toList(),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: kPrimary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: kPrimary, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        style: TextStyle(
+                            color: kText,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text('共 $count 条记录',
+                        style: TextStyle(color: kTextDim, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: kTextDim, size: 22),
+            ],
+          ),
+        ),
       ),
     );
   }

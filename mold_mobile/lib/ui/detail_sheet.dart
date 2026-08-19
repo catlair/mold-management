@@ -1,8 +1,11 @@
 /// 记录详情：通用底部弹层（非螺丝表）+ 螺丝专属全屏详情页（含关联冲头/牙板）。
 library;
 
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:pdfx/pdfx.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -415,18 +418,33 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       return;
     }
     try {
-      final picked =
-          await ImagePicker().pickImage(source: ImageSource.gallery);
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
+      // 支持选择图片 / PDF 等任意文件（pdfx / file_picker 跨 Android + Web 可用）。
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        allowMultiple: false,
+        withData: true, // 直接拿字节，Android/Web 通用
+      );
+      final files = result?.files ?? const [];
+      if (files.isEmpty) return;
+      final picked = files.first;
+      final bytes = (picked.bytes != null && picked.bytes!.isNotEmpty)
+          ? picked.bytes!
+          : Uint8List(0);
+      if (bytes.isEmpty) {
+        _toast('无法读取所选文件');
+        return;
+      }
       if (!mounted) return;
+      final name = picked.name.isNotEmpty ? picked.name : 'attachment.pdf';
       _toast('正在上传…');
       await AttachmentService.instance.upload(
         screwSpecId: _screwId,
         bytes: bytes,
-        fileName: picked.name.isNotEmpty ? picked.name : 'attachment.png',
-        mimeType: picked.mimeType,
-        displayName: picked.name.isNotEmpty ? picked.name : '图片',
+        fileName: name,
+        mimeType: picked.extension != null
+            ? _mimeFromExt(picked.extension!)
+            : _mimeFromName(name),
+        displayName: name,
       );
       if (!mounted) return;
       _toast('上传成功');
@@ -435,6 +453,36 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       if (!mounted) return;
       _toast('上传失败：$e');
     }
+  }
+
+  /// 根据扩展名推断 MIME（上传时若无浏览器提供的类型）。
+  String _mimeFromExt(String ext) {
+    switch (ext.toLowerCase()) {
+      case 'pdf':
+        return 'application/pdf';
+      case 'png':
+        return 'image/png';
+      case 'jpg' || 'jpeg':
+        return 'image/jpeg';
+      case 'gif':
+        return 'image/gif';
+      case 'webp':
+        return 'image/webp';
+      default:
+        return 'application/octet-stream';
+    }
+  }
+
+  String _mimeFromName(String name) {
+    final i = name.lastIndexOf('.');
+    if (i < 0 || i == name.length - 1) return 'application/octet-stream';
+    return _mimeFromExt(name.substring(i + 1));
+  }
+
+  bool _isPdf(ScrewAttachmentMeta m) {
+    final mt = m.mimeType.toLowerCase();
+    if (mt.contains('pdf')) return true;
+    return m.fileName.toLowerCase().endsWith('.pdf');
   }
 
   Future<void> _deleteAttachment(ScrewAttachmentMeta meta) async {
@@ -466,6 +514,10 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   }
 
   void _viewAttachment(ScrewAttachmentMeta meta) {
+    if (_isPdf(meta)) {
+      _viewPdf(meta);
+      return;
+    }
     final url = AttachmentService.instance.publicUrl(meta);
     showDialog<void>(
       context: context,
@@ -477,6 +529,17 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
               InteractiveViewer(
                 child: Image.network(
                   url,
+                  // 加载动画占位，避免网络慢时白屏
+                  loadingBuilder: (_, child, progress) => progress == null
+                      ? child
+                      : _imageLoadingHint(),
+                  frameBuilder: (_, child, frame, wasSync) => wasSync
+                      ? child
+                      : AnimatedOpacity(
+                          opacity: frame == null ? 0 : 1,
+                          duration: const Duration(milliseconds: 250),
+                          child: child,
+                        ),
                   errorBuilder: (_, __, ___) => const Center(
                       child: Text('加载失败',
                           style: TextStyle(color: Colors.white))),
@@ -497,6 +560,94 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         ),
       ),
     );
+  }
+
+  /// PDF 全屏预览（pdfx 跨端渲染），下载/渲染期间显示加载动画，避免网络慢时白屏。
+  Future<void> _viewPdf(ScrewAttachmentMeta meta) async {
+    final url = AttachmentService.instance.publicUrl(meta);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => _PdfPreviewDialog(
+        url: url,
+        loader: _pdfLoader(),
+        errorFallback: _pdfError(),
+      ),
+    );
+  }
+
+  Widget _pdfLoader() => const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(strokeWidth: 3)),
+            SizedBox(height: 12),
+            Text('正在加载 PDF…',
+                style: TextStyle(color: Colors.white, fontSize: 13)),
+          ],
+        ),
+      );
+
+  Widget _pdfError({String msg = '加载失败'}) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.picture_as_pdf,
+                color: Colors.white54, size: 42),
+            const SizedBox(height: 10),
+            Text(msg, style: const TextStyle(color: Colors.white, fontSize: 13)),
+          ],
+        ),
+      );
+
+  /// 网络图片加载中的占位动画（避免白屏）。
+  Widget _imageLoadingHint() => Container(
+        color: Colors.black54,
+        alignment: Alignment.center,
+        child: const SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+                strokeWidth: 3, color: Colors.white)),
+      );
+
+  /// PDF 缩略图占位（不加载二进制，直接显示文件图标）。
+  Widget _pdfThumb() => Container(
+        width: 76,
+        height: 76,
+        color: Colors.red.shade50,
+        alignment: Alignment.center,
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.picture_as_pdf, color: Colors.red, size: 28),
+            SizedBox(height: 2),
+            Text('PDF',
+                style: TextStyle(color: Colors.red, fontSize: 10)),
+          ],
+        ),
+      );
+
+  /// PDF 列表缩略图：仅显示「已预渲染」的预览图（Image.network，即时+缓存）。
+  /// 不点击不加载/解析 PDF 本身（省流量）。无 thumbPath（历史 PDF）时只显示静态图标，
+  /// 点击后再实时加载全文档预览。
+  Widget _pdfThumbDisplay(ScrewAttachmentMeta m) {
+    final t = AttachmentService.instance.thumbUrl(m);
+    if (t.isNotEmpty) {
+      return Image.network(
+        t,
+        width: 76,
+        height: 76,
+        fit: BoxFit.cover,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : _pdfThumb(),
+        errorBuilder: (_, __, ___) => _pdfThumb(),
+      );
+    }
+    return _pdfThumb();
   }
 
   void _toast(String msg) {
@@ -623,28 +774,50 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
-                          child: url.isNotEmpty
-                              ? Image.network(
-                                  url,
-                                  width: 76,
-                                  height: 76,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Container(
-                                    width: 76,
-                                    height: 76,
-                                    color: kSurface,
-                                    alignment: Alignment.center,
-                                    child: const Icon(Icons.broken_image_outlined,
-                                        color: Colors.grey),
-                                  ),
-                                )
-                              : Container(
-                                  width: 76,
-                                  height: 76,
-                                  color: kSurface,
-                                  alignment: Alignment.center,
-                                  child: const Icon(Icons.image_outlined),
-                                ),
+                          child: _isPdf(m)
+                              ? _pdfThumbDisplay(m)
+                              : (url.isNotEmpty
+                                  ? Image.network(
+                                      url,
+                                      width: 76,
+                                      height: 76,
+                                      fit: BoxFit.cover,
+                                      // 加载动画占位，避免网络慢时白屏
+                                      loadingBuilder: (_, child, progress) =>
+                                          progress == null
+                                              ? child
+                                              : Container(
+                                                  width: 76,
+                                                  height: 76,
+                                                  color: kSurface,
+                                                  alignment: Alignment.center,
+                                                  child:
+                                                      const SizedBox(
+                                                    width: 20,
+                                                    height: 20,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                            strokeWidth: 2),
+                                                  ),
+                                                ),
+                                      errorBuilder: (_, __, ___) =>
+                                          Container(
+                                        width: 76,
+                                        height: 76,
+                                        color: kSurface,
+                                        alignment: Alignment.center,
+                                        child: const Icon(
+                                            Icons.broken_image_outlined,
+                                            color: Colors.grey),
+                                      ),
+                                    )
+                                  : Container(
+                                      width: 76,
+                                      height: 76,
+                                      color: kSurface,
+                                      alignment: Alignment.center,
+                                      child: const Icon(Icons.image_outlined),
+                                    )),
                         ),
                         const SizedBox(height: 4),
                         SizedBox(
@@ -1063,6 +1236,113 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       child: Text(text,
           style: TextStyle(
               color: color, fontSize: 12.5, fontWeight: FontWeight.w500)),
+    );
+  }
+}
+
+/// PDF 全屏预览弹窗：下载字节 → 打开文档 → pdfx 渲染，全程带加载动画，避免网络慢时白屏。
+class _PdfPreviewDialog extends StatefulWidget {
+  const _PdfPreviewDialog({
+    required this.url,
+    required this.loader,
+    required this.errorFallback,
+  });
+
+  final String url;
+  final Widget loader;
+  final Widget errorFallback;
+
+  @override
+  State<_PdfPreviewDialog> createState() => _PdfPreviewDialogState();
+}
+
+class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
+  PdfControllerPinch? _controller;
+  PdfDocument? _document;
+  Object? _error;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final bytes = await AttachmentService.instance.downloadBytes(widget.url);
+      if (!mounted || bytes.isEmpty) {
+        if (mounted) setState(() => _error = '文件为空');
+        return;
+      }
+      // 打开文档（跨 Android / Web）。
+      final doc = await PdfDocument.openData(bytes);
+      if (!mounted) {
+        await doc.close();
+        return;
+      }
+      _document = doc;
+      _controller = PdfControllerPinch(
+        document: Future.value(doc),
+        initialPage: 1,
+      );
+      setState(() {
+        _done = true;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    _document?.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: kSurface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          width: double.infinity,
+          height: double.infinity,
+          child: Stack(
+            children: [
+              if (_done && _controller != null)
+                PdfViewPinch(
+                  controller: _controller!,
+                  backgroundDecoration: BoxDecoration(color: kSurface),
+                  builders: PdfViewPinchBuilders<DefaultBuilderOptions>(
+                    options: const DefaultBuilderOptions(),
+                    documentLoaderBuilder: (_) => widget.loader,
+                    pageLoaderBuilder: (_) => widget.loader,
+                    errorBuilder: (_, __) => widget.errorFallback,
+                  ),
+                )
+              else if (_error != null)
+                widget.errorFallback
+              else
+                widget.loader,
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: Icon(Icons.close,
+                      color: _done ? kText : kTextDim),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

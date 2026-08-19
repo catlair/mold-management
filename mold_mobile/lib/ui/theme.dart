@@ -80,24 +80,25 @@ class ThemeController {
   static const String _kLight = 'light';
   static const String _kDark = 'dark';
 
-  ThemeMode _mode = ThemeMode.dark;
+  ThemeMode _mode = ThemeMode.system;
   ThemeMode get mode => _mode;
 
-  final ValueNotifier<ThemeMode> notifier = ValueNotifier<ThemeMode>(ThemeMode.dark);
+  final ValueNotifier<ThemeMode> notifier =
+      ValueNotifier<ThemeMode>(ThemeMode.system);
 
   /// 从本地偏好恢复上次选择。
   Future<void> load() async {
     try {
       final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(_kModeKey) ?? _kDark;
+      final raw = sp.getString(_kModeKey) ?? _kSystem;
       _mode = switch (raw) {
         _kLight => ThemeMode.light,
         _kSystem => ThemeMode.system,
-        _ => ThemeMode.dark,
+        _ => ThemeMode.system,
       };
       notifier.value = _mode;
     } catch (_) {
-      // 读取失败保持默认深色
+      // 读取失败保持默认（跟随系统）
     }
   }
 

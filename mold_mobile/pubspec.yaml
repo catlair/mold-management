@@ -31,6 +31,10 @@ dependencies:
   flutter_markdown: ^0.7.4
   # AI 助手：选择本地图片（多模态提问）
   image_picker: ^1.1.0
+  # 附件上传：选择任意文件（含 PDF）
+  file_picker: ^8.1.2
+  # 附件预览：PDF 跨端渲染（Android + Web）
+  pdfx: ^2.6.0
   # Web（PWA）IndexedDB 数据层（只读缓存）
   sembast_web: ^2.2.0
   # 在线状态监听（离线禁用写入）

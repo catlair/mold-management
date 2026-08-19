@@ -59,6 +59,8 @@ class SyncService extends ChangeNotifier {
   /// 从 Supabase 云端真源同步业务表到本地 SQLite。
   /// 云端为真源，本地为副本。默认使用内置配置（内部员工 App）。
   /// [credential] 可传入自定义凭据；[onProgress] 回调阶段信息。
+  /// [force] 为 true 时忽略增量水位，清空本地增量标记并整表全量重新拉取，
+  ///   用于怀疑本地数据与云端不一致、需要「强制刷新」的场景。
   ///
   /// 同步策略（增量优先）：
   /// - 无水位（首次）→ 全量拉取 + 整表替换（保留历史兼容）
@@ -67,6 +69,7 @@ class SyncService extends ChangeNotifier {
   Future<SupabasePullResult> syncFromSupabase({
     SupabaseCredential? credential,
     void Function(String stage)? onProgress,
+    bool force = false,
   }) async {
     final cred = credential ?? builtInSupabaseCredential;
     final progress = onProgress;
@@ -74,6 +77,10 @@ class SyncService extends ChangeNotifier {
     final client = SupabaseClient(cred);
 
     final sp = await _sp;
+    // 强制刷新：清空增量水位，退化为首次全量拉取 + 整表替换。
+    if (force) {
+      await sp.remove(_kLastSync);
+    }
     final watermark = sp.getString(_kLastSync);
     final incremental = watermark != null && watermark.isNotEmpty;
 
@@ -84,7 +91,9 @@ class SyncService extends ChangeNotifier {
     // 同步/替换前备份当前本地库（双保险，云端数据被误操作/损坏时可恢复）。
     await DbService.instance.backupLocalDb(keep: 10);
 
-    progress?.call(incremental ? '增量拉取云端变更…' : '拉取云端数据…');
+    progress?.call(
+        force ? '清空本地并全量拉取云端…'
+              : (incremental ? '增量拉取云端变更…' : '拉取云端数据…'));
     final sheetNames = kTableEn.keys.toList();
     var total = 0;
     // 记录本次同步中云端最新的 updated_at 作为新水位。

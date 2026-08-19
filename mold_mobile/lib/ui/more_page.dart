@@ -12,6 +12,8 @@ import 'login_page.dart';
 import '../main.dart' show HomeShell;
 import 'supabase_settings_page.dart';
 import 'theme.dart';
+import 'font_size.dart';
+import '../services/page_refresh_service.dart';
 
 class MorePage extends StatefulWidget {
   const MorePage({super.key});
@@ -155,6 +157,48 @@ class _MorePageState extends State<MorePage> {
                       color: kTextDim, size: 20),
                   onTap: _pickTheme,
                 ),
+                _divider(),
+                ListTile(
+                  leading: Icon(Icons.format_size_outlined, color: kPrimary),
+                  title: Text('字体大小',
+                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    '大字模式：${FontSizeController.instance.tier.label}（${_fontSizeDesc()}）',
+                    style: TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                  trailing: Icon(Icons.chevron_right,
+                      color: kTextDim, size: 20),
+                  onTap: _pickFontSize,
+                ),
+                _divider(),
+                ListTile(
+                  leading: Icon(Icons.refresh_rounded, color: kPrimary),
+                  title: Text('强制刷新数据',
+                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    '清空本地并从云端重新加载全部数据',
+                    style: TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                  trailing: Icon(Icons.chevron_right,
+                      color: kTextDim, size: 20),
+                  onTap: _forceRefresh,
+                ),
+                _divider(),
+                ListTile(
+                  leading: Icon(Icons.restart_alt, color: kPrimary),
+                  title: Text('强制刷新页面',
+                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    '清空浏览器缓存并重新加载前端（修复界面未更新）',
+                    style: TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                  trailing: Icon(Icons.chevron_right,
+                      color: kTextDim, size: 20),
+                  onTap: () {
+                    // Web 端整页 reload 绕开 HTTP 缓存；原生端软重绘。
+                    forceRefreshPage();
+                  },
+                ),
               ],
             ),
           ),
@@ -284,6 +328,77 @@ class _MorePageState extends State<MorePage> {
     }
   }
 
+  String _fontSizeDesc() {
+    final f = FontSizeController.instance.factor;
+    if (f <= 1.0) return '界面默认大小';
+    return '放大到约 ${(f * 100).round()}%';
+  }
+
+  Future<void> _pickFontSize() async {
+    final current = FontSizeController.instance.tier;
+    final tier = await showModalBottomSheet<FontSizeTier>(
+      context: context,
+      backgroundColor: kSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Text('字体大小',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('放大界面文字，方便阅读',
+                  style: TextStyle(fontSize: 12.5, color: kTextDim)),
+            ),
+            // 每个选项用对应缩放倍数预览文字，直观看到大小差异。
+            ...FontSizeTier.values.map((t) => _fontSizeOption(ctx, t, current)),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (tier != null) {
+      await FontSizeController.instance.setTier(tier);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Widget _fontSizeOption(
+      BuildContext ctx, FontSizeTier tier, FontSizeTier current) {
+    final selected = current == tier;
+    return ListTile(
+      leading: Icon(
+        selected ? Icons.radio_button_checked : Icons.radio_button_off,
+        color: selected ? kPrimary : kTextDim,
+      ),
+      title: Text(tier.label,
+          style: TextStyle(
+              color: kText,
+              // 选项标题按该档位倍数放大，直观预览效果。
+              fontSize: 16 * tier.factor,
+              fontWeight: FontWeight.w500)),
+      subtitle: Text(
+        '${_fontSizeTierDesc(tier)} · 约 ${(tier.factor * 100).round()}%',
+        style: TextStyle(color: kTextDim, fontSize: 12),
+      ),
+      onTap: () => Navigator.pop(ctx, tier),
+    );
+  }
+
+  String _fontSizeTierDesc(FontSizeTier tier) {
+    return switch (tier) {
+      FontSizeTier.standard => '界面默认大小',
+      FontSizeTier.large => '放大 25%',
+      FontSizeTier.xLarge => '放大 50%',
+    };
+  }
+
   Widget _themeOption(
       BuildContext ctx, ThemeMode mode, String label, ThemeMode current) {
     final selected = current == mode;
@@ -297,5 +412,133 @@ class _MorePageState extends State<MorePage> {
     );
   }
 
+  /// 设置页「强制刷新数据」：先二次确认，再弹出带进度的对话框，
+  /// 走 SyncService 全量重新拉取（清空本地增量水位）。
+  Future<void> _forceRefresh() async {
+    if (!_supabaseConfigured) {
+      _toast('未配置云端同步，无法强制刷新');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('强制刷新数据？'),
+        content: Text(
+          '将清空本地数据并从云端重新加载全部业务数据，'
+          '过程可能需要一些时间。确定继续吗？',
+          style: TextStyle(color: kText, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('刷新'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ForceRefreshDialog(),
+    );
+    if (!mounted) return;
+    _toast('已强制刷新完成');
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Widget _divider() => const Divider(height: 1, indent: 52);
+}
+
+/// 强制刷新进度对话框：显示实时阶段文案与转圈，完成后可关闭。
+class _ForceRefreshDialog extends StatefulWidget {
+  const _ForceRefreshDialog();
+
+  @override
+  State<_ForceRefreshDialog> createState() => _ForceRefreshDialogState();
+}
+
+class _ForceRefreshDialogState extends State<_ForceRefreshDialog> {
+  String _msg = '正在从云端重新加载全部数据…';
+  bool _finished = false;
+  bool _error = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  Future<void> _run() async {
+    try {
+      await SyncService.instance.syncFromSupabase(
+        force: true,
+        onProgress: (s) {
+          if (!mounted) return;
+          setState(() => _msg = s.startsWith('完成') ? '正在更新本地数据…' : s);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _finished = true;
+        _msg = '本地数据已与云端一致';
+      });
+    } catch (e) {
+      await ErrorLog.instance.write('force-sync', e);
+      if (!mounted) return;
+      setState(() {
+        _error = true;
+        _msg = '$e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = !_finished && !_error;
+    return AlertDialog(
+      title: const Text('强制刷新'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            active
+                ? Icons.cloud_sync
+                : (_error ? Icons.error_outline : Icons.check_circle_outline),
+            color: active ? kPrimary : (_error ? kWarn : kPrimary),
+            size: 30,
+          ),
+          const SizedBox(height: 10),
+          if (active)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+            ),
+          Text(_msg,
+              style: TextStyle(color: kText, fontSize: 13.5),
+              textAlign: TextAlign.center),
+        ],
+      ),
+      actions: [
+        if (!active)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+      ],
+    );
+  }
 }

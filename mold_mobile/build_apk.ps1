@@ -36,6 +36,9 @@ $args = @("build", "apk", "--release",
 $vLine = Select-String -Path "C:/Users/Administrator/mold-management/mold_mobile/pubspec.yaml" -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
 if ($vLine) {
     $appVer = $vLine.Matches[0].Groups[1].Value
+    # 追加 git 短哈希，便于「关于」页区分构建来源（建议打包前先 commit，哈希才准确对应改动）。
+    $gitHash = (& git rev-parse --short HEAD 2>$null)
+    if ($gitHash) { $appVer = "$appVer-$gitHash" }
     $args += "--dart-define=APP_VERSION=$appVer"
     Write-Host "inject APP_VERSION=$appVer"
 }

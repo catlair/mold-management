@@ -1673,38 +1673,64 @@ fn sync_from_cloud(
 /// 启动时自动从云端拉取最新数据（桌面端为主端，上云即实时同步）。
 /// 安全策略：先重放本地待推送队列（outbox），仅当本地改动已全部上云
 /// （pending == 0）才拉取合并；否则本地有未同步的改动，跳过拉取防覆盖丢失。
-fn auto_pull_supabase(file_path: &str) {
+///
+/// 同步期间通过 `sync-status` 事件向前端广播状态，使界面显示「正在从云端同步」提示，
+/// 避免用户误以为需要手动点击同步（与移动端登录后自动加载提示一致）。
+/// 事件载荷：{"status":"syncing"|"done"|"skipped"|"error", "message": "…"}
+fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
     let Some(client) = supabase::global() else {
         return;
     };
     if !client.is_configured() {
         return;
     }
+    // 通知前端：启动自动同步开始。
+    let _ = app.emit(
+        "sync-status",
+        json!({ "status": "syncing", "message": "正在从云端同步数据…" }),
+    );
     // 先补推本地未上云的改动。
-    match outbox::retry_all(file_path) {
+    let skip = match outbox::retry_all(file_path) {
         Ok((_, remain)) if remain > 0 => {
             eprintln!("启动自动同步跳过：仍有 {} 条本地改动未推送云端，防止拉取覆盖丢失。", remain);
-            return;
+            Some(format!("本地有 {} 条改动未推送，已跳过拉取以防覆盖", remain))
         }
-        Ok(_) => {}
+        Ok(_) => None,
         Err(error) => {
             eprintln!("启动自动同步失败（outbox 重放错误）: {}", error);
-            return;
+            Some(format!("本地改动重放失败：{}", error))
         }
+    };
+    if let Some(msg) = skip {
+        let _ = app.emit(
+            "sync-status",
+            json!({ "status": "skipped", "message": msg }),
+        );
+        return;
     }
     // 本地改动已全部上云，从云端增量拉取最新数据合并到本地。
-    match sync_from_cloud(&client, file_path) {
+    let done = match sync_from_cloud(&client, file_path) {
         Ok(result) => {
             eprintln!(
                 "启动自动同步完成：共 {} 行，增量模式 {}",
                 result["total"],
                 result["incremental"]
             );
+            format!(
+                "已从云端同步 {} 行数据",
+                result["total"].as_u64().unwrap_or(0)
+            )
         }
         Err(error) => {
             eprintln!("启动自动同步拉取失败（云端不可用），保留本地数据: {}", error);
+            format!("云端拉取失败，保留本地数据：{}", error)
         }
-    }
+    };
+    // 通知前端：同步结束（前端据此隐藏提示）。
+    let _ = app.emit(
+        "sync-status",
+        json!({ "status": "done", "message": done }),
+    );
 }
 
 /// 重放本地待推送队列（outbox）：上次云端推送失败的变更在此补推。
@@ -4150,7 +4176,7 @@ pub fn run() {
                         std::thread::sleep(std::time::Duration::from_secs(2));
                         if let Some(state) = app.try_state::<AppState>() {
                             let fp = state.file_path.lock().unwrap().clone();
-                            auto_pull_supabase(&fp);
+                            auto_pull_supabase(&app, &fp);
                         }
                     });
                 }

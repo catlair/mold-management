@@ -429,8 +429,8 @@ class _PunchCard extends StatelessWidget {
   }
 
   Widget _kv(String label, String value, {Color? color, bool bold = false}) {
-    return RichText(
-      text: TextSpan(
+    return Text.rich(
+      TextSpan(
         children: [
           TextSpan(
               text: '$label ',

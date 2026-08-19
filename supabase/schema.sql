@@ -528,6 +528,7 @@ create table if not exists public.attachments_meta (
     "annotations"    jsonb default '[]'::jsonb,
     "sortOrder"      integer default 0,
     "createdAt"      text,
+    "thumb_path"     text,
     "updated_at"     timestamptz not null default now()
 );
 create index if not exists idx_att_meta_screw on public.attachments_meta("screwSpecId");

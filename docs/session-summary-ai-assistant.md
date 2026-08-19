@@ -116,4 +116,19 @@ ALTER TABLE public.die_screw_rel ADD COLUMN IF NOT EXISTS "isPrimary" boolean no
 - 端到端验证通过：authenticated 上传二进制（200）、写元数据（201）、读清单（成功）。
 - 已部署 CF（`cy.thefish.icu`，版本 a9a0be4a）。
 
+## PDF 附件优化：预渲染缩略图 + 删除同步清理（2026-08-19）
+
+**背景**：上一轮已实现 PDF 上传/预览（pdfx + Supabase）。本轮在「PDF 预览图」基础上继续优化：删除/修改同步处理缩略图；PDF 不点击不加载只显示预览图；预览图压缩省流量。
+
+**改动**：
+- `attachment_service.dart`：`upload()` 检测 PDF 后调 `_renderAndUploadThumb()`（320px JPEG 首页缩略图，路径 `{id}.thumb.jpg`）写 `thumb_path`；`delete()` 同步删原文件 + `.thumb.jpg`；新增 `thumbUrl()` / `downloadBytes()`；`ScrewAttachmentMeta` 加 `thumbPath`（读 `thumb_path`）。
+- `detail_sheet.dart`：移除实时解析的 `_PdfThumbWidget`；列表 PDF 走 `_pdfThumbDisplay()`（有 thumbUrl 用 `Image.network` 回退 `_pdfThumb()`，无则直接占位，不实时加载）；`_viewPdf`/`_PdfPreviewDialog` 用 `PdfControllerPinch`+`PdfViewPinch`；图片加 `loadingBuilder`+`frameBuilder` 渐显防白屏。
+- `cf/attachments/worker.js`：DELETE 改为 `Promise.allSettled([bucket.delete(key), bucket.delete(key+'.thumb.jpg'), bucket.delete(key+'.thumb.png')])`。
+- `supabase/schema.sql` + `migrate_attachment_thumb.sql`：`attachments_meta` 加 `thumb_path text`（已云端执行）。
+- `build_apk.ps1` / `build_pwa.ps1`：注入 `APP_VERSION` 追加 git 短哈希。
+
+**完整执行记录**：见 `docs/features/pdf-attachments-2026-08-19.md`（含详细时间 + git hash + 构建/部署步骤）。
+
+**提交与部署**：2026-08-19 提交并推送到 `origin/feat/pwa`，随后 `wrangler deploy` 主站 `cy.thefish.icu` + attachments worker。
+
 **经验**：Management API 的 `/database/query` 端点用 **curl 可通**（HTTP 201），但 Python urllib 被 CF 指纹拦截（403 1010）；多行 SQL 需转成单行或用 Python 写 JSON 到临时文件再 `curl --data-binary @file`。
