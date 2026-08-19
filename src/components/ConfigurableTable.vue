@@ -1,32 +1,10 @@
 <template>
-  <component
-    :is="component"
-    v-if="visible"
-    v-bind="forwardedProps"
-    :field="resolvedField"
-    :col-id="resolvedColumnId"
-    :title="attrs.title"
-    :sortable="sortable"
-    :width="resolvedWidth"
-    :resizable="resizable"
-    :filters="resolvedFilters"
-    :filter-method="resolvedFilterMethod"
-  >
-    <template v-if="$slots.default" #default="slotProps">
-      <slot v-bind="slotProps" />
-    </template>
-    <!-- vxe v4 表头 slot 名为 title（v3 为 header），两者都透传 -->
-    <template v-if="$slots.title" #title>
-      <slot name="title" />
-    </template>
-    <template v-if="$slots.header" #header>
-      <slot name="header" />
-    </template>
-  </component>
+  <!-- 本组件不渲染任何 DOM，仅作为列配置声明组件，把列配置注册到父级 ConfigurableVxeTable -->
+  <template v-if="false"></template>
 </template>
 
 <script setup lang="ts">
-import { computed, inject, useAttrs, type Ref } from 'vue'
+import { computed, inject, useAttrs, useSlots, onMounted, type Ref } from 'vue'
 import { tableDefinitionMap } from '../config/tableCatalog'
 import { useTablePreferences } from '../composables/useTablePreferences'
 import { exactFilter } from '../utils/tableFilters'
@@ -36,16 +14,27 @@ interface TablePreferenceContext {
   data: Ref<any[]>
 }
 
+interface RegisteredColumn {
+  colKey: string
+  title: string
+  width?: string | number
+  minWidth?: string | number
+  sortable?: boolean | Function
+  fixed?: string
+  className?: string
+  thClassName?: string
+  cell?: (params: any) => any
+  resizable?: boolean
+}
+
 const props = withDefaults(defineProps<{
   tableId?: string
   columnId?: string
-  component?: string
   sortable?: boolean
   filters?: Array<{ label: string; value: unknown }>
   filterMethod?: (params: any) => boolean
   resizable?: boolean
 }>(), {
-  component: 'vxe-column',
   sortable: false,
   filters: () => [],
   filterMethod: undefined,
@@ -53,7 +42,10 @@ const props = withDefaults(defineProps<{
 })
 
 const attrs = useAttrs()
+const slots = useSlots()
 const context = inject<TablePreferenceContext | null>('tablePreferenceContext', null)
+const register = inject<((col: RegisteredColumn) => void) | null>('registerTableColumn', null)
+
 const resolvedTableId = computed(() => props.tableId || context?.tableId.value || '')
 const resolvedColumnId = computed(() => props.columnId || String(attrs.field || attrs.title || ''))
 const resolvedField = computed(() => String(attrs.field || resolvedColumnId.value))
@@ -62,26 +54,47 @@ const { getColumnPreference } = useTablePreferences()
 const isConfigured = computed(() => Boolean(resolvedTableId.value && tableDefinitionExists(resolvedTableId.value)))
 const preference = computed(() => getColumnPreference(resolvedTableId.value, resolvedColumnId.value))
 const visible = computed(() => !isConfigured.value || preference.value.visible !== false)
-const sortable = computed(() => isConfigured.value ? preference.value.sortable : props.sortable)
-const filterable = computed(() => isConfigured.value ? Boolean(preference.value.filterable) : props.filters.length > 0)
+const columnSortable = computed(() => isConfigured.value ? preference.value.sortable : props.sortable)
+const columnFilterable = computed(() => isConfigured.value ? Boolean(preference.value.filterable) : props.filters.length > 0)
 const resolvedWidth = computed(() => preference.value.width ?? attrs.width)
-const resizable = computed(() => {
+const columnResizable = computed(() => {
   if (props.resizable !== undefined) return props.resizable
   return resolvedColumnId.value !== '操作'
 })
-const resolvedFilters = computed(() => {
-  if (!filterable.value) return undefined
-  if (props.filters.length) return props.filters
-  const field = String(attrs.field || resolvedColumnId.value)
-  const values = [...new Set((context?.data.value || []).map(row => row?.[field]).filter(value => value !== '' && value != null))]
-  return values.map(value => ({ label: String(value), value }))
-})
-const resolvedFilterMethod = computed(() => filterable.value && resolvedFilters.value?.length
-  ? (props.filterMethod || exactFilter)
-  : undefined)
-const forwardedProps = computed(() => attrs)
 
-function tableDefinitionExists(tableId: string) {
-  return tableDefinitionMap.has(tableId)
+// 生成 TDesign 列配置并注册到父级
+function buildColumn(): RegisteredColumn | null {
+  if (!visible.value) return null
+
+  const field = resolvedField.value
+  const title = String(attrs.title || field || '')
+  const colKey = field || title
+
+  const column: RegisteredColumn = {
+    colKey,
+    title,
+    resizable: columnResizable.value,
+  }
+
+  if (resolvedWidth.value != null) column.width = resolvedWidth.value
+  if (attrs.minWidth != null) column.minWidth = String(attrs.minWidth)
+  if (columnSortable.value) column.sortable = true
+  if (attrs.fixed === 'right' || attrs.className?.includes?.('operation-column')) {
+    column.fixed = 'right'
+  }
+  if (typeof attrs.className === 'string') column.className = attrs.className
+  if (typeof attrs.headerClassName === 'string') column.thClassName = attrs.headerClassName
+
+  // 单元格渲染：把 #default 插槽包装成 cell 函数（作用域 { row }）
+  if (slots.default) {
+    column.cell = ({ row }: any) => slots.default!({ row } as any)[0] ?? null
+  }
+
+  return column
 }
+
+onMounted(() => {
+  const col = buildColumn()
+  if (col) register?.(col)
+})
 </script>
