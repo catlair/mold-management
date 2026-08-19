@@ -38,3 +38,15 @@
   - Worker Version ID：`cab03a6b-a40a-4e73-a317-01177169a52a`。
   - 提交哈希：**3261e9c5**（docs 记录）。
 - 待用户 Web 端实测：① PDF 可正常浏览（pdf.js canvas）；② Web 上传 PDF 生成缩略图；③ txt 等类型被上传选择器拦截。
+
+## 后续修复与发布（同日）
+- 2026-08-19（预览去阴影）：用户反馈点击 PDF 预览的深蓝遮罩太暗看不清缩略图。
+  - 修改 `lib/ui/pdf_preview_web.dart`：`PdfPreviewWebWidget` 加载期间**清晰显示**已生成缩略图，仅底部加半透明黑条「正在加载 PDF…」+ 小转圈，不遮挡画面；解析成功（`_ready`）无缝切到完整预览。同步给非 Web 的 `pdf_preview_stub.dart` 加 `thumbUrl` 参数（否则 APK 编译失败）。
+  - 提交哈希：**34cd7bff**（`fix(web): 预览去深蓝遮罩…修复 + 构建 APK`）。
+- 2026-08-19（APK 体积修复 + 正确打包）：用户指出 APK 57.7MB 异常大。
+  - 根因：`flutter build apk` 默认打 **fat APK**，含 x86_64 / armeabi-v7a / arm64-v8a 三套原生库（三个 `libflutter.so`+`libapp.so` ≈ 40MB 冗余）。
+  - **正确做法**：必须用 `build_apk.ps1 --arm64`（注入 `.dev` 的 Supabase 配置 + `--target-platform=android-arm64`），而非裸 `flutter build apk`（裸打出的 APK 云端地址为空，装上报「没有路径 rest/v1/...」，见 docs 血泪教训）。
+  - 重新打包：`build_apk.ps1 --arm64` → `build/app/outputs/flutter-apk/app-release.apk`，**20.2MB，仅 arm64-v8a**，配置已注入。
+  - GitHub release `v0.1.9`：上传 `mold-management-arm64.apk`（20.2MB），并**删除**昨天误打的旧 `app-release.apk`（57.7MB fat APK）。release 现仅含正确 APK。
+  - 本地临时副本 `mold_mobile/mold-management-arm64.apk` 已清理。
+  - 注：App 版本仍为 `0.1.9+4`（本次仅 Web 预览优化 + 打包修正，未升版本号）。
