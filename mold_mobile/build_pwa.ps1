@@ -128,7 +128,7 @@ $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString()
 $idxHtml = Join-Path $webAbs "index.html"
 if (Test-Path $idxHtml) {
     $html = [System.IO.File]::ReadAllText($idxHtml)
-    $html = [regex]::Replace($html, 'src="(main\.dart\.js|flutter\.js|flutter_bootstrap\.js|custom_bootstrap\.js)"', 'src="$1?v=' + $ts + '"')
+    $html = [regex]::Replace($html, 'src="(main\.dart\.js|flutter\.js|flutter_bootstrap\.js|custom_bootstrap\.js|pdf\.min\.js|pdfjs_helper\.js)"', 'src="$1?v=' + $ts + '"')
     [System.IO.File]::WriteAllText($idxHtml, $html, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("cache-busted entry scripts in index.html with ?v=" + $ts)
 }

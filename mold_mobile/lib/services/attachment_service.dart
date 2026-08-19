@@ -17,6 +17,7 @@ import 'package:pdfx/pdfx.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_service.dart';
+import 'web_pdf.dart';
 
 const String kAttachmentBucket = 'mold-attachments';
 
@@ -165,6 +166,29 @@ class AttachmentService {
   /// 返回相对路径；任意失败返回空串。
   Future<String> _renderAndUploadThumb(
       String screwSpecId, String attachmentId, Uint8List pdfBytes) async {
+    // Web 端：pdfx 的 canvas 渲染不可靠，改用 pdf.js 前端渲染首页缩略图。
+    if (kIsWeb) {
+      try {
+        final thumb = await WebPdf.renderThumb(pdfBytes, width: 320);
+        if (thumb != null && thumb.isNotEmpty) {
+          final thumbPath =
+              '${_storagePath(screwSpecId, attachmentId)}.thumb.jpg';
+          await Supabase.instance.client.storage
+              .from(kAttachmentBucket)
+              .uploadBinary(
+                thumbPath,
+                thumb,
+                fileOptions: const FileOptions(
+                    contentType: 'image/jpeg', upsert: true),
+              );
+          return thumbPath;
+        }
+      } catch (_) {
+        return '';
+      }
+      return '';
+    }
+    // 移动端：沿用 pdfx 原生渲染（Android 上稳定）。
     final doc = await PdfDocument.openData(pdfBytes);
     try {
       final page = await doc.getPage(1);

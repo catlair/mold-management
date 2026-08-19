@@ -4,6 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
 
@@ -11,6 +12,7 @@ import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../services/attachment_service.dart';
 import '../services/auth_service.dart';
+import 'pdf_preview.dart';
 import 'theme.dart';
 import 'widgets/tolerance_text.dart';
 
@@ -420,7 +422,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     try {
       // 支持选择图片 / PDF 等任意文件（pdfx / file_picker 跨 Android + Web 可用）。
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.any,
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp'],
         allowMultiple: false,
         withData: true, // 直接拿字节，Android/Web 通用
       );
@@ -568,11 +571,43 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => _PdfPreviewDialog(
-        url: url,
-        loader: _pdfLoader(),
-        errorFallback: _pdfError(),
-      ),
+      builder: (ctx) {
+        if (kIsWeb) {
+          return Dialog(
+            backgroundColor: kSurface,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: double.infinity,
+                height: double.infinity,
+                child: Stack(
+                  children: [
+                    PdfPreviewWebWidget(
+                      url: url,
+                      loader: _pdfLoader(),
+                      errorFallback: _pdfError(),
+                    ),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: Icon(Icons.close, color: kText),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+        return _PdfPreviewDialog(
+          url: url,
+          loader: _pdfLoader(),
+          errorFallback: _pdfError(),
+        );
+      },
     );
   }
 
