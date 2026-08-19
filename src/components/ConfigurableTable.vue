@@ -7,7 +7,6 @@
 import { computed, inject, useAttrs, useSlots, onMounted, type Ref } from 'vue'
 import { tableDefinitionMap } from '../config/tableCatalog'
 import { useTablePreferences } from '../composables/useTablePreferences'
-import { exactFilter } from '../utils/tableFilters'
 
 interface TablePreferenceContext {
   tableId: Ref<string | undefined>
@@ -51,12 +50,12 @@ const resolvedColumnId = computed(() => props.columnId || String(attrs.field || 
 const resolvedField = computed(() => String(attrs.field || resolvedColumnId.value))
 const { getColumnPreference } = useTablePreferences()
 
-const isConfigured = computed(() => Boolean(resolvedTableId.value && tableDefinitionExists(resolvedTableId.value)))
+const isConfigured = computed(() => Boolean(resolvedTableId.value && tableDefinitionMap.has(resolvedTableId.value)))
 const preference = computed(() => getColumnPreference(resolvedTableId.value, resolvedColumnId.value))
 const visible = computed(() => !isConfigured.value || preference.value.visible !== false)
 const columnSortable = computed(() => isConfigured.value ? preference.value.sortable : props.sortable)
-const columnFilterable = computed(() => isConfigured.value ? Boolean(preference.value.filterable) : props.filters.length > 0)
-const resolvedWidth = computed(() => preference.value.width ?? attrs.width)
+// 列过滤能力已由父级 ConfigurableVxeTable 通过 tableFilters 处理，此处仅保留 sortable/可见性控制
+const resolvedWidth = computed(() => preference.value.width ?? (typeof attrs.width === 'string' || typeof attrs.width === 'number' ? attrs.width : undefined))
 const columnResizable = computed(() => {
   if (props.resizable !== undefined) return props.resizable
   return resolvedColumnId.value !== '操作'
@@ -77,12 +76,14 @@ function buildColumn(): RegisteredColumn | null {
   }
 
   if (resolvedWidth.value != null) column.width = resolvedWidth.value
-  if (attrs.minWidth != null) column.minWidth = String(attrs.minWidth)
+  const minWidth = typeof attrs.minWidth === 'string' || typeof attrs.minWidth === 'number' ? attrs.minWidth : undefined
+  if (minWidth != null) column.minWidth = String(minWidth)
   if (columnSortable.value) column.sortable = true
-  if (attrs.fixed === 'right' || attrs.className?.includes?.('operation-column')) {
+  const classNameStr = typeof attrs.className === 'string' ? attrs.className : ''
+  if (attrs.fixed === 'right' || classNameStr.includes('operation-column')) {
     column.fixed = 'right'
   }
-  if (typeof attrs.className === 'string') column.className = attrs.className
+  if (classNameStr) column.className = classNameStr
   if (typeof attrs.headerClassName === 'string') column.thClassName = attrs.headerClassName
 
   // 单元格渲染：把 #default 插槽包装成 cell 函数（作用域 { row }）

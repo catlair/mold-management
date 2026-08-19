@@ -26,7 +26,7 @@
 
 <script setup lang="ts">
 import { ref, computed, provide, toRef, onMounted, nextTick } from 'vue'
-import { resolveColumnResize, useTablePreferences } from '../composables/useTablePreferences'
+import { useTablePreferences } from '../composables/useTablePreferences'
 
 const props = withDefaults(defineProps<{
   tableId?: string

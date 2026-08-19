@@ -360,7 +360,7 @@ function flatIndex(gi: number | string, ii: number | string): number {
 /** 总结果数 */
 const totalResults = computed(() => groups.value.reduce((sum, g) => sum + g.items.length, 0))
 
-function onInputKeydown(value: string, context: { e: KeyboardEvent }) {
+function onInputKeydown(_value: string, context: { e: KeyboardEvent }) {
   const e = context.e
   if (totalResults.value === 0) return
   if (e.key === 'ArrowDown') {

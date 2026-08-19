@@ -1,4 +1,4 @@
-import { NotificationPlugin } from 'tdesign-vue-next'
+import { NotifyPlugin } from 'tdesign-vue-next'
 
 export interface NamedError {
   label: string
@@ -79,7 +79,7 @@ function notifyOnce(title: string, message: string) {
     if (now - time > 10_000) recentNotifications.delete(storedKey)
   }
 
-  NotificationPlugin.error({
+  NotifyPlugin.error({
     title,
     content: message,
     duration: 12_000,

@@ -1,32 +1,34 @@
 <template>
   <div class="page-container" :class="{ 'is-fullscreen': isFullscreen }">
-    <el-card>
+    <t-card>
       <template #header>
         <div class="card-header">
-          <el-icon><SetUp /></el-icon>
+          <t-icon name="tools" />
           <span>冲头管理</span>
           <div class="header-right">
-              <el-button @click="askAgent">问 AI</el-button>
-            <el-button @click="openPrint">
-              <el-icon><Printer /></el-icon>
+              <t-button @click="askAgent">问 AI</t-button>
+            <t-button variant="outline" @click="openPrint">
+              <template #icon><t-icon name="printer" /></template>
               打印
-            </el-button>
-            <el-button type="primary" @click="handleAdd">
-              <el-icon><Plus /></el-icon>
+            </t-button>
+            <t-button theme="primary" @click="handleAdd">
+              <template #icon><t-icon name="add" /></template>
               添加冲头
-            </el-button>
-            <el-input v-model="tableSearch" placeholder="筛选当前表格..." prefix-icon="Search" clearable size="default" class="header-search-input" />
+            </t-button>
+            <t-input v-model="tableSearch" placeholder="筛选当前表格..." clearable class="header-search-input">
+              <template #prefix-icon><t-icon name="search" /></template>
+            </t-input>
             <FullscreenToggle />
           </div>
         </div>
       </template>
 
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="冲头信息" name="info">
+      <t-tabs v-model="activeTab">
+        <t-tab-panel value="info" label="冲头信息">
            <DataTable v-model:search="tableSearch" :hide-search="true" table-id="punch.info" :data="punchList" :loading="loading">
             <ConfigurableTable field="name" title="名称" width="160" sortable>
               <template #default="{ row }">
-                <el-link type="primary" :underline="false" @click="showLinkedScrews(row)">{{ row.name }}</el-link>
+                <t-link theme="primary" hover="color" @click="showLinkedScrews(row)">{{ row.name }}</t-link>
               </template>
             </ConfigurableTable>
             <ConfigurableTable field="spec" title="规格" width="80" sortable />
@@ -35,31 +37,31 @@
             <ConfigurableTable field="currentStock" title="当前库存" width="100" sortable />
             <ConfigurableTable field="status" title="库存状态" width="100" sortable>
               <template #default="{ row }">
-                <el-tag v-if="row.status" :type="row.status === '需入库' ? 'danger' : 'success'" effect="dark" round size="small">
+                <t-tag v-if="row.status" :theme="row.status === '需入库' ? 'danger' : 'success'" variant="dark" shape="round" size="small">
                   {{ row.status }}
-                </el-tag>
+                </t-tag>
               </template>
             </ConfigurableTable>
             <ConfigurableTable field="remark" title="备注" min-width="120" />
             <ConfigurableTable title="操作" :width="allowDelete ? 160 : 90" class-name="operation-column" header-class-name="operation-column">
               <template #default="{ row }">
-                <el-button size="small" @click="handleEdit(row)">编辑</el-button>
-                <el-button size="small" type="danger" v-if="allowDelete" @click="handleDelete(row)">删除</el-button>
+                <t-button size="small" variant="text" theme="primary" @click="handleEdit(row)">编辑</t-button>
+                <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
               </template>
             </ConfigurableTable>
           </DataTable>
-        </el-tab-pane>
+        </t-tab-panel>
 
-        <el-tab-pane label="入库记录" name="order" class="record-pane">
+        <t-tab-panel value="order" label="入库记录">
           <div class="tab-header">
             <div class="record-heading">
               <div class="record-heading__title">入库记录</div>
               <div class="record-heading__count">共 {{ orderList.length }} 条</div>
             </div>
-            <el-button type="primary" size="small" @click="showOrderDialog = true">新增入库</el-button>
+            <t-button theme="primary" size="small" @click="showOrderDialog = true">新增入库</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="punch.order" class="record-table" :data="orderPaginated" border round stripe show-header-overflow="tooltip" style="width: 100%">
+            <ConfigurableVxeTable table-id="punch.order" class="record-table" :data="orderPaginated" style="width: 100%">
               <ConfigurableTable title="冲头" width="26%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getPunchName(row.punchId) }}
@@ -72,28 +74,27 @@
             </ConfigurableVxeTable>
           </div>
           <div class="record-pagination-bar">
-            <el-pagination
-              v-model:current-page="orderCurrentPage"
+            <t-pagination
+              v-model:current="orderCurrentPage"
               v-model:page-size="orderPageSize"
-              :page-sizes="[10, 20, 50]"
+              :page-size-options="[{ value: 10, label: '10 条/页' }, { value: 20, label: '20 条/页' }, { value: 50, label: '50 条/页' }]"
               :total="orderList.length"
-              layout="total, sizes, prev, pager, next"
-              small
+              :show-jumper="true"
               class="record-pagination"
             />
           </div>
-        </el-tab-pane>
+        </t-tab-panel>
 
-        <el-tab-pane label="领用记录" name="use" class="record-pane">
+        <t-tab-panel value="use" label="领用记录">
           <div class="tab-header">
             <div class="record-heading">
               <div class="record-heading__title">领用记录</div>
               <div class="record-heading__count">共 {{ useList.length }} 条</div>
             </div>
-            <el-button type="primary" size="small" @click="showUseDialog = true">新增领用</el-button>
+            <t-button theme="primary" size="small" @click="showUseDialog = true">新增领用</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="punch.use" class="record-table" :data="usePaginated" border round stripe show-header-overflow="tooltip" style="width: 100%">
+            <ConfigurableVxeTable table-id="punch.use" class="record-table" :data="usePaginated" style="width: 100%">
               <ConfigurableTable title="冲头" width="26%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getPunchName(row.punchId) }}
@@ -106,28 +107,27 @@
             </ConfigurableVxeTable>
           </div>
           <div class="record-pagination-bar">
-            <el-pagination
-              v-model:current-page="useCurrentPage"
+            <t-pagination
+              v-model:current="useCurrentPage"
               v-model:page-size="usePageSize"
-              :page-sizes="[10, 20, 50]"
+              :page-size-options="[{ value: 10, label: '10 条/页' }, { value: 20, label: '20 条/页' }, { value: 50, label: '50 条/页' }]"
               :total="useList.length"
-              layout="total, sizes, prev, pager, next"
-              small
+              :show-jumper="true"
               class="record-pagination"
             />
           </div>
-        </el-tab-pane>
+        </t-tab-panel>
 
-        <el-tab-pane label="螺丝规格关联" name="link" class="association-pane">
+        <t-tab-panel value="link" label="螺丝规格关联">
           <div class="tab-header">
             <div class="record-heading">
               <div class="record-heading__title">螺丝规格关联</div>
               <div class="record-heading__count">共 {{ linkList.length }} 条</div>
             </div>
-            <el-button type="primary" size="small" @click="showLinkDialog = true">新增关联</el-button>
+            <t-button theme="primary" size="small" @click="showLinkDialog = true">新增关联</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="punch.link" class="record-table" :data="linkPaginated" border round stripe show-header-overflow="tooltip" style="width: 100%">
+            <ConfigurableVxeTable table-id="punch.link" class="record-table" :data="linkPaginated" style="width: 100%">
               <ConfigurableTable title="冲头" width="28%" min-width="220">
                 <template #default="{ row }">
                   {{ getPunchName(row.punchId) }}
@@ -141,25 +141,24 @@
               <ConfigurableTable field="remark" title="备注" width="27%" min-width="200" />
               <ConfigurableTable title="操作" width="15%" min-width="120" class-name="operation-column" header-class-name="operation-column">
                 <template #default="{ row }">
-                  <el-button size="small" type="danger" v-if="allowDelete" @click="handleDeleteLink(row)">删除</el-button>
+                  <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteLink(row)">删除</t-button>
                 </template>
               </ConfigurableTable>
             </ConfigurableVxeTable>
           </div>
           <div class="record-pagination-bar">
-            <el-pagination
-              v-model:current-page="linkCurrentPage"
+            <t-pagination
+              v-model:current="linkCurrentPage"
               v-model:page-size="linkPageSize"
-              :page-sizes="[10, 20, 50]"
+              :page-size-options="[{ value: 10, label: '10 条/页' }, { value: 20, label: '20 条/页' }, { value: 50, label: '50 条/页' }]"
               :total="linkList.length"
-              layout="total, sizes, prev, pager, next"
-              small
+              :show-jumper="true"
               class="record-pagination"
             />
           </div>
-        </el-tab-pane>
-      </el-tabs>
-    </el-card>
+        </t-tab-panel>
+      </t-tabs>
+    </t-card>
 
     <!-- 关联螺丝对话框 -->
     <RelatedDataDialog
@@ -167,7 +166,7 @@
       :title="`关联螺丝 · ${linkedPunchName}`"
       description="查看当前冲头适用的螺丝规格"
     >
-      <ConfigurableVxeTable table-id="punch.linked-screws" :data="linkedScrews" border round stripe style="width: 100%" :loading="linkedLoading">
+      <ConfigurableVxeTable table-id="punch.linked-screws" :data="linkedScrews" style="width: 100%" :loading="linkedLoading">
         <ConfigurableTable field="name" title="螺丝名称" width="150" sortable />
         <ConfigurableTable field="headType" title="头型" width="100" />
         <ConfigurableTable field="threadType" title="牙型" width="100" />
@@ -202,38 +201,36 @@ mode="print"
     />
 
     <!-- 添加/编辑对话框 -->
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑冲头' : '添加冲头'" width="500px">
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="80px">
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="form.name" />
-        </el-form-item>
-        <el-form-item label="规格" prop="spec">
-          <el-select
+    <t-dialog v-model:visible="dialogVisible" :header="isEdit ? '编辑冲头' : '添加冲头'" width="500px">
+      <t-form ref="formRef" :data="form" :rules="formRules" :label-width="80" :label-align="'right'">
+        <t-form-item label="名称" name="name">
+          <t-input v-model="form.name" />
+        </t-form-item>
+        <t-form-item label="规格" name="spec">
+          <t-select
             v-model="form.spec"
             filterable
-            allow-create
-            default-first-option
+            creatable
             placeholder="请选择或输入规格"
             style="width: 100%"
           >
-            <el-option v-for="item in specOptions" :key="item" :label="item" :value="item" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="材质">
-          <el-input v-model="form.material" />
-        </el-form-item>
-        <el-form-item label="安全库存">
-          <el-input-number v-model="form.safetyStock" :min="0" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" type="textarea" :rows="2" />
-        </el-form-item>
-        <el-alert
+            <t-option v-for="item in specOptions" :key="item" :label="item" :value="item" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="材质">
+          <t-input v-model="form.material" />
+        </t-form-item>
+        <t-form-item label="安全库存">
+          <t-input-number v-model="form.safetyStock" :min="0" />
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="form.remark" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
+        </t-form-item>
+        <t-alert
           v-if="duplicateMatch"
           class="duplicate-alert"
-          :type="duplicateMatch.kind === 'exact' ? 'error' : 'warning'"
-          :closable="false"
-          show-icon
+          :theme="duplicateMatch.kind === 'exact' ? 'error' : 'warning'"
+          :close-btn="false"
           :title="duplicateMatch.kind === 'exact' ? '已存在完全相同的冲头' : '发现名称相近的冲头，请核对'"
         >
           <template #default>
@@ -244,106 +241,105 @@ mode="print"
               </span>
             </div>
           </template>
-        </el-alert>
-      </el-form>
+        </t-alert>
+      </t-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="duplicateMatch?.kind === 'exact'" @click="handleSubmit">确定</el-button>
+        <t-button @click="dialogVisible = false">取消</t-button>
+        <t-button theme="primary" :loading="submitting" :disabled="duplicateMatch?.kind === 'exact'" @click="handleSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 入库对话框 -->
-    <el-dialog v-model="showOrderDialog" title="新增入库" width="500px">
-      <el-form ref="orderFormRef" :model="orderForm" :rules="orderFormRules" label-width="80px">
-        <el-form-item label="冲头" prop="punchId">
-          <el-select v-model="orderForm.punchId" placeholder="请选择冲头" filterable>
-            <el-option v-for="item in punchList" :key="item.id" :label="`${item.name} ${item.spec}${item.material ? ' ' + item.material : ''}`" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="数量">
-          <el-input-number v-model="orderForm.quantity" :min="1" />
-        </el-form-item>
-        <el-form-item label="入库时间">
-          <el-date-picker v-model="orderForm.orderDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="orderForm.remark" />
-        </el-form-item>
-      </el-form>
+    <t-dialog v-model:visible="showOrderDialog" header="新增入库" width="500px">
+      <t-form ref="orderFormRef" :data="orderForm" :rules="orderFormRules" :label-width="80" :label-align="'right'">
+        <t-form-item label="冲头" name="punchId">
+          <t-select v-model="orderForm.punchId" placeholder="请选择冲头" filterable>
+            <t-option v-for="item in punchList" :key="item.id" :label="`${item.name} ${item.spec}${item.material ? ' ' + item.material : ''}`" :value="item.id" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="数量">
+          <t-input-number v-model="orderForm.quantity" :min="1" />
+        </t-form-item>
+        <t-form-item label="入库时间">
+          <t-date-picker v-model="orderForm.orderDate" enable-time-picker value-type="YYYY-MM-DD HH:mm:ss" />
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="orderForm.remark" />
+        </t-form-item>
+      </t-form>
       <template #footer>
-        <el-button @click="showOrderDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleOrderSubmit">确定</el-button>
+        <t-button @click="showOrderDialog = false">取消</t-button>
+        <t-button theme="primary" @click="handleOrderSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 领用对话框 -->
-    <el-dialog v-model="showUseDialog" title="新增领用" width="500px">
-      <el-form ref="useFormRef" :model="useForm" :rules="useFormRules" label-width="80px">
-        <el-form-item label="冲头" prop="punchId">
-          <el-select v-model="useForm.punchId" placeholder="请选择冲头" filterable>
-            <el-option v-for="item in punchList" :key="item.id" :label="`${item.name} ${item.spec}${item.material ? ' ' + item.material : ''}`" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="领用人">
-          <el-input v-model="useForm.user" />
-        </el-form-item>
-        <el-form-item label="数量">
-          <el-input-number v-model="useForm.quantity" :min="1" />
-        </el-form-item>
-        <el-form-item label="领用时间">
-          <el-date-picker v-model="useForm.useDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="useForm.remark" />
-        </el-form-item>
-      </el-form>
+    <t-dialog v-model:visible="showUseDialog" header="新增领用" width="500px">
+      <t-form ref="useFormRef" :data="useForm" :rules="useFormRules" :label-width="80" :label-align="'right'">
+        <t-form-item label="冲头" name="punchId">
+          <t-select v-model="useForm.punchId" placeholder="请选择冲头" filterable>
+            <t-option v-for="item in punchList" :key="item.id" :label="`${item.name} ${item.spec}${item.material ? ' ' + item.material : ''}`" :value="item.id" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="领用人">
+          <t-input v-model="useForm.user" />
+        </t-form-item>
+        <t-form-item label="数量">
+          <t-input-number v-model="useForm.quantity" :min="1" />
+        </t-form-item>
+        <t-form-item label="领用时间">
+          <t-date-picker v-model="useForm.useDate" enable-time-picker value-type="YYYY-MM-DD HH:mm:ss" />
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="useForm.remark" />
+        </t-form-item>
+      </t-form>
       <template #footer>
-        <el-button @click="showUseDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleUseSubmit">确定</el-button>
+        <t-button @click="showUseDialog = false">取消</t-button>
+        <t-button theme="primary" @click="handleUseSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 关联对话框 -->
-    <el-dialog v-model="showLinkDialog" title="新增螺丝规格关联" width="500px">
-      <el-form ref="linkFormRef" :model="linkForm" :rules="linkFormRules" label-width="100px">
-        <el-form-item label="冲头">
-          <el-select v-model="linkForm.punchId" placeholder="请选择冲头" filterable>
-            <el-option
+    <t-dialog v-model:visible="showLinkDialog" header="新增螺丝规格关联" width="500px">
+      <t-form ref="linkFormRef" :data="linkForm" :rules="linkFormRules" :label-width="100" :label-align="'right'">
+        <t-form-item label="冲头">
+          <t-select v-model="linkForm.punchId" placeholder="请选择冲头" filterable>
+            <t-option
               v-for="item in punchList"
               :key="item.id"
               :label="`${item.name} ${item.spec}${item.material ? ' ' + item.material : ''}`"
               :value="item.id"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="螺丝规格">
-          <el-select v-model="linkForm.screwSpecId" placeholder="请选择螺丝规格" filterable>
-            <el-option
+          </t-select>
+        </t-form-item>
+        <t-form-item label="螺丝规格">
+          <t-select v-model="linkForm.screwSpecId" placeholder="请选择螺丝规格" filterable>
+            <t-option
               v-for="item in screwSpecList"
               :key="item.id"
               :label="`${item.name}${item.customer ? ' (' + item.customer + ')' : ''}`"
               :value="item.id"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="linkForm.remark" />
-        </el-form-item>
-      </el-form>
+          </t-select>
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="linkForm.remark" />
+        </t-form-item>
+      </t-form>
       <template #footer>
-        <el-button @click="showLinkDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleLinkSubmit">确定</el-button>
+        <t-button @click="showLinkDialog = false">取消</t-button>
+        <t-button theme="primary" @click="handleLinkSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { useRouter } from 'vue-router'
-import type { FormInstance } from 'element-plus'
-import { SetUp, Plus, Printer } from '@element-plus/icons-vue'
+import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { punchApi, punchOrderApi, punchUseApi, punchLinkApi, screwSpecApi, stockCalcApi, punchSpecApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
 import { useHighlight } from '../composables/useHighlight'
@@ -385,7 +381,7 @@ const printDialogVisible = ref(false)
 
 function openPrint() {
   if (!punchList.value.length) {
-    ElMessage.info('暂无数据可打印')
+    MessagePlugin.info('暂无数据可打印')
     return
   }
   printDialogVisible.value = true
@@ -398,6 +394,27 @@ function runPrintAction() {
 function getCurrentDateTime() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
+}
+
+// 统一的确认对话框封装：点击确认 resolve，点击取消 reject('cancel')，与旧 ElMessageBox.confirm 语义一致
+function confirmDialog(body: string, header = '提示'): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const instance = DialogPlugin.confirm({
+      header,
+      body,
+      theme: 'warning',
+      confirmBtn: '确定',
+      cancelBtn: '取消',
+      onConfirm: () => {
+        instance.destroy()
+        resolve()
+      },
+      onClose: () => {
+        instance.destroy()
+        reject('cancel')
+      },
+    })
+  })
 }
 
 const activeTab = ref('info')
@@ -505,26 +522,26 @@ const showLinkDialog = ref(false)
 const linkForm = ref({ punchId: '', screwSpecId: '', remark: '' })
 
 // 表单引用
-const formRef = ref<FormInstance>()
-const orderFormRef = ref<FormInstance>()
-const useFormRef = ref<FormInstance>()
-const linkFormRef = ref<FormInstance>()
+const formRef = ref<FormInstanceFunctions>()
+const orderFormRef = ref<FormInstanceFunctions>()
+const useFormRef = ref<FormInstanceFunctions>()
+const linkFormRef = ref<FormInstanceFunctions>()
 
 // 验证规则
-const formRules = {
+const formRules: FormProps['rules'] = {
   name: [{ required: true, message: '请输入名称', trigger: 'blur' }],
   spec: [{ required: true, message: '请输入规格', trigger: 'blur' }],
 }
-const orderFormRules = {
+const orderFormRules: FormProps['rules'] = {
   punchId: [{ required: true, message: '请选择冲头', trigger: 'change' }],
   quantity: [{ required: true, message: '请输入数量', trigger: 'blur' }],
 }
-const useFormRules = {
+const useFormRules: FormProps['rules'] = {
   punchId: [{ required: true, message: '请选择冲头', trigger: 'change' }],
   user: [{ required: true, message: '请输入领用人', trigger: 'blur' }],
   quantity: [{ required: true, message: '请输入数量', trigger: 'blur' }],
 }
-const linkFormRules = {
+const linkFormRules: FormProps['rules'] = {
   punchId: [{ required: true, message: '请选择冲头', trigger: 'change' }],
   screwSpecId: [{ required: true, message: '请选择螺丝规格', trigger: 'change' }],
 }
@@ -601,9 +618,9 @@ function handleEdit(row: any) {
 
 async function handleDelete(row: any) {
   try {
-    await ElMessageBox.confirm('确定删除此冲头？', '提示', { type: 'warning' })
+    await confirmDialog('确定删除此冲头？', '提示')
     await punchApi.remove(row.id)
-    ElMessage.success('删除成功')
+    MessagePlugin.success('删除成功')
     loadData()
   } catch (error) {
     if (error !== 'cancel') {
@@ -614,90 +631,86 @@ async function handleDelete(row: any) {
 
 async function handleSubmit() {
   if (!formRef.value || submitting.value) return
-  await formRef.value.validate(async (valid) => {
-    if (!valid) return
-    if (duplicateMatch.value?.kind === 'exact') {
-      ElMessage.error('已存在完全相同的冲头，请勿重复保存')
-      return
-    }
+  const result = await formRef.value.validate()
+  if (result !== true) return
+  if (duplicateMatch.value?.kind === 'exact') {
+    MessagePlugin.error('已存在完全相同的冲头，请勿重复保存')
+    return
+  }
 
-    submitting.value = true
-    try {
-      const payload = normalizedPunchForm.value
-      if (isEdit.value) {
-        await punchApi.update(form.value.id, payload)
-        ElMessage.success('更新成功')
-      } else {
-        await punchApi.add(payload)
-        ElMessage.success('添加成功')
-      }
-      dialogVisible.value = false
-      await loadData()
-    } catch (error) {
-      showDetailedError(
-        isEdit.value ? '更新冲头' : '添加冲头',
-        error,
-        isDuplicateError(error) ? duplicateErrorMessage(error) : undefined,
-      )
-    } finally {
-      submitting.value = false
+  submitting.value = true
+  try {
+    const payload = normalizedPunchForm.value
+    if (isEdit.value) {
+      await punchApi.update(form.value.id, payload)
+      MessagePlugin.success('更新成功')
+    } else {
+      await punchApi.add(payload)
+      MessagePlugin.success('添加成功')
     }
-  })
+    dialogVisible.value = false
+    await loadData()
+  } catch (error) {
+    showDetailedError(
+      isEdit.value ? '更新冲头' : '添加冲头',
+      error,
+      isDuplicateError(error) ? duplicateErrorMessage(error) : undefined,
+    )
+  } finally {
+    submitting.value = false
+  }
 }
 
 async function handleOrderSubmit() {
   if (!orderFormRef.value) return
-  await orderFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      await punchOrderApi.add(orderForm.value)
-      ElMessage.success('入库记录添加成功')
-      showOrderDialog.value = false
-      orderForm.value = { punchId: '', quantity: 1, orderDate: '', remark: '' }
-      loadData()
-    } catch (error) {
-      showDetailedError('添加冲头入库记录', error)
-    }
-  })
+  const result = await orderFormRef.value.validate()
+  if (result !== true) return
+  try {
+    await punchOrderApi.add(orderForm.value)
+    MessagePlugin.success('入库记录添加成功')
+    showOrderDialog.value = false
+    orderForm.value = { punchId: '', quantity: 1, orderDate: '', remark: '' }
+    loadData()
+  } catch (error) {
+    showDetailedError('添加冲头入库记录', error)
+  }
 }
 
 async function handleUseSubmit() {
   if (!useFormRef.value) return
-  await useFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      await punchUseApi.add(useForm.value)
-      ElMessage.success('领用记录添加成功')
-      showUseDialog.value = false
-      useForm.value = { punchId: '', user: '', quantity: 1, useDate: '', remark: '' }
-      loadData()
-    } catch (error) {
-      showDetailedError('添加冲头领用记录', error)
-    }
-  })
+  const result = await useFormRef.value.validate()
+  if (result !== true) return
+  try {
+    await punchUseApi.add(useForm.value)
+    MessagePlugin.success('领用记录添加成功')
+    showUseDialog.value = false
+    useForm.value = { punchId: '', user: '', quantity: 1, useDate: '', remark: '' }
+    loadData()
+  } catch (error) {
+    showDetailedError('添加冲头领用记录', error)
+  }
 }
 
 async function handleLinkSubmit() {
   if (!linkFormRef.value) return
-  await linkFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      await punchLinkApi.add(linkForm.value)
-      ElMessage.success('关联添加成功')
-      showLinkDialog.value = false
-      linkForm.value = { punchId: '', screwSpecId: '', remark: '' }
-      loadData()
-    } catch (error) {
-      showDetailedError('添加冲头螺丝规格关联', error)
-    }
-  })
+  const result = await linkFormRef.value.validate()
+  if (result !== true) return
+  try {
+    await punchLinkApi.add(linkForm.value)
+    MessagePlugin.success('关联添加成功')
+    showLinkDialog.value = false
+    linkForm.value = { punchId: '', screwSpecId: '', remark: '' }
+    loadData()
+  } catch (error) {
+    showDetailedError('添加冲头螺丝规格关联', error)
+  }
 }
 
 async function handleDeleteLink(row: any) {
   try {
-    await ElMessageBox.confirm('确定删除此关联？', '提示', { type: 'warning' })
+    await confirmDialog('确定删除此关联？', '提示')
     await punchLinkApi.remove(row.id)
-    ElMessage.success('删除成功')
+    MessagePlugin.success('删除成功')
     loadData()
   } catch (error) {
     if (error !== 'cancel') {
@@ -712,15 +725,14 @@ async function handleDeleteLink(row: any) {
   display: flex;
   justify-content: center;
 }
-.stock-center :deep(.el-table) {
+.stock-center :deep(.t-table) {
   width: auto !important;
 }
 .page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: #fff; padding: 0; overflow: auto; }
-.page-container.is-fullscreen .el-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
-.page-container.is-fullscreen .el-card__header { display: none; }
-.page-container.is-fullscreen .el-card__body { flex: 1; overflow: hidden; padding: 12px; }
-.page-container.is-fullscreen .el-table__body-wrapper { overflow: auto !important; }
-.page-container.is-fullscreen .el-table .el-table__fixed { height: calc(100% - 14px) !important; }
+.page-container.is-fullscreen .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.page-container.is-fullscreen .t-card__header { display: none; }
+.page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
+.page-container.is-fullscreen .t-table__body { overflow: auto !important; }
 
 .header-right { align-items: center;
   display: flex;
