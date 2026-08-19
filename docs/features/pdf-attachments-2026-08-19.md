@@ -54,15 +54,14 @@
 - 域名：`https://cy.thefish.icu`
 - 部署后 `worker.js` CACHE_BUST：`1787098626`
 
-### 步骤 5：部署 CF attachments worker —— ⚠️ 受阻
-- 目录：`mold_mobile/cf/attachments/`
-- 命令：`wrangler deploy`（使用 `cf/attachments/wrangler.toml`，绑定 R2 `mold-attachments`）
-- **结果：失败**，报错
-  `A request to the Cloudflare API (/accounts/dd7d3acd.../r2/buckets/mold-attachments) failed. Please enable R2 through the Cloudflare Dashboard. [code: 10042]`
-- **根因**：当前登录的 Cloudflare 账号 `hi@thefish.icu`（account `dd7d3acd...`）**未启用 R2**，`wrangler r2 bucket list` 同样报 10042。该 worker 依赖 `[[r2_buckets]]` 绑定，无法部署。
-- **影响评估**：**不影响线上功能**。经代码核查，移动端 `lib/services/attachment_service.dart` 只引用 Supabase Storage bucket `mold-attachments`（`kAttachmentBucket`），**从未调用此 CF R2 worker**（无 `api/attachments`、`ATTACH_TOKEN`、`MOLD_ATTACHMENTS` 引用）。线上附件存储/删除走 Supabase Storage，`delete()` 已同步删除 `{id}.thumb.jpg`（缩略图），主链路已生效。
-- **结论**：此 CF attachments worker 是独立备用方案，本次 DELETE 同步删 thumb 的代码改动已随 commit 入库，但因 R2 未开通暂无法上线，待 CF Dashboard 启用 R2 后可再部署。
-- 部署 URL（待启用 R2 后）：`https://mold-attachments.<subdomain>.workers.dev`
+### 步骤 5：CF attachments worker —— 经核查为无用的死代码，不部署、已删除
+- 目录：`mold_mobile/cf/attachments/`（已删除）
+- **核查结论**：该 worker 从未部署过（git log / wrangler 均无记录）；其 `wrangler.toml` 错误绑定 R2 bucket，但线上附件实际存 **Supabase Storage**；全仓库扫描确认**无任何客户端代码调用它**（无 `api/attachments` / `ATTACH_TOKEN` / `MOLD_ATTACHMENTS` 引用）。它是 8-18 规划时写的备用方案，后改为 Supabase 直连即被废弃，属遗留死代码。
+- **为何"哪有 R2"**：用户指出正确——附件从不用 R2，该 worker 的 R2 绑定本身写错，且客户端从不调用，故不存在"部署它"的需求。
+- **处理**：从仓库删除 `cf/attachments/`（worker.js + wrangler.toml + .wrangler），避免日后误部署。线上附件功能由 Supabase Storage 直连 + `attachment_service.dart` 的 `delete()` 同步删缩略图承载，不受影响。
+- **真正需要部署的 CF 资源（均已就绪）**：
+  - 主站 `cy.thefish.icu`（`mold_mobile/`，`worker.js` + `build/web`）：✅ 已 `wrangler deploy` 成功（Version `f4a9b3a4-...`），带本次构建戳 `1787098626` 的 `main.dart.js` 线上 HTTP 200，本次 PDF 附件改动已上线。
+  - AI Agent 代理 `mold-llm-proxy`（`cf/llm_proxy/`）：✅ 已于 2026-08-18 部署（version `584b3612-...`），本次无改动，无需重新部署。
 
 ## 验证
 - Web 构建通过（无编译错误）。
