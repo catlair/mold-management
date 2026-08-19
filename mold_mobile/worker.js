@@ -11,7 +11,7 @@
 //      （CACHE_BUST 由 build_pwa.ps1 在每次构建时替换为时间戳）
 //   3) 缓存策略：带内容哈希的文件 immutable 长缓存；入口 JS / index.html 短缓存 + 重新校验。
 //   4) SPA fallback：非资源路径回退到 index.html，支持 PWA 子路由。
-const CACHE_BUST = "1787101909";
+const CACHE_BUST = "1787103109";
 
 // 入口脚本（文件名固定、无内容哈希，最容易被坏缓存卡住）。
 const ENTRY_JS = ['/main.dart.js', '/flutter.js', '/flutter_bootstrap.js', '/custom_bootstrap.js'];

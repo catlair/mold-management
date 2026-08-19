@@ -585,6 +585,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                   children: [
                     PdfPreviewWebWidget(
                       url: url,
+                      thumbUrl: AttachmentService.instance.thumbUrl(meta),
                       loader: _pdfLoader(),
                       errorFallback: _pdfError(),
                     ),
