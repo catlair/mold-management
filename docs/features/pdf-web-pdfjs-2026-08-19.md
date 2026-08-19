@@ -26,5 +26,7 @@
 - `flutter build web --release` 通过（`√ Built build/web`）。Windows 下 `flutter analyze` 对 `dart:html`/`dart:js`/`dart:ui_web` 的报错为“非 web 上下文”误报，以 web 构建为准。
 
 ## 步骤记录（时间 + git hash）
-- 2026-08-19 实现与打包：见下方提交哈希。
+- 2026-08-19（实现）：新建 `web/pdf.min.js`、`web/pdf.worker.min.js`、`web/pdfjs_helper.js`，新增 `web_pdf*.dart`、`pdf_preview*.dart` 条件封装，改造 `attachment_service._renderAndUploadThumb`（Web 走 pdf.js 缩略图）与 `detail_sheet`（Web 用 `PdfPreviewWebWidget` + 上传类型限制），`web/index.html` 引入脚本，`build_pwa.ps1` 把 `pdf.min.js`/`pdfjs_helper.js` 纳入缓存破冰。
+  - 提交哈希：**82efad5b**（`feat(web): PDF browse and thumbnail use pdf.js, restrict upload types`，15 文件，+359/-8）。
+  - 打包：`build_pwa.ps1` 成功，`APP_VERSION=0.1.9-6c2426cd`，`CACHE_BUST=1787101909`，`flutter build web` 通过。
 - 部署：见下方部署记录。
