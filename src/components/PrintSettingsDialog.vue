@@ -1,11 +1,9 @@
 <template>
-  <el-dialog
-    :model-value="modelValue"
-    :title="mode === 'print' ? '打印设置' : '导出 PDF 设置'"
+  <t-dialog
+    v-model:visible="modelValue"
+    :header="mode === 'print' ? '打印设置' : '导出 PDF 设置'"
     width="760px"
-    append-to-body
     class="print-settings-dialog"
-    @update:model-value="emit('update:modelValue', $event)"
     @closed="resetDraft"
   >
     <div class="settings-layout">
@@ -13,16 +11,16 @@
         <div class="settings-section-title">
           <span>打印列</span>
           <div class="settings-actions">
-            <el-button link type="primary" size="small" @click="selectAll">全选</el-button>
-            <el-button link size="small" @click="clearAll">清空</el-button>
+            <t-button variant="text" theme="primary" size="small" @click="selectAll">全选</t-button>
+            <t-button variant="text" size="small" @click="clearAll">清空</t-button>
           </div>
         </div>
-        <el-checkbox-group v-model="draft.enabledFields" class="settings-column-list">
-          <el-checkbox v-for="column in columns" :key="column.field" :value="column.field">
+        <t-checkbox-group v-model:value="draft.enabledFields" class="settings-column-list">
+          <t-checkbox v-for="column in columns" :key="column.field" :value="column.field">
             <span class="column-label">{{ column.label }}</span>
             <span class="column-short">打印为「{{ column.shortLabel }}」</span>
-          </el-checkbox>
-        </el-checkbox-group>
+          </t-checkbox>
+        </t-checkbox-group>
       </section>
 
       <section class="settings-options">
@@ -30,51 +28,51 @@
 
         <div class="option-row">
           <span class="option-label">方向</span>
-          <el-radio-group v-model="draft.portrait">
-            <el-radio :value="true">竖向 A4</el-radio>
-            <el-radio :value="false">横向 A4</el-radio>
-          </el-radio-group>
+          <t-radio-group v-model:value="draft.portrait">
+            <t-radio :value="true">竖向 A4</t-radio>
+            <t-radio :value="false">横向 A4</t-radio>
+          </t-radio-group>
           <span class="option-hint">{{ draft.portrait ? '210 × 297mm' : '297 × 210mm' }}</span>
         </div>
 
         <div v-if="groupable" class="option-row">
           <span class="option-label">分组方式</span>
-          <el-radio-group v-model="draft.groupMode">
-            <el-radio value="none">普通分页</el-radio>
-            <el-radio value="customer">按客户分组</el-radio>
-          </el-radio-group>
+          <t-radio-group v-model:value="draft.groupMode">
+            <t-radio value="none">普通分页</t-radio>
+            <t-radio value="customer">按客户分组</t-radio>
+          </t-radio-group>
           <span class="option-hint">按客户分组：同客户尽量同页，组头显示客户名与条数</span>
         </div>
 
         <div v-if="hasExternalIdColumn" class="option-row">
           <span class="option-label">外部ID简写</span>
-          <el-switch v-model="draft.shortenExternalId" inline-prompt active-text="简写" inactive-text="完整" />
+          <t-switch v-model="draft.shortenExternalId" :label="['简写', '完整']" />
           <span class="option-hint">按客户去掉外部ID的公共前缀/后缀，保留可区分部分</span>
         </div>
 
         <div class="option-row">
           <span class="option-label">字体</span>
-          <el-select v-model="draft.fontFamily" size="small" style="width: 132px">
-            <el-option v-for="font in FONT_FAMILY_OPTIONS" :key="font" :label="font" :value="font" />
-          </el-select>
+          <t-select v-model="draft.fontFamily" size="small" style="width: 132px">
+            <t-option v-for="font in FONT_FAMILY_OPTIONS" :key="font" :label="font" :value="font" />
+          </t-select>
         </div>
 
         <div class="option-row">
           <span class="option-label">字号</span>
-          <el-select v-model="draft.fontSize" size="small" style="width: 132px">
-            <el-option v-for="size in FONT_SIZE_OPTIONS" :key="size" :label="`${size} pt`" :value="size" />
-          </el-select>
+          <t-select v-model="draft.fontSize" size="small" style="width: 132px">
+            <t-option v-for="size in FONT_SIZE_OPTIONS" :key="size" :label="`${size} pt`" :value="size" />
+          </t-select>
         </div>
 
         <div class="option-row option-stripe">
           <span class="option-label">隔行颜色</span>
           <div class="stripe-controls">
-            <el-switch v-model="draft.striped" inline-prompt active-text="开" inactive-text="关" />
-            <el-color-picker
+            <t-switch v-model="draft.striped" :label="['开', '关']" />
+            <t-color-picker
               v-model="draft.stripeColor"
               size="small"
               :disabled="!draft.striped"
-              :predefine="STRIPE_COLOR_OPTIONS"
+              :swatch-colors="STRIPE_COLOR_OPTIONS"
             />
             <span class="stripe-preview" :class="{ 'is-disabled': !draft.striped }">
               <i />
@@ -106,19 +104,19 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <el-button link @click="resetAll">恢复默认</el-button>
+        <t-button variant="text" @click="resetAll">恢复默认</t-button>
         <span class="footer-spacer" />
-        <el-button @click="emit('update:modelValue', false)">取消</el-button>
-        <el-button
-          type="primary"
+        <t-button @click="emit('update:modelValue', false)">取消</t-button>
+        <t-button
+          theme="primary"
           :disabled="!draft.enabledFields.length"
           @click="confirmSettings"
         >
           {{ mode === 'print' ? '打 印' : '导出 PDF' }}
-        </el-button>
+        </t-button>
       </div>
     </template>
-  </el-dialog>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
@@ -219,7 +217,7 @@ function confirmSettings() {
 </script>
 
 <style scoped>
-.print-settings-dialog :deep(.el-dialog__body) {
+.print-settings-dialog :deep(.t-dialog__body) {
   padding-top: 14px;
 }
 
@@ -252,14 +250,14 @@ function confirmSettings() {
   gap: 2px;
 }
 
-.settings-column-list :deep(.el-checkbox) {
+.settings-column-list :deep(.t-checkbox) {
   height: auto;
   margin-right: 0;
   padding: 4px 6px;
   border-radius: 6px;
   transition: background-color 140ms ease;
 }
-.settings-column-list :deep(.el-checkbox:hover) {
+.settings-column-list :deep(.t-checkbox:hover) {
   background: var(--surface-hover);
 }
 

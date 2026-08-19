@@ -1,6 +1,6 @@
 <template>
   <div class="spec-input">
-    <el-input
+    <t-input
       ref="inputRef"
       v-model="inputValue"
       :placeholder="placeholder"
@@ -14,7 +14,7 @@
     <!-- 信息区域固定高度，确保多个 SpecInput 字段之间高度对齐 -->
     <div class="spec-input-info">
       <div v-if="parsed.warning" class="spec-input-warning">
-        <el-icon><WarningFilled /></el-icon>
+        <t-icon name="error-circle-filled" />
         <span>{{ parsed.warning }}</span>
       </div>
       <div v-else-if="parsed.kind === 'text' && inputValue.trim()" class="spec-input-hint">
@@ -41,7 +41,6 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
-import { WarningFilled } from '@element-plus/icons-vue'
 import { parseSpecText } from '../utils/specNormalize'
 import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
 import ToleranceKeyboard from './ToleranceKeyboard.vue'

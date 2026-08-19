@@ -246,16 +246,17 @@
     background: #fff !important;
   }
   body > #app,
-  .el-overlay,
-  .el-dialog,
-  .el-dialog__wrapper,
-  .el-message,
-  .el-message-box,
-  .el-notification,
-  .el-popper,
-  .el-tooltip__popper,
-  .el-select__popper,
-  .el-dropdown__popper {
+  .t-dialog__mask,
+  .t-dialog,
+  .t-dialog__wrap,
+  .t-dialog__ctx,
+  .t-message,
+  .t-message__wrapper,
+  .t-popup,
+  .t-tooltip,
+  .t-select__wrap,
+  .t-dropdown,
+  .t-popper {
     display: none !important;
   }
   .print-area {

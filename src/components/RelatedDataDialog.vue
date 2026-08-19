@@ -1,17 +1,18 @@
 <template>
-  <el-dialog
-    :model-value="modelValue"
+  <t-dialog
+    v-model:visible="modelValue"
     :width="width"
     class="related-data-dialog"
-    align-center
-    append-to-body
+    placement="center"
+    :close-on-overlay-click="true"
     destroy-on-close
-    @update:model-value="emit('update:modelValue', $event)"
+    :footer="false"
+    @update:visible="emit('update:modelValue', $event)"
   >
     <template #header>
       <div class="related-dialog-header">
         <div class="related-dialog-icon" aria-hidden="true">
-          <el-icon><Connection /></el-icon>
+          <t-icon name="link" />
         </div>
         <div class="related-dialog-heading">
           <h2>{{ title }}</h2>
@@ -26,12 +27,10 @@
         <slot />
       </div>
     </div>
-  </el-dialog>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
-import { Connection } from '@element-plus/icons-vue'
-
 withDefaults(defineProps<{
   modelValue: boolean
   title: string
@@ -48,7 +47,7 @@ const emit = defineEmits<{
 </script>
 
 <style>
-.related-data-dialog.el-dialog {
+.related-data-dialog.t-dialog {
   max-width: calc(100vw - 32px);
   padding: 0;
   overflow: hidden;
@@ -62,18 +61,18 @@ const emit = defineEmits<{
   flex-direction: column;
 }
 
-.dark .related-data-dialog.el-dialog {
+.dark .related-data-dialog.t-dialog {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.24);
 }
 
-.related-data-dialog .el-dialog__header {
+.related-data-dialog .t-dialog__header {
   margin: 0;
   padding: 14px 20px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--card-bg);
 }
 
-.related-data-dialog .el-dialog__headerbtn {
+.related-data-dialog .t-dialog__close {
   top: 14px;
   right: 14px;
   width: 30px;
@@ -82,15 +81,15 @@ const emit = defineEmits<{
   transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
-.related-data-dialog .el-dialog__headerbtn:hover {
+.related-data-dialog .t-dialog__close:hover {
   background: var(--surface-hover);
 }
 
-.related-data-dialog .el-dialog__headerbtn:active {
+.related-data-dialog .t-dialog__close:active {
   transform: scale(0.96);
 }
 
-.related-data-dialog .el-dialog__body {
+.related-data-dialog .t-dialog__body {
   padding: 0;
   background: var(--surface-muted);
   flex: 1;
@@ -297,7 +296,7 @@ const emit = defineEmits<{
 }
 
 @media (max-width: 720px) {
-  .related-data-dialog .el-dialog__header {
+  .related-data-dialog .t-dialog__header {
     padding: 12px 14px 11px;
   }
 
@@ -311,7 +310,7 @@ const emit = defineEmits<{
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .related-data-dialog .el-dialog__headerbtn {
+  .related-data-dialog .t-dialog__close {
     transition: none;
   }
 }

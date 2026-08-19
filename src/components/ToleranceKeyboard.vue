@@ -10,9 +10,9 @@
     >
       <div class="keyboard-head">
         <span>公差输入</span>
-        <el-button text size="small" aria-label="关闭虚拟键盘" @click="$emit('close')">
-          <el-icon><Close /></el-icon>
-        </el-button>
+        <t-button variant="text" size="small" aria-label="关闭虚拟键盘" @click="$emit('close')">
+          <template #icon><t-icon name="close" /></template>
+        </t-button>
       </div>
 
       <div class="keyboard-main">
@@ -25,7 +25,7 @@
       </div>
 
       <div class="keyboard-actions">
-        <button type="button" class="vk-key vk-action" @click="$emit('backspace')"><el-icon><Back /></el-icon> 退格</button>
+        <button type="button" class="vk-key vk-action" @click="$emit('backspace')"><t-icon name="back" /> 退格</button>
         <button type="button" class="vk-key vk-action" @click="$emit('clear')">清空</button>
         <button type="button" class="vk-key vk-action vk-done" @click="$emit('done')">完成</button>
       </div>

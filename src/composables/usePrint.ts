@@ -8,7 +8,7 @@
 import { ref, nextTick } from 'vue'
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
-import { ElMessage } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { isTauriEnvironment } from '../api'
@@ -501,7 +501,7 @@ export function usePrint() {
 
   function print(pageKey: string, data: any[], columns: PrintColumn[], opts: PrintOptions = {}) {
     if (!data.length) {
-      ElMessage.warning('没有可打印的数据')
+      MessagePlugin.warning('没有可打印的数据')
       return
     }
     void prepareState(pageKey, data, columns, opts).then(() => {
@@ -512,7 +512,7 @@ export function usePrint() {
 
   async function exportPdf(pageKey: string, data: any[], columns: PrintColumn[], opts: PrintOptions = {}) {
     if (!data.length) {
-      ElMessage.warning('没有可导出的数据')
+      MessagePlugin.warning('没有可导出的数据')
       return
     }
     await prepareState(pageKey, data, columns, opts)
@@ -523,7 +523,7 @@ export function usePrint() {
     try {
       const pageEls = Array.from(area.querySelectorAll<HTMLElement>('.print-page'))
       if (!pageEls.length) {
-        ElMessage.warning('没有可导出的页面')
+        MessagePlugin.warning('没有可导出的页面')
         return
       }
       const pageSettings = getPageSettings(pageKey)
@@ -560,7 +560,7 @@ export function usePrint() {
         if (!filePath) return
         const bytes = new Uint8Array(pdf.output('arraybuffer'))
         await writeFile(filePath, bytes)
-        ElMessage.success('PDF 导出成功')
+        MessagePlugin.success('PDF 导出成功')
       } else {
         // 纯浏览器预览模式：回退为浏览器下载
         pdf.save(filename)
@@ -568,7 +568,7 @@ export function usePrint() {
     } catch (error) {
       if (isUserCancellation(error)) return
       console.error('导出 PDF 失败', error)
-      ElMessage.error('导出 PDF 失败，请重试')
+      MessagePlugin.error('导出 PDF 失败，请重试')
     } finally {
       area.classList.remove('is-rendering')
       isRendering.value = false
