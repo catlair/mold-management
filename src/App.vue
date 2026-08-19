@@ -340,6 +340,11 @@ body {
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
+  /* 关键：t-layout 是 flex 容器；当路由页面（如 BoxLabel）内容过宽导致
+     aside + main 总宽度超过视口时，aside 默认 flex-shrink:1 会被压缩到接近 0，
+     视觉上"侧边栏消失"。强制 aside 不被压缩，main 自行处理溢出/滚动。 */
+  flex-shrink: 0;
+  min-width: 56px;
 }
 
 .logo {
@@ -488,6 +493,10 @@ body {
   overflow: hidden;
   height: 100vh;
   box-sizing: border-box;
+  /* flex 关键：min-width:0 允许 main 在 flex 中正确收缩（不被子元素 min-content 撑开），
+     与 .app-aside 的 flex-shrink:0 配合，确保侧边栏不被压缩消失。 */
+  min-width: 0;
+  flex: 1 1 0;
 }
 
 /* 过渡动画 */
