@@ -40,25 +40,29 @@
   - `worker.js` 的 `CACHE_BUST` 更新为本次构建 UTC 时间戳（缓存破冰）
   - `index.html` 入口脚本追加 `?v=<ts>`
 - 构建后产物：`mold_mobile/build/web/`
-- 记录构建后新 HEAD 哈希（提交后更新本行）：`<提交后HEAD>`
+- 记录构建后新 HEAD 哈希（提交后更新本行）：`2e35fefb`
 
 ### 步骤 3：提交并推送
 - `git add` 全部改动（含构建产物时间戳、worker.js CACHE_BUST、PDF 附件代码、schema、CF worker）
 - `git commit -m "feat(mobile): PDF 附件预渲染缩略图 + 删除同步清理 + 版本追加 git hash"`
 - `git push origin feat/pwa`
-- 推送后远程分支 HEAD：`<推送后HEAD>`
+- 推送后远程分支 HEAD：`2e35fefb`
 
 ### 步骤 4：部署 CF 主站 cy.thefish.icu
 - 目录：`mold_mobile/`
 - 命令：`wrangler deploy`（使用 `mold_mobile/wrangler.toml`，托管 `build/web` + `worker.js` 缓存头）
 - 域名：`https://cy.thefish.icu`
-- 部署后 `worker.js` CACHE_BUST：`<部署时戳>`
+- 部署后 `worker.js` CACHE_BUST：`1787098626`
 
-### 步骤 5：部署 CF attachments worker
+### 步骤 5：部署 CF attachments worker —— ⚠️ 受阻
 - 目录：`mold_mobile/cf/attachments/`
 - 命令：`wrangler deploy`（使用 `cf/attachments/wrangler.toml`，绑定 R2 `mold-attachments`）
-- 本次关键改动：DELETE 路由同步删除 `.thumb.jpg` / `.thumb.png`
-- 部署 URL：`https://mold-attachments.<subdomain>.workers.dev`
+- **结果：失败**，报错
+  `A request to the Cloudflare API (/accounts/dd7d3acd.../r2/buckets/mold-attachments) failed. Please enable R2 through the Cloudflare Dashboard. [code: 10042]`
+- **根因**：当前登录的 Cloudflare 账号 `hi@thefish.icu`（account `dd7d3acd...`）**未启用 R2**，`wrangler r2 bucket list` 同样报 10042。该 worker 依赖 `[[r2_buckets]]` 绑定，无法部署。
+- **影响评估**：**不影响线上功能**。经代码核查，移动端 `lib/services/attachment_service.dart` 只引用 Supabase Storage bucket `mold-attachments`（`kAttachmentBucket`），**从未调用此 CF R2 worker**（无 `api/attachments`、`ATTACH_TOKEN`、`MOLD_ATTACHMENTS` 引用）。线上附件存储/删除走 Supabase Storage，`delete()` 已同步删除 `{id}.thumb.jpg`（缩略图），主链路已生效。
+- **结论**：此 CF attachments worker 是独立备用方案，本次 DELETE 同步删 thumb 的代码改动已随 commit 入库，但因 R2 未开通暂无法上线，待 CF Dashboard 启用 R2 后可再部署。
+- 部署 URL（待启用 R2 后）：`https://mold-attachments.<subdomain>.workers.dev`
 
 ## 验证
 - Web 构建通过（无编译错误）。
