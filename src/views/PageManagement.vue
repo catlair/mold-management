@@ -1,24 +1,24 @@
 <template>
   <div class="configuration-management">
-    <el-card class="management-card">
+    <t-card class="management-card">
       <template #header>
         <div class="card-header">
           <div class="title-block">
-            <el-icon><Operation /></el-icon>
+            <t-icon name="tools" />
             <div>
               <strong>配置管理</strong>
               <span>统一管理业务选项与页面表格；导入导出会包含全部已注册配置。</span>
             </div>
           </div>
           <div class="header-actions">
-            <el-button :loading="importing" :disabled="exporting" @click="handleImport">
-              <el-icon><Upload /></el-icon>
+            <t-button :loading="importing" :disabled="exporting" @click="handleImport">
+              <template #icon><t-icon name="upload" /></template>
               导入全部配置
-            </el-button>
-            <el-button type="primary" :loading="exporting" :disabled="importing" @click="handleExport">
-              <el-icon><Download /></el-icon>
+            </t-button>
+            <t-button theme="primary" :loading="exporting" :disabled="importing" @click="handleExport">
+              <template #icon><t-icon name="download" /></template>
               导出全部配置
-            </el-button>
+            </t-button>
           </div>
           <input
             ref="browserFileInput"
@@ -80,95 +80,98 @@
                 <h3>公差虚拟键盘</h3>
                 <p>配置螺丝规格公差字段的数字、符号与常用词快捷输入。</p>
               </div>
-              <el-switch
+              <t-switch
                 v-model="keyboardDraft.enabled"
-                inline-prompt
-                active-text="开"
-                inactive-text="关"
+                :label="['开', '关']"
                 @change="saveKeyboardSettings"
               />
             </div>
-            <el-input-tag
+            <t-select
               v-model="keyboardDraft.quickKeys"
-              :max="30"
+              multiple
+              filterable
+              creatable
               clearable
+              :min-collapsed-num="30"
               placeholder="输入字符后按 Enter，例如 ±、介厚"
               @change="saveKeyboardSettings"
             />
             <div class="keyboard-preview">
               <span>预览</span>
-              <el-tag v-for="key in keyboardDraft.quickKeys" :key="key" effect="plain">{{ key }}</el-tag>
+              <t-tag v-for="key in keyboardDraft.quickKeys" :key="key" variant="light">{{ key }}</t-tag>
             </div>
             <p class="keyboard-scope">适用于头/垫片大小、头高、长度、牙径、光钉长度；数字键 0–9、00 固定显示。</p>
             <div class="option-actions">
-              <el-button type="primary" @click="saveKeyboardSettings">保存</el-button>
-              <el-button @click="resetKeyboardSettings">恢复默认</el-button>
+              <t-button theme="primary" @click="saveKeyboardSettings">保存</t-button>
+              <t-button @click="resetKeyboardSettings">恢复默认</t-button>
             </div>
           </section>
 
-          <div v-loading="loadingSettings" class="option-grid">
-            <section class="option-card">
-              <div class="option-card-heading">
-                <div>
-                  <h3>表格列高亮</h3>
-                  <p>开启后，鼠标在表格中移动时高亮当前列（统一浅色，便于对齐查看）；行高亮不受影响。</p>
+          <t-loading :loading="loadingSettings" show-overlay class="option-grid-loading">
+            <div class="option-grid">
+              <section class="option-card">
+                <div class="option-card-heading">
+                  <div>
+                    <h3>表格列高亮</h3>
+                    <p>开启后，鼠标在表格中移动时高亮当前列（统一浅色，便于对齐查看）；行高亮不受影响。</p>
+                  </div>
+                  <t-switch
+                    :model-value="columnHighlightEnabled"
+                    @change="setColumnHighlightEnabled"
+                  />
                 </div>
-                <el-switch
-                  :model-value="columnHighlightEnabled"
-                  @change="setColumnHighlightEnabled"
-                />
-              </div>
-              <div class="option-actions">
-                <el-button type="primary" @click="saveColumnHighlight">保存</el-button>
-                <el-button @click="resetColumnHighlight">恢复默认</el-button>
-              </div>
-            </section>
-            <section v-for="definition in systemDefinitions" :key="definition.id" class="option-card">
-              <div class="option-card-heading">
-                <div>
-                  <h3>{{ definition.label }}</h3>
-                  <p>{{ definition.description }}</p>
+                <div class="option-actions">
+                  <t-button theme="primary" @click="saveColumnHighlight">保存</t-button>
+                  <t-button @click="resetColumnHighlight">恢复默认</t-button>
                 </div>
-              </div>
-              <el-switch
-                v-if="definition.editor === 'boolean'"
-                v-model="systemValues[definition.id]"
-                :disabled="savingSettings[definition.id] || importing"
-              />
-              <el-input-number
-                v-else-if="definition.editor === 'number'"
-                v-model="systemValues[definition.id]"
-                :min="1"
-                :max="100"
-                :disabled="savingSettings[definition.id] || importing"
-              />
-              <el-radio-group
-                v-else-if="definition.editor === 'theme'"
-                v-model="systemValues[definition.id]"
-                :disabled="savingSettings[definition.id] || importing"
-              >
-                <el-radio-button value="light">浅色</el-radio-button>
-                <el-radio-button value="dark">深色</el-radio-button>
-                <el-radio-button value="system">跟随系统</el-radio-button>
-              </el-radio-group>
-              <div class="option-actions">
-                <el-button
-                  type="primary"
-                  :loading="savingSettings[definition.id]"
-                  :disabled="importing"
-                  @click="saveSystemDefinition(definition)"
-                >
-                  保存
-                </el-button>
-                <el-button
+              </section>
+              <section v-for="definition in systemDefinitions" :key="definition.id" class="option-card">
+                <div class="option-card-heading">
+                  <div>
+                    <h3>{{ definition.label }}</h3>
+                    <p>{{ definition.description }}</p>
+                  </div>
+                </div>
+                <t-switch
+                  v-if="definition.editor === 'boolean'"
+                  v-model="systemValues[definition.id]"
                   :disabled="savingSettings[definition.id] || importing"
-                  @click="resetSystemDefinition(definition)"
+                />
+                <t-input-number
+                  v-else-if="definition.editor === 'number'"
+                  v-model="systemValues[definition.id]"
+                  :min="1"
+                  :max="100"
+                  :disabled="savingSettings[definition.id] || importing"
+                />
+                <t-radio-group
+                  v-else-if="definition.editor === 'theme'"
+                  v-model:value="systemValues[definition.id]"
+                  :disabled="savingSettings[definition.id] || importing"
                 >
-                  恢复默认
-                </el-button>
-              </div>
-            </section>
-          </div>
+                  <t-radio-button value="light">浅色</t-radio-button>
+                  <t-radio-button value="dark">深色</t-radio-button>
+                  <t-radio-button value="system">跟随系统</t-radio-button>
+                </t-radio-group>
+                <div class="option-actions">
+                  <t-button
+                    theme="primary"
+                    :loading="savingSettings[definition.id]"
+                    :disabled="importing"
+                    @click="saveSystemDefinition(definition)"
+                  >
+                    保存
+                  </t-button>
+                  <t-button
+                    :disabled="savingSettings[definition.id] || importing"
+                    @click="resetSystemDefinition(definition)"
+                  >
+                    恢复默认
+                  </t-button>
+                </div>
+              </section>
+            </div>
+          </t-loading>
         </main>
 
         <main v-else-if="activeSectionId === 'business-options'" class="configuration-settings">
@@ -179,42 +182,43 @@
             </div>
           </div>
 
-          <div v-loading="loadingOptions" class="option-grid">
-            <section v-for="definition in optionDefinitions" :key="definition.id" class="option-card">
-              <div class="option-card-heading">
-                <div>
-                  <h3>{{ definition.label }}</h3>
-                  <p>{{ definition.description }}</p>
+          <t-loading :loading="loadingOptions" show-overlay class="option-grid-loading">
+            <div class="option-grid">
+              <section v-for="definition in optionDefinitions" :key="definition.id" class="option-card">
+                <div class="option-card-heading">
+                  <div>
+                    <h3>{{ definition.label }}</h3>
+                    <p>{{ definition.description }}</p>
+                  </div>
+                  <t-tag size="small" variant="light">{{ optionValues[definition.id]?.length || 0 }} 项</t-tag>
                 </div>
-                <el-tag size="small" effect="plain">{{ optionValues[definition.id]?.length || 0 }} 项</el-tag>
-              </div>
-              <el-select
-                v-model="optionValues[definition.id]"
-                multiple
-                filterable
-                allow-create
-                default-first-option
-                :disabled="savingOptions[definition.id] || importing"
-                :placeholder="`输入${definition.label.replace('列表', '')}后按回车添加`"
-              />
-              <div class="option-actions">
-                <el-button
-                  type="primary"
-                  :loading="savingOptions[definition.id]"
-                  :disabled="importing"
-                  @click="saveOptionDefinition(definition)"
-                >
-                  保存
-                </el-button>
-                <el-button
+                <t-select
+                  v-model="optionValues[definition.id]"
+                  multiple
+                  filterable
+                  creatable
                   :disabled="savingOptions[definition.id] || importing"
-                  @click="resetOptionDefinition(definition)"
-                >
-                  恢复默认
-                </el-button>
-              </div>
-            </section>
-          </div>
+                  :placeholder="`输入${definition.label.replace('列表', '')}后按回车添加`"
+                />
+                <div class="option-actions">
+                  <t-button
+                    theme="primary"
+                    :loading="savingOptions[definition.id]"
+                    :disabled="importing"
+                    @click="saveOptionDefinition(definition)"
+                  >
+                    保存
+                  </t-button>
+                  <t-button
+                    :disabled="savingOptions[definition.id] || importing"
+                    @click="resetOptionDefinition(definition)"
+                  >
+                    恢复默认
+                  </t-button>
+                </div>
+              </section>
+            </div>
+          </t-loading>
         </main>
 
         <main v-else-if="activePage" class="configuration-settings">
@@ -224,84 +228,83 @@
               <p>修改后自动保存，并在对应页面即时生效；拖动业务表格表头边界可调整列宽。</p>
             </div>
             <div class="page-summary-actions">
-              <el-button type="primary" plain @click="openPage">打开页面</el-button>
-              <el-button :loading="resettingAllTables" :disabled="importing" @click="resetAllTables">恢复全部表格默认</el-button>
+              <t-button theme="primary" variant="outline" @click="openPage">打开页面</t-button>
+              <t-button :loading="resettingAllTables" :disabled="importing" @click="resetAllTables">恢复全部表格默认</t-button>
             </div>
           </div>
 
-          <el-collapse v-model="activeTables" class="table-collapse">
-            <el-collapse-item v-for="table in activePage.tables" :key="table.id" :name="table.id">
-              <template #title>
+          <t-collapse v-model:value="activeTables" class="table-collapse">
+            <t-collapse-panel v-for="table in activePage.tables" :key="table.id" :value="table.id">
+              <template #header>
                 <div class="table-title">
                   <span>{{ table.label }}</span>
-                  <el-tag size="small" effect="plain">{{ visibleCount(table.id) }}/{{ table.columns.length }} 列显示</el-tag>
+                  <t-tag size="small" variant="light">{{ visibleCount(table.id) }}/{{ table.columns.length }} 列显示</t-tag>
                 </div>
               </template>
 
               <div class="table-toolbar">
                 <span>列配置 <small>已拖动的列宽会自动保存</small></span>
-                <el-button link type="primary" @click.stop="resetTable(table.id)">恢复默认</el-button>
+                <t-button variant="text" theme="primary" @click.stop="resetTable(table.id)">恢复默认</t-button>
               </div>
 
-              <el-table :data="table.columns" border stripe class="column-table">
-                <el-table-column prop="label" label="列名" min-width="180">
-                  <template #default="{ row }">
+              <t-table :data="table.columns" bordered stripe class="column-table" :header-bordered="false">
+                <t-table-column key="label" title="列名" minWidth="180">
+                  <template #cell="{ row }">
                     <div class="column-name">
                       <strong>{{ row.label }}</strong>
                       <small>{{ row.id }}<template v-if="columnState(table.id, row.id).width"> · {{ columnState(table.id, row.id).width }}px</template></small>
                     </div>
                   </template>
-                </el-table-column>
-                <el-table-column label="显示" width="120" align="center">
-                  <template #default="{ row }">
-                    <el-switch
+                </t-table-column>
+                <t-table-column key="visible" title="显示" width="120" align="center">
+                  <template #cell="{ row }">
+                    <t-switch
                       :model-value="columnState(table.id, row.id).visible"
                       @change="(value: string | number | boolean) => updateColumn(table.id, row.id, 'visible', Boolean(value))"
                     />
                   </template>
-                </el-table-column>
-                <el-table-column label="排序" width="120" align="center">
-                  <template #default="{ row }">
-                    <el-tooltip :disabled="row.canSort !== false" content="该列不支持排序" placement="top">
+                </t-table-column>
+                <t-table-column key="sortable" title="排序" width="120" align="center">
+                  <template #cell="{ row }">
+                    <t-tooltip :disabled="row.canSort !== false" content="该列不支持排序" placement="top">
                       <span>
-                        <el-switch
+                        <t-switch
                           :model-value="columnState(table.id, row.id).sortable"
                           :disabled="row.canSort === false"
                           @change="(value: string | number | boolean) => updateColumn(table.id, row.id, 'sortable', Boolean(value))"
                         />
                       </span>
-                    </el-tooltip>
+                    </t-tooltip>
                   </template>
-                </el-table-column>
-                <el-table-column label="筛选" width="120" align="center">
-                  <template #default="{ row }">
-                    <el-tooltip :disabled="row.canFilter !== false" content="该列不支持筛选" placement="top">
+                </t-table-column>
+                <t-table-column key="filterable" title="筛选" width="120" align="center">
+                  <template #cell="{ row }">
+                    <t-tooltip :disabled="row.canFilter !== false" content="该列不支持筛选" placement="top">
                       <span>
-                        <el-switch
+                        <t-switch
                           :model-value="columnState(table.id, row.id).filterable"
                           :disabled="row.canFilter === false"
                           @change="(value: string | number | boolean) => updateColumn(table.id, row.id, 'filterable', Boolean(value))"
                         />
                       </span>
-                    </el-tooltip>
+                    </t-tooltip>
                   </template>
-                </el-table-column>
-              </el-table>
-            </el-collapse-item>
-          </el-collapse>
+                </t-table-column>
+              </t-table>
+            </t-collapse-panel>
+          </t-collapse>
         </main>
       </div>
-    </el-card>
+    </t-card>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { readFile, writeFile } from '@tauri-apps/plugin-fs'
-import { Download, Operation, Upload } from '@element-plus/icons-vue'
 import { isTauriEnvironment } from '../api'
 import { pageTableCatalog } from '../config/tableCatalog'
 import {
@@ -317,16 +320,30 @@ import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
 import { useColumnHighlight } from '../composables/useColumnHighlight'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
+function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const dialog = DialogPlugin.confirm({
+      header: options.header || '提示',
+      body: options.body,
+      theme: options.theme || 'warning',
+      confirmBtn: options.confirmText || '确定',
+      cancelBtn: options.cancelText || '取消',
+      onConfirm: () => { dialog.destroy(); resolve() },
+      onClose: () => { dialog.destroy(); reject('cancel') },
+    })
+  })
+}
+
 const router = useRouter()
 const { enabled: columnHighlightEnabled, setEnabled: setColumnHighlightEnabled } = useColumnHighlight()
 // 列高亮开关 change 即生效持久化；保存/恢复默认保持与其他 option-card 交互一致
 function saveColumnHighlight() {
   setColumnHighlightEnabled(columnHighlightEnabled.value)
-  ElMessage.success('表格列高亮设置已保存')
+  MessagePlugin.success('表格列高亮设置已保存')
 }
 function resetColumnHighlight() {
   setColumnHighlightEnabled(true)
-  ElMessage.success('已恢复默认（开启）')
+  MessagePlugin.success('已恢复默认（开启）')
 }
 const {
   settings: toleranceKeyboardSettings,
@@ -343,7 +360,7 @@ function saveKeyboardSettings() {
     enabled: keyboardDraft.value.enabled,
     quickKeys: keyboardDraft.value.quickKeys,
   })
-  ElMessage.success('公差虚拟键盘配置已保存')
+  MessagePlugin.success('公差虚拟键盘配置已保存')
 }
 
 function resetKeyboardSettings() {
@@ -352,7 +369,7 @@ function resetKeyboardSettings() {
     enabled: toleranceKeyboardSettings.enabled,
     quickKeys: [...toleranceKeyboardSettings.quickKeys],
   }
-  ElMessage.success('公差虚拟键盘已恢复默认')
+  MessagePlugin.success('公差虚拟键盘已恢复默认')
 }
 const registry = getPortableConfigurationRegistry()
 const systemDefinitions = registry.filter(definition => ['boolean', 'number', 'theme'].includes(definition.editor))
@@ -413,7 +430,7 @@ async function saveSystemDefinition(definition: PortableConfigurationDefinition<
     const normalized = definition.normalize(systemValues[definition.id])
     await definition.save(normalized)
     systemValues[definition.id] = normalized
-    ElMessage.success(`${definition.label}已保存`)
+    MessagePlugin.success(`${definition.label}已保存`)
   } catch (error) {
     showDetailedError(`保存${definition.label}`, error)
   } finally {
@@ -428,7 +445,7 @@ async function resetSystemDefinition(definition: PortableConfigurationDefinition
     const defaults = definition.normalize(definition.defaultValue)
     await definition.save(defaults)
     systemValues[definition.id] = defaults
-    ElMessage.success(`${definition.label}已恢复默认`)
+    MessagePlugin.success(`${definition.label}已恢复默认`)
   } catch (error) {
     showDetailedError(`恢复默认${definition.label}`, error)
   } finally {
@@ -443,7 +460,7 @@ async function saveOptionDefinition(definition: PortableConfigurationDefinition<
     const normalized = definition.normalize(optionValues[definition.id] || [])
     await definition.save(normalized)
     optionValues[definition.id] = [...normalized]
-    ElMessage.success(`${definition.label}已保存`)
+    MessagePlugin.success(`${definition.label}已保存`)
   } catch (error) {
     showDetailedError(`保存${definition.label}`, error)
   } finally {
@@ -458,7 +475,7 @@ async function resetOptionDefinition(definition: PortableConfigurationDefinition
     const defaults = definition.normalize(definition.defaultValue)
     await definition.save(defaults)
     optionValues[definition.id] = [...defaults]
-    ElMessage.success(`${definition.label}已恢复默认`)
+    MessagePlugin.success(`${definition.label}已恢复默认`)
   } catch (error) {
     showDetailedError(`恢复默认${definition.label}`, error)
   } finally {
@@ -481,16 +498,16 @@ function visibleCount(tableId: string) {
 
 function resetTable(tableId: string) {
   resetTablePreference(tableId)
-  ElMessage.success('已恢复该表格默认配置')
+  MessagePlugin.success('已恢复该表格默认配置')
 }
 
 async function resetAllTables() {
   if (resettingAllTables.value || importing.value) return
   resettingAllTables.value = true
   try {
-    await ElMessageBox.confirm('确定恢复所有页面表格的默认列配置？', '恢复默认', { type: 'warning' })
+    await confirmDialog({ body: '确定恢复所有页面表格的默认列配置？', header: '恢复默认' })
     resetAllPreferences()
-    ElMessage.success('已恢复全部表格默认配置')
+    MessagePlugin.success('已恢复全部表格默认配置')
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('恢复全部表格默认配置', error)
   } finally {
@@ -529,7 +546,7 @@ async function handleExport() {
     } else {
       downloadBrowserFile(filename, content)
     }
-    ElMessage.success(`全部配置导出成功，共 ${registry.length} 项`)
+    MessagePlugin.success(`全部配置导出成功，共 ${registry.length} 项`)
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('导出全部配置', error)
   } finally {
@@ -539,38 +556,32 @@ async function handleExport() {
 
 async function confirmAndApplyImport(plan: PortableConfigurationImportPlan) {
   const itemText = plan.items.map(item => `• ${item.label}：${item.summary}`).join('\n')
-  let applying = false
-  await ElMessageBox.confirm(
-    `将导入以下全部配置：\n${itemText}\n\n导入会替换当前统一配置，确定继续？`,
-    '确认导入全部配置',
-    {
-      type: 'warning',
-      confirmButtonText: '确定导入',
-      cancelButtonText: '取消',
-      beforeClose: async (action, instance, done) => {
-        if (action !== 'confirm') {
-          done()
-          return
-        }
-        if (applying) return
-        applying = true
-        instance.confirmButtonLoading = true
-        instance.confirmButtonText = '正在导入...'
+  const applying = ref(false)
+  await new Promise<void>((resolve, reject) => {
+    const dialog = DialogPlugin.confirm({
+      header: '确认导入全部配置',
+      body: `将导入以下全部配置：\n${itemText}\n\n导入会替换当前统一配置，确定继续？`,
+      theme: 'warning',
+      confirmBtn: { content: () => (applying.value ? '正在导入...' : '确定导入') },
+      cancelBtn: '取消',
+      onConfirm: async () => {
+        if (applying.value) return
+        applying.value = true
         try {
           await applyPortableConfigurationImport(plan)
           await Promise.all([loadSystemDefinitions(), loadOptionDefinitions()])
-          done()
-          ElMessage.success('统一配置导入成功')
+          dialog.destroy()
+          resolve()
+          MessagePlugin.success('统一配置导入成功')
         } catch (error) {
           showDetailedError('导入统一配置', error)
         } finally {
-          applying = false
-          instance.confirmButtonLoading = false
-          instance.confirmButtonText = '确定导入'
+          applying.value = false
         }
       },
-    },
-  )
+      onClose: () => { dialog.destroy(); reject('cancel') },
+    })
+  })
 }
 
 async function importFromText(content: string) {
@@ -633,7 +644,7 @@ function openPage() {
   flex-direction: column;
 }
 
-.management-card :deep(.el-card__body) {
+.management-card :deep(.t-card__body) {
   flex: 1;
   min-height: 0;
   padding: 0;
@@ -666,9 +677,9 @@ function openPage() {
   gap: 8px;
 }
 
-.header-actions .el-button + .el-button,
-.page-summary-actions .el-button + .el-button,
-.option-actions .el-button + .el-button {
+.header-actions .t-button + .t-button,
+.page-summary-actions .t-button + .t-button,
+.option-actions .t-button + .t-button {
   margin-left: 0;
 }
 
@@ -680,8 +691,8 @@ function openPage() {
   gap: 12px;
 }
 
-.title-block > .el-icon {
-  color: var(--el-color-primary);
+.title-block > .t-icon {
+  color: var(--td-brand-color);
   font-size: 22px;
 }
 
@@ -754,10 +765,10 @@ function openPage() {
 }
 
 .configuration-list-item.active {
-  color: var(--el-color-primary);
+  color: var(--td-brand-color);
   font-weight: 600;
-  background: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary-light-7);
+  background: var(--td-brand-color-light);
+  border-color: var(--td-brand-color-7);
 }
 
 .configuration-list-item small {
@@ -789,7 +800,7 @@ function openPage() {
 }
 
 .tolerance-keyboard-config { margin-bottom: 14px; }
-.tolerance-keyboard-config :deep(.el-input-tag) { width: 100%; }
+.tolerance-keyboard-config :deep(.t-select) { width: 100%; }
 .keyboard-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); }
 .keyboard-preview > span { margin-right: 3px; color: var(--text-muted); font-size: 12px; }
 .keyboard-scope { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
@@ -825,7 +836,7 @@ function openPage() {
   line-height: 1.6;
 }
 
-.option-card .el-select {
+.option-card .t-select {
   width: 100%;
 }
 
@@ -837,25 +848,21 @@ function openPage() {
   border-top: 0;
 }
 
-.table-collapse :deep(.el-collapse-item) {
+.table-collapse :deep(.t-collapse__panel) {
   margin-bottom: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
 }
 
-.table-collapse :deep(.el-collapse-item__header) {
+.table-collapse :deep(.t-collapse__panel-header) {
   height: 52px;
   padding: 0 16px;
   background: var(--surface-muted);
-  border-bottom: 0;
 }
 
-.table-collapse :deep(.el-collapse-item__wrap) {
+.table-collapse :deep(.t-collapse__panel-body) {
   border-bottom: 0;
-}
-
-.table-collapse :deep(.el-collapse-item__content) {
   padding: 14px 16px 16px;
 }
 
@@ -879,41 +886,38 @@ function openPage() {
 }
 
 .column-table {
-  --el-table-border-color: var(--border);
-  --el-table-bg-color: var(--card-bg);
-  --el-table-tr-bg-color: var(--card-bg);
-  --el-table-header-bg-color: var(--surface-muted);
-  --el-table-row-hover-bg-color: var(--surface-hover);
-  --el-table-current-row-bg-color: var(--surface-hover);
-  --el-table-header-text-color: var(--text-primary);
-  --el-table-text-color: var(--text-secondary);
-  --el-fill-color-lighter: var(--table-stripe-bg);
+  --td-table-border-color: var(--border);
+  --td-table-bg-color: var(--card-bg);
+  --td-table-header-bg-color: var(--surface-muted);
+  --td-table-row-hover-bg-color: var(--surface-hover);
+  --td-table-header-text-color: var(--text-primary);
+  --td-table-text-color: var(--text-secondary);
   overflow: hidden;
   border-color: var(--border);
   background: var(--card-bg);
 }
 
-.column-table :deep(.el-table__inner-wrapper::before) {
-  background-color: var(--border);
+.column-table :deep(.t-table__bordered .t-table__th) {
+  border-color: var(--border);
 }
 
-.column-table :deep(.el-switch) {
-  --el-switch-on-color: var(--el-color-primary);
-  --el-switch-off-color: var(--switch-off-bg);
+.column-table :deep(.t-switch) {
+  --td-switch-on-color: var(--td-brand-color);
+  --td-switch-off-color: var(--switch-off-bg);
 }
 
-.column-table :deep(.el-switch.is-disabled) {
-  --el-switch-on-color: color-mix(in srgb, var(--el-color-primary) 46%, var(--card-bg));
-  --el-switch-off-color: var(--switch-disabled-bg);
+.column-table :deep(.t-switch.is-disabled) {
+  --td-switch-on-color: color-mix(in srgb, var(--td-brand-color) 46%, var(--card-bg));
+  --td-switch-off-color: var(--switch-disabled-bg);
   opacity: 0.72;
 }
 
-.column-table :deep(.el-switch__core) {
+.column-table :deep(.t-switch__handle) {
   border-color: color-mix(in srgb, currentColor 12%, var(--border));
   transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.column-table :deep(.el-switch:not(.is-disabled):focus-visible .el-switch__core) {
+.column-table :deep(.t-switch:not(.is-disabled):focus-visible .t-switch__handle) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
