@@ -9,11 +9,6 @@
       :table-id="tableId"
       :data="data"
       :loading="loading"
-      :fit="true"
-      border
-      round
-      stripe
-      show-header-overflow="tooltip"
       class="stock-table"
     >
       <ConfigurableTable field="name" :title="nameLabel" width="44%" min-width="260" sortable />
@@ -21,13 +16,13 @@
       <ConfigurableTable field="safetyStock" title="安全库存" width="18%" min-width="140" sortable />
       <ConfigurableTable field="status" title="库存状态" width="20%" min-width="160" sortable>
         <template #default="{ row }">
-          <el-tag :type="row.status === '需订购' ? 'danger' : 'success'" effect="dark" round>
+          <t-tag :theme="row.status === '需订购' ? 'danger' : 'success'" variant="dark" shape="round">
             {{ row.status }}
-          </el-tag>
+          </t-tag>
         </template>
       </ConfigurableTable>
       <template #empty>
-        <el-empty description="暂无库存数据" />
+        <t-empty description="暂无库存数据" />
       </template>
     </ConfigurableVxeTable>
   </div>
@@ -60,7 +55,7 @@ defineProps<{
 }
 
 .stock-table-shell:focus-visible {
-  outline: 2px solid var(--el-color-primary);
+  outline: 2px solid var(--td-brand-color, var(--primary));
   outline-offset: 2px;
 }
 
@@ -72,12 +67,12 @@ defineProps<{
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
 }
 
-.stock-table-shell :deep(.vxe-header--column) {
+.stock-table-shell :deep(.t-table__header th) {
   height: 50px;
   font-weight: 600;
 }
 
-.stock-table-shell :deep(.vxe-body--column .vxe-cell) {
+.stock-table-shell :deep(.t-table__td) {
   min-height: 48px;
   padding: 10px 16px;
   line-height: 1.45;
@@ -86,9 +81,8 @@ defineProps<{
   word-break: break-word;
 }
 
-.stock-table-shell :deep(.vxe-body--column:first-child .vxe-cell),
-.stock-table-shell :deep(.vxe-header--column:first-child .vxe-cell) {
-  justify-content: flex-start;
+.stock-table-shell :deep(.t-table__th:first-child),
+.stock-table-shell :deep(.t-table__td:first-child) {
   text-align: left;
 }
 
