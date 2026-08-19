@@ -112,11 +112,9 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
-import { useFixedOperationColumns } from './composables/useFixedOperationColumns'
 
 // 全屏能力全局注入：页面通过 inject 获取，无需各自实现
 const { isFullscreen, toggleFullscreen } = useFullscreen()
-useFixedOperationColumns()
 provide('fullscreen', { isFullscreen, toggleFullscreen })
 
 const route = useRoute()
@@ -242,27 +240,6 @@ onBeforeUnmount(() => {
   --scrollbar-thumb: #aab3c0;
   --scrollbar-thumb-hover: #7f8a99;
   --shadow-card: 0 1px 3px rgba(23, 34, 51, 0.06), 0 10px 28px rgba(23, 34, 51, 0.04);
-  --el-color-primary: #315ea8;
-  --el-bg-color: var(--card-bg);
-  --el-bg-color-overlay: var(--card-bg);
-  --el-fill-color-blank: var(--card-bg);
-  --el-text-color-primary: var(--text-primary);
-  --el-text-color-regular: var(--text-secondary);
-  --el-border-color: var(--border);
-  --el-border-color-light: var(--border);
-  --el-fill-color-light: var(--surface-muted);
-  --el-mask-color: rgba(15, 23, 42, 0.52);
-  --vxe-ui-font-color: var(--text-primary);
-  --vxe-ui-font-primary-color: var(--primary);
-  --vxe-ui-font-secondary-color: var(--text-secondary);
-  --vxe-ui-layout-background-color: var(--card-bg);
-  --vxe-ui-table-header-font-color: var(--text-primary);
-  --vxe-ui-table-header-background-color: var(--surface-muted);
-  --vxe-ui-table-border-color: var(--border);
-  --vxe-ui-table-row-hover-background-color: var(--surface-hover);
-  --vxe-ui-table-row-striped-background-color: #fbfcfd;
-  --vxe-ui-table-row-hover-striped-background-color: var(--surface-hover);
-  --vxe-ui-loading-background-color: rgba(255, 255, 255, 0.76);
 }
 
 :root.dark {
@@ -329,38 +306,6 @@ onBeforeUnmount(() => {
   --scrollbar-thumb: #4e5a69;
   --scrollbar-thumb-hover: #6d7a8b;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28), 0 14px 34px rgba(0, 0, 0, 0.18);
-  --el-color-primary: #7ca1dc;
-  --el-bg-color: var(--card-bg);
-  --el-bg-color-overlay: #202731;
-  --el-fill-color-blank: var(--card-bg);
-  --el-fill-color: #242c37;
-  --el-fill-color-light: var(--surface-muted);
-  --el-fill-color-lighter: #232b35;
-  --el-fill-color-extra-light: #202731;
-  --el-text-color-primary: var(--text-primary);
-  --el-text-color-regular: var(--text-secondary);
-  --el-text-color-secondary: var(--text-muted);
-  --el-border-color: var(--border);
-  --el-border-color-light: var(--border);
-  --el-border-color-lighter: #2a333f;
-  --el-border-color-extra-light: #252d37;
-  --el-mask-color: rgba(0, 0, 0, 0.68);
-  --vxe-ui-font-color: var(--text-primary);
-  --vxe-ui-font-primary-color: var(--primary);
-  --vxe-ui-font-secondary-color: var(--text-secondary);
-  --vxe-ui-layout-background-color: var(--card-bg);
-  --vxe-ui-table-header-font-color: var(--text-primary);
-  --vxe-ui-table-header-background-color: var(--surface-muted);
-  --vxe-ui-table-footer-background-color: var(--surface-muted);
-  --vxe-ui-table-border-color: var(--border);
-  --vxe-ui-table-column-hover-background-color: var(--surface-hover);
-  --vxe-ui-table-row-hover-background-color: var(--surface-hover);
-  --vxe-ui-table-row-striped-background-color: #1d242d;
-  --vxe-ui-table-row-hover-striped-background-color: var(--surface-hover);
-  --vxe-ui-loading-background-color: rgba(26, 32, 41, 0.78);
-  --vxe-ui-base-popup-border-color: var(--border);
-  --vxe-ui-input-border-color: var(--border-strong);
-  --vxe-ui-input-disabled-background-color: #202731;
 }
 
 html,
@@ -561,125 +506,21 @@ body {
   transform: translateY(-8px);
 }
 
-/* 表格样式 */
-.el-table {
-  --el-table-border-color: var(--border);
-  --el-table-border: 1px solid var(--border);
-  --el-table-bg-color: var(--card-bg);
-  --el-table-tr-bg-color: var(--card-bg);
-  --el-table-expanded-cell-bg-color: var(--card-bg);
-  --el-table-header-bg-color: var(--surface-muted);
-  --el-table-fixed-box-shadow: var(--shadow-card);
-  --el-table-row-hover-bg-color: var(--surface-hover);
-  --el-table-current-row-bg-color: var(--surface-hover);
-  --el-table-header-text-color: var(--text-primary);
-  --el-table-text-color: var(--text-secondary);
-  border-radius: 10px;
-  background: var(--card-bg);
-}
-
-/* DataTable 内部表格无滚动条（滚动由 dt-wrap 承担），这里仅兜底隐藏悬浮条 */
-.el-table .el-scrollbar__bar.is-horizontal { display: none !important; }
-
-/* 表头固定在滚动容器顶部：滚动同步器写入纵向偏移，兼容 vxe 包装层和 WebView2 */
-:is(.dt-wrap, .record-table-scroll, .backup-table-scroll, .stock-table-shell) .vxe-table--header-wrapper {
-  position: relative !important;
-  z-index: 10;
-  transform: translateY(var(--table-header-offset, 0));
-  background: var(--surface-muted);
-  box-shadow: 0 1px 0 var(--border-strong), 0 8px 14px -14px rgba(23, 34, 51, 0.5);
-  will-change: transform;
-}
-
-:is(.dt-wrap, .record-table-scroll, .backup-table-scroll, .stock-table-shell) .vxe-header--column {
-  background: var(--surface-muted) !important;
-}
-
-/* 列宽拖动：放大表头边界热区，并用主题主色提供明确反馈。
-   z-index 需高于操作列（表头 z-index: 12），否则横向溢出固定操作列时会盖住
-   倒数第二列右边缘伸出的拖拽热区，导致该处无法拖动列宽。 */
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable {
-  right: -5px;
-  width: 10px;
-  z-index: 20;
-}
-
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable::before {
-  opacity: 0;
-}
-
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable::after {
-  position: absolute;
-  top: 22%;
-  right: 4px;
-  bottom: 22%;
-  width: 2px;
-  height: auto;
-  background: var(--el-color-primary);
-  border-radius: 2px;
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable:hover::after {
-  opacity: 0.72;
-}
-
-.vxe-table .vxe-table--resizable-col-bar::before {
-  background-color: var(--el-color-primary);
-}
-
-/* 操作列固定在右侧：滚动同步器写入偏移，兼容 DataTable 外层滚动和记录表滚动容器 */
-.vxe-table .vxe-header--column.operation-column,
-.vxe-table .vxe-body--column.operation-column {
-  position: relative;
-  z-index: 4;
-  transform: translateX(var(--operation-column-offset, 0));
-  border-left: 1px solid var(--border-strong);
-  background: var(--card-bg) !important;
-  will-change: transform;
-}
-
-.has-horizontal-overflow .vxe-table .vxe-header--column.operation-column,
-.has-horizontal-overflow .vxe-table .vxe-body--column.operation-column {
-  box-shadow: -8px 0 14px -12px rgba(23, 34, 51, 0.42);
-}
-
-.vxe-table .vxe-header--column.operation-column {
-  z-index: 12;
-  background: var(--surface-muted) !important;
-}
-
-.vxe-table .vxe-body--row.row--stripe .vxe-body--column.operation-column {
-  background: var(--vxe-ui-table-row-striped-background-color, var(--surface-muted)) !important;
-}
-
-/* vxe-table 以 row--hover 表示当前悬停行；同时保留 :hover 兜底，兼容 WebView2 */
-.vxe-table .vxe-body--row.row--hover > .vxe-body--column,
-.vxe-table .vxe-body--row:hover > .vxe-body--column {
-  background: var(--surface-hover) !important;
-}
-
-.vxe-table .vxe-body--row.row--hover > .vxe-body--column.operation-column,
-.vxe-table .vxe-body--row:hover > .vxe-body--column.operation-column {
-  background: var(--surface-hover) !important;
-}
-
 /* 全屏模式 */
 .page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: var(--bg); padding: 0; overflow: auto; }
-.page-container.is-fullscreen > .el-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
-.page-container.is-fullscreen > .el-card > .el-card__header { display: none; }
-.page-container.is-fullscreen > .el-card > .el-card__body { flex: 1; overflow: hidden; padding: 12px; }
+.page-container.is-fullscreen > .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.page-container.is-fullscreen > .t-card > .t-card__header { display: none; }
+.page-container.is-fullscreen > .t-card > .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
 
 /* 非全屏模式：祖先链 flex 撑开高度，避免 DataTable 撑爆整页被 overflow:hidden 裁掉 */
 .app-main { display: flex; flex-direction: column; }
 .page-container { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card > .el-card__body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 12px; overflow: hidden; }
-/* tabs 页：el-tabs 内容区也要撑满 */
-.page-container > .el-card > .el-card__body > .el-tabs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content > .el-tab-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.page-container > .t-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.page-container > .t-card > .t-card__body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 12px; overflow: hidden; }
+/* tabs 页：t-tabs 内容区也要撑满 */
+.page-container > .t-card > .t-card__body > .t-tabs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.page-container > .t-card > .t-card__body > .t-tabs > .t-tabs__content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.page-container > .t-card > .t-card__body > .t-tabs > .t-tabs__content > .t-tab-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 
 /* 全屏退出按钮（所有页面共用） */
 .fullscreen-exit-btn {
@@ -755,28 +596,6 @@ body {
   background: transparent;
 }
 
-.el-table .el-table__cell {
-  text-align: center;
-  padding: 10px 0;
-}
-
-.el-table th.el-table__cell {
-  background: var(--surface-muted) !important;
-  color: var(--text-primary) !important;
-  font-weight: 600;
-  font-size: 13px;
-  border-bottom: 2px solid var(--border) !important;
-}
-
-.el-table .el-table__body tr:nth-child(even) td.el-table__cell {
-  background: var(--table-stripe-bg) !important;
-}
-
-.el-table .el-table__body tr:hover td.el-table__cell,
-.el-table .el-table__body tr.hover-row td.el-table__cell {
-  background: var(--surface-hover) !important;
-}
-
 /* 详细错误通知：保留换行并显示后端原因与处理建议 */
 .detailed-error-notification {
   width: min(480px, calc(100vw - 32px));
@@ -790,105 +609,12 @@ body {
   text-align: left;
 }
 
-/* 卡片样式 */
-.el-card {
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  box-shadow: var(--shadow-card);
-  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.el-card__header {
-  border-bottom: 1px solid var(--border);
-  padding: 18px 24px;
-}
-
-.el-card__body {
-  overflow: hidden;
-  padding: 20px 24px;
-}
-
-/* 按钮样式 */
-.el-button {
-  border-radius: 8px;
-  font-weight: 500;
-}
-
-.el-button--primary {
-  box-shadow: 0 2px 6px rgba(79, 110, 247, 0.25);
-}
-
-.el-button--primary:hover {
-  box-shadow: 0 4px 12px rgba(79, 110, 247, 0.35);
-}
-
-/* 标签样式 */
-.el-tag {
-  border-radius: 6px;
-  font-weight: 500;
-}
-
-/* 对话框 */
-.el-dialog {
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.el-dialog__header {
-  border-bottom: 1px solid var(--border);
-  padding: 18px 24px;
-  margin: 0;
-}
-
-.el-dialog__body {
-  padding: 24px;
-}
-
-/* 表单项 */
-.el-form-item__label {
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
 /* 页面容器 */
 .page-container {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-}
-.page-container > .el-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.page-container > .el-card > .el-card__body {
-  flex: 1;
-  overflow: hidden;
-  padding: 12px 24px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* tabs 页面：让 tabs 撑满内容区，表格随容器自适应高度 */
-.page-container > .el-card > .el-card__body > .el-tabs {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content > .el-tab-pane {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 
 .card-header {
@@ -950,7 +676,7 @@ body {
   white-space: nowrap;
 }
 
-.tab-header > .el-button {
+.tab-header > .t-button {
   flex-shrink: 0;
 }
 
@@ -982,8 +708,8 @@ body {
   background: var(--card-bg);
 }
 
-.record-table .vxe-table--body-wrapper .vxe-body--column .vxe-cell,
-.record-table .vxe-table--body-wrapper .vxe-body--column .vxe-cell--wrapper {
+.record-table .t-table__body .t-table__td,
+.record-table .t-table__body .t-table__td .t-table__td-content {
   height: auto;
   overflow: visible;
   text-overflow: clip;
@@ -993,12 +719,12 @@ body {
   line-height: 1.55;
 }
 
-.record-table .vxe-table--body-wrapper .vxe-body--column .vxe-cell {
+.record-table .t-table__body .t-table__td {
   padding-top: 11px;
   padding-bottom: 11px;
 }
 
-.record-table .vxe-table--header-wrapper .vxe-header--column {
+.record-table .t-table__th .t-table__th-cell {
   font-weight: 600;
 }
 
@@ -1018,7 +744,7 @@ body {
   justify-content: flex-end;
 }
 
-.record-pagination :is(button, .el-select__wrapper):focus-visible {
+.record-pagination :is(button, .t-select):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

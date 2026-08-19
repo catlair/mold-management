@@ -155,55 +155,53 @@ const emit = defineEmits<{
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.related-dialog-surface .vxe-table {
+.related-dialog-surface .t-table {
   border-radius: 8px;
 }
 
-.related-dialog-surface .vxe-table--render-default {
+.related-dialog-surface .t-table {
   min-width: 100%;
 }
 
 /* 弹窗内表格字号调大 */
-.related-data-dialog .related-dialog-surface .vxe-table {
+.related-data-dialog .related-dialog-surface .t-table {
   font-size: 14px;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column,
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--column {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th,
+.related-data-dialog .related-dialog-surface .t-table .t-table__td {
   font-size: 14px;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column .vxe-cell {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th-cell {
   padding: 0 8px;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--row > td {
+.related-data-dialog .related-dialog-surface .t-table .t-table__body .t-table__td {
   padding-top: 2px;
   padding-bottom: 2px;
 }
 
 /* 表格表头：深蓝底白字粗体（与 Excel 导出配色一致） */
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column,
-.related-data-dialog .related-dialog-surface .vxe-table thead th.vxe-header-column {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th,
+.related-data-dialog .related-dialog-surface .t-table .t-table__th .t-table__th-cell {
   background-color: #2F5B9E !important;
   color: #FFFFFF !important;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column .vxe-cell--title,
-.related-data-dialog .related-dialog-surface .vxe-table thead th .vxe-cell-title {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th .t-table__th-cell {
   color: #FFFFFF !important;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column:hover,
-.related-data-dialog .related-dialog-surface .vxe-table thead th.vxe-header-column:hover {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th:hover,
+.related-data-dialog .related-dialog-surface .t-table .t-table__th .t-table__th-cell:hover {
   background-color: #234A86 !important;
 }
 
 /* 数据行交替色（浅蓝） */
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--row.row--stripe > td,
-.related-data-dialog .related-dialog-surface .vxe-table tbody tr.vxe-body-row.row--stripe > td {
+.related-data-dialog .related-dialog-surface .t-table .t-table__row--stripe .t-table__td {
   background-color: #F3F7FC !important;
 }
 

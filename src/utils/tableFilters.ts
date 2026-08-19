@@ -9,7 +9,7 @@ export const STATUS_FILTERS = [
 ]
 
 /**
- * 精确匹配过滤器（vxe-table filter-method）
+ * 精确匹配过滤器
  * 用法: :filter-method="exactFilter"
  */
 export function exactFilter({ value, row, column }: any): boolean {
@@ -29,7 +29,7 @@ export function fuzzyFilter({ value, row, column }: any): boolean {
 }
 
 /**
- * 从数据中提取唯一值，生成 vxe-table filters 选项
+ * 从数据中提取唯一值，生成表格筛选选项
  * @param data  表格数据数组
  * @param field 字段名
  * @param opts  可选：{ labelFormatter } 自定义 label 显示

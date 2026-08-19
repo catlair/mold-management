@@ -1186,12 +1186,9 @@ async function handleSelectPath() {
   overflow-x: visible !important;
 }
 
-.backup-table-scroll :deep(.backup-operation-column) {
-  border-left-color: var(--border);
-}
-
-.backup-table-scroll.has-horizontal-overflow :deep(.backup-operation-column) {
-  border-left-color: var(--border-strong);
+.backup-table-scroll :deep(.t-table__th.t-table__fixed-right),
+.backup-table-scroll :deep(.t-table__td.t-table__fixed-right) {
+  border-left: 1px solid var(--border);
 }
 
 .backup-empty {
