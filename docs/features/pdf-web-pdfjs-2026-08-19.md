@@ -30,3 +30,11 @@
   - 提交哈希：**82efad5b**（`feat(web): PDF browse and thumbnail use pdf.js, restrict upload types`，15 文件，+359/-8）。
   - 打包：`build_pwa.ps1` 成功，`APP_VERSION=0.1.9-6c2426cd`，`CACHE_BUST=1787101909`，`flutter build web` 通过。
 - 部署：见下方部署记录。
+
+## 部署记录
+- 2026-08-19（部署）：`wrangler deploy`（mold_mobile，worker `cymy-lsgl`）。
+  - 上传 7 个新资源：`index.html`、`main.dart.js`、`pdf.min.js`、`pdf.worker.min.js`、`pdfjs_helper.js` 等。
+  - 自定义域名：**https://cy.thefish.icu**（已生效，`curl` 返回 200 且 `index.html` 引用 `pdf.min.js?v=1787101909`）。
+  - Worker Version ID：`cab03a6b-a40a-4e73-a317-01177169a52a`。
+  - 提交哈希：**3261e9c5**（docs 记录）。
+- 待用户 Web 端实测：① PDF 可正常浏览（pdf.js canvas）；② Web 上传 PDF 生成缩略图；③ txt 等类型被上传选择器拦截。
