@@ -1,86 +1,80 @@
 <template>
   <div class="page-container">
-    <el-card>
+    <t-card>
       <template #header>
         <div class="card-header">
-          <el-icon><List /></el-icon>
+          <t-icon name="view-list" />
           <span>操作日志</span>
           <div class="header-right">
-            <el-button :loading="loading" @click="loadLogs">
-              <el-icon><Refresh /></el-icon>
+            <t-button :loading="loading" variant="outline" @click="loadLogs">
+              <template #icon><t-icon name="refresh" /></template>
               刷新
-            </el-button>
-            <el-button type="danger" plain :disabled="!total" @click="handleClear">
-              <el-icon><Delete /></el-icon>
+            </t-button>
+            <t-button theme="danger" variant="outline" :disabled="!total" @click="handleClear">
+              <template #icon><t-icon name="delete" /></template>
               清空日志
-            </el-button>
+            </t-button>
           </div>
         </div>
       </template>
 
       <div class="log-toolbar">
-        <el-select v-model="filters.operation" placeholder="操作类型" clearable style="width: 140px" @change="applyFilters">
-          <el-option label="新增" value="add" />
-          <el-option label="修改" value="update" />
-          <el-option label="删除" value="delete" />
-          <el-option label="导入" value="import" />
-        </el-select>
-        <el-select v-model="filters.tableName" placeholder="对象" clearable filterable style="width: 200px" @change="applyFilters">
-          <el-option v-for="name in tableOptions" :key="name" :label="name" :value="name" />
-        </el-select>
-        <el-input
+        <t-select v-model="filters.operation" placeholder="操作类型" clearable style="width: 140px" @change="applyFilters">
+          <t-option label="新增" value="add" />
+          <t-option label="修改" value="update" />
+          <t-option label="删除" value="delete" />
+          <t-option label="导入" value="import" />
+        </t-select>
+        <t-select v-model="filters.tableName" placeholder="对象" clearable filterable style="width: 200px" @change="applyFilters">
+          <t-option v-for="name in tableOptions" :key="name" :label="name" :value="name" />
+        </t-select>
+        <t-input
           v-model="filters.keyword"
           placeholder="搜索摘要或记录 ID..."
           clearable
           style="width: 260px"
-          @input="applyFilters"
+          @change="applyFilters"
         >
-          <template #prefix><el-icon><Search /></el-icon></template>
-        </el-input>
+          <template #prefix-icon><t-icon name="search" /></template>
+        </t-input>
         <span class="log-count">共 {{ filtered.length }} 条{{ total ? `（库内共 ${total} 条）` : '' }}</span>
       </div>
 
       <div class="log-table-wrap">
-        <el-table v-loading="loading" :data="paginatedRows" stripe height="100%">
-          <el-table-column label="时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.ts) }}</template>
-          </el-table-column>
-          <el-table-column label="类型" width="90">
-            <template #default="{ row }">
-              <el-tag :type="operationMeta(row.operation).type" size="small">
-                {{ operationMeta(row.operation).label }}
-              </el-tag>
+        <t-loading :loading="loading" size="small" :show-overlay="false">
+          <t-table :data="paginatedRows" :columns="columns" row-key="id" :hover="true" :stripe="true" :cell-empty-content="'-'" table-layout="auto">
+            <template #empty>
+              <t-empty description="暂无操作日志" />
             </template>
-          </el-table-column>
-          <el-table-column prop="tableName" label="对象" width="170" show-overflow-tooltip />
-          <el-table-column prop="summary" label="操作内容" min-width="320" show-overflow-tooltip />
-          <el-table-column prop="recordId" label="记录 ID" width="130" show-overflow-tooltip />
-        </el-table>
+          </t-table>
+        </t-loading>
       </div>
 
       <div class="log-footer">
-        <el-pagination
-          v-model:current-page="currentPage"
+        <t-pagination
+          v-model:current="currentPage"
           v-model:page-size="pageSize"
-          :page-sizes="[50, 100, 200]"
-          layout="total, sizes, prev, pager, next, jumper"
+          :page-size-options="[{ value: 50, label: '50 条/页' }, { value: 100, label: '100 条/页' }, { value: 200, label: '200 条/页' }]"
           :total="filtered.length"
+          :show-jumper="true"
           @current-change="onPageChange"
-          @size-change="onPageChange"
+          @page-size-change="onPageChange"
         />
       </div>
 
       <div class="log-note">
-        <el-icon><InfoFilled /></el-icon>
+        <t-icon name="info-circle-filled" />
         <span>操作日志记录新增、修改、删除与导入操作，保留 365 天（最多 5 万条），随数据备份与同步一起保存。清空操作不可恢复。</span>
       </div>
-    </el-card>
+    </t-card>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, reactive } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import type { PrimaryTableCol } from 'tdesign-vue-next'
+import { h } from 'vue'
 import { operationLogApi, type OperationLogEntry } from '../api'
 
 const loading = ref(false)
@@ -112,20 +106,34 @@ const paginatedRows = computed(() => {
   return filtered.value.slice(start, start + pageSize.value)
 })
 
+const columns: PrimaryTableCol[] = [
+  { colKey: 'ts', title: '时间', width: 170, cell: ({ row }: any) => formatTime((row as OperationLogEntry).ts) },
+  { colKey: 'operation', title: '类型', width: 90, cell: ({ row }: any) => operationTag((row as OperationLogEntry).operation) },
+  { colKey: 'tableName', title: '对象', width: 170, ellipsis: true },
+  { colKey: 'summary', title: '操作内容', minWidth: 320, ellipsis: true },
+  { colKey: 'recordId', title: '记录 ID', width: 130, ellipsis: true },
+]
+
 function formatTime(ts: number): string {
   const date = new Date(ts * 1000)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-function operationMeta(operation: OperationLogEntry['operation']): { label: string; type: 'success' | 'warning' | 'danger' | 'primary' } {
+function operationMeta(operation: OperationLogEntry['operation']): { label: string; theme: 'success' | 'warning' | 'danger' | 'primary' } {
   switch (operation) {
-    case 'add': return { label: '新增', type: 'success' }
-    case 'update': return { label: '修改', type: 'warning' }
-    case 'delete': return { label: '删除', type: 'danger' }
-    case 'import': return { label: '导入', type: 'primary' }
-    default: return { label: operation, type: 'primary' }
+    case 'add': return { label: '新增', theme: 'success' }
+    case 'update': return { label: '修改', theme: 'warning' }
+    case 'delete': return { label: '删除', theme: 'danger' }
+    case 'import': return { label: '导入', theme: 'primary' }
+    default: return { label: operation, theme: 'primary' }
   }
+}
+
+// operation 单元格渲染（用 t-tag）
+function operationTag(operation: OperationLogEntry['operation']) {
+  const meta = operationMeta(operation)
+  return h('span', { class: 'op-tag' }, meta.label)
 }
 
 function onPageChange() {
@@ -143,7 +151,7 @@ async function loadLogs() {
     allLogs.value = result.items
     total.value = result.total
   } catch (error) {
-    ElMessage.error('加载操作日志失败')
+    MessagePlugin.error('加载操作日志失败')
     console.error('加载操作日志失败', error)
   } finally {
     loading.value = false
@@ -152,20 +160,26 @@ async function loadLogs() {
 
 async function handleClear() {
   try {
-    await ElMessageBox.confirm(
-      '确定清空全部操作日志？此操作不可恢复。',
-      '清空操作日志',
-      { type: 'warning', confirmButtonText: '清空', cancelButtonText: '取消' },
-    )
+    await new Promise<void>((resolve, reject) => {
+      const instance = DialogPlugin.confirm({
+        header: '清空操作日志',
+        body: '确定清空全部操作日志？此操作不可恢复。',
+        theme: 'warning',
+        confirmBtn: '清空',
+        cancelBtn: '取消',
+        onConfirm: () => { instance.destroy(); resolve() },
+        onClose: () => { instance.destroy(); reject('cancel') },
+      })
+    })
   } catch {
     return
   }
   try {
     await operationLogApi.clear()
-    ElMessage.success('操作日志已清空')
+    MessagePlugin.success('操作日志已清空')
     loadLogs()
   } catch (error) {
-    ElMessage.error('清空操作日志失败')
+    MessagePlugin.error('清空操作日志失败')
     console.error('清空操作日志失败', error)
   }
 }
