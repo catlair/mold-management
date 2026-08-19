@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../services/auth_service.dart';
 import '../services/error_log.dart';
@@ -259,13 +260,15 @@ class _MorePageState extends State<MorePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('螺丝管理 · 移动版',
+                  Text('螺丝管理',
                       style: TextStyle(
                           color: kText,
                           fontSize: 15,
                           fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  Text(kAppVersion.isEmpty ? '移动版' : 'v$kAppVersion · 移动版',
+                  Text(kAppVersion.isEmpty
+                      ? (kIsWeb ? 'Web 版' : '移动版')
+                      : 'v$kAppVersion · ${kIsWeb ? 'Web 版' : '移动版'}',
                       style: TextStyle(color: kTextDim, fontSize: 12.5)),
                   const SizedBox(height: 4),
                   Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'

@@ -19,17 +19,20 @@
   }
 
   // 将 PDF 全部页面渲染为 canvas 追加到指定容器（按 divId 查找）。
-  window.pdfjsRenderInto = async function (divId, dataUrl) {
+  // scale 控制渲染清晰度/大小；容器 overflow:auto 时可滚动查看放大内容。
+  window.pdfjsRenderInto = async function (divId, dataUrl, scale) {
     var container = document.getElementById(divId);
     if (!container) throw new Error('pdfjs: 容器不存在 ' + divId);
+    container.innerHTML = ''; // 重渲染前清空
+    if (!scale || scale <= 0) scale = 1.6;
     var bytes = b64ToUint8(dataUrl);
     var pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
     for (var p = 1; p <= pdf.numPages; p++) {
       var page = await pdf.getPage(p);
-      var viewport = page.getViewport({ scale: 1.6 });
+      var viewport = page.getViewport({ scale: scale });
       var canvas = document.createElement('canvas');
       canvas.className = 'pdfjs-page';
-      canvas.style.maxWidth = '100%';
+      canvas.style.width = '100%';
       canvas.style.height = 'auto';
       canvas.style.display = 'block';
       canvas.style.margin = '0 auto 8px';

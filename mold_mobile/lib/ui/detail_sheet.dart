@@ -357,6 +357,10 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   bool _attLoading = false;
   String _attErr = '';
 
+  // 整页缩放：放大后允许单指全向拖动查看内容；未缩放时禁用 pan 让 ListView 正常滚动
+  final TransformationController _pageTransform = TransformationController();
+  bool _pageZoomed = false;
+
   String _s(String key) => '${widget.row[key] ?? ''}'.trim();
 
   String get _screwId => _s('id');
@@ -366,6 +370,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     super.initState();
     _load();
     _loadAttachments();
+  }
+
+  @override
+  void dispose() {
+    _pageTransform.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -714,13 +724,22 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         ],
       ),
       body: InteractiveViewer(
-        // 整页双指缩放：单指仍由 ListView 处理滚动（panEnabled=false 避免抢手势），
-        // 双指捏合统一缩放整页（规格参数/附件等全内容），绕开局部缩放命中区太小的问题
-        panEnabled: false,
+        // 整页双指缩放：未缩放时关闭 pan，让 ListView 正常单指滚动；
+        // 放大后开启 pan，单指可全向拖动查看超出内容（解决放大后无法左右滑动）。
+        transformationController: _pageTransform,
+        panEnabled: _pageZoomed,
         scaleEnabled: true,
         minScale: 1.0,
         maxScale: 4.0,
         alignment: Alignment.center,
+        onInteractionUpdate: (_) {
+          final z = _pageTransform.value.getMaxScaleOnAxis() > 1.001;
+          if (z != _pageZoomed) setState(() => _pageZoomed = z);
+        },
+        onInteractionEnd: (_) {
+          final z = _pageTransform.value.getMaxScaleOnAxis() > 1.001;
+          if (z != _pageZoomed) setState(() => _pageZoomed = z);
+        },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
           children: [

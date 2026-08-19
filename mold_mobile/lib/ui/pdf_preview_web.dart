@@ -1,4 +1,5 @@
 import 'dart:html' as html;
+import 'dart:typed_data';
 import 'dart:ui_web';
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,8 @@ class PdfPreviewWebWidget extends StatefulWidget {
 class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
   bool _ready = false;
   Object? _error;
+  double _scale = 1.6;
+  Uint8List? _bytes;
   static int _seq = 0;
   late final String _viewType;
   late final html.DivElement _container;
@@ -56,7 +59,8 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
         setState(() => _error = '文件为空');
         return;
       }
-      await WebPdf.renderInto(_viewType, bytes);
+      _bytes = bytes;
+      await WebPdf.renderInto(_viewType, bytes, scale: _scale);
       if (!mounted) return;
       setState(() => _ready = true);
     } catch (e) {
@@ -65,12 +69,52 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
     }
   }
 
+  // 改变缩放比例并重新渲染（pdf.js 按新 scale 重绘各页 canvas）。
+  Future<void> _rescale(double next) async {
+    if (_bytes == null) return;
+    final clamped = next.clamp(0.6, 4.0);
+    if (clamped == _scale) return;
+    setState(() => _scale = clamped);
+    await WebPdf.renderInto(_viewType, _bytes!, scale: _scale);
+  }
+
   @override
   Widget build(BuildContext context) {
     final showThumb = !_ready && _error == null && widget.thumbUrl.isNotEmpty;
     return Stack(
       children: [
         HtmlElementView(viewType: _viewType),
+        // 缩放控制（右上角，与关闭按钮错开）：放大/缩小/适应宽度
+        if (_ready)
+          Positioned(
+            top: 4,
+            left: 4,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: '缩小',
+                    icon: const Icon(Icons.zoom_out, color: Colors.white, size: 20),
+                    onPressed: () => _rescale(_scale - 0.3),
+                  ),
+                  Text('${_scale.toStringAsFixed(1)}x',
+                      style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  IconButton(
+                    tooltip: '放大',
+                    icon: const Icon(Icons.zoom_in, color: Colors.white, size: 20),
+                    onPressed: () => _rescale(_scale + 0.3),
+                  ),
+                  IconButton(
+                    tooltip: '适应宽度',
+                    icon: const Icon(Icons.fit_screen, color: Colors.white, size: 20),
+                    onPressed: () => _rescale(1.6),
+                  ),
+                ],
+              ),
+            ),
+          ),
         // 解析完成前：清晰显示已生成的缩略图，仅底部加轻量加载提示，不遮挡画面
         if (showThumb)
           Positioned.fill(

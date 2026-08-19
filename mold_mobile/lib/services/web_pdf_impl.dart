@@ -8,10 +8,12 @@ import 'dart:typed_data';
 /// Web 端 PDF 渲染封装（pdf.js 前端渲染，可后续扩展标注/翻页自定义 UI）。
 class WebPdf {
   /// 将 PDF 全部页面渲染到指定 div（HtmlElementView 容器），供全屏预览。
-  static Future<void> renderInto(String divId, Uint8List bytes) async {
+  /// [scale] 控制渲染大小（缩放）。
+  static Future<void> renderInto(String divId, Uint8List bytes,
+      {double scale = 1.6}) async {
     final dataUrl = 'data:application/pdf;base64,${base64Encode(bytes)}';
     await _toFuture<void>(
-      js.context.callMethod('pdfjsRenderInto', [divId, dataUrl]),
+      js.context.callMethod('pdfjsRenderInto', [divId, dataUrl, scale]),
     );
   }
 
