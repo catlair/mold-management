@@ -53,7 +53,7 @@
             <t-button theme="primary" size="small" @click="showOrderDialog = true">新增入库</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="upper-punch.order" class="record-table" :data="orderPaginated" style="width: 100%">
+            <ConfigurableTTable table-id="upper-punch.order" class="record-table" :data="orderPaginated" style="width: 100%">
               <ConfigurableTable title="上冲" width="26%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getUpperPunchName(row.upperPunchId) }}
@@ -63,7 +63,7 @@
               <ConfigurableTable field="orderDate" title="入库时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="status" title="到货状态" width="16%" min-width="140" sortable :filters="STATUS_FILTERS" :filter-method="exactFilter" />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
-            </ConfigurableVxeTable>
+            </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
             <t-pagination
@@ -86,7 +86,7 @@
             <t-button theme="primary" size="small" @click="showUseDialog = true">新增使用</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="upper-punch.use" class="record-table" :data="usePaginated" style="width: 100%">
+            <ConfigurableTTable table-id="upper-punch.use" class="record-table" :data="usePaginated" style="width: 100%">
               <ConfigurableTable title="上冲" width="26%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getUpperPunchName(row.upperPunchId) }}
@@ -96,7 +96,7 @@
               <ConfigurableTable field="quantity" title="使用数量" width="14%" min-width="120" sortable />
               <ConfigurableTable field="useDate" title="使用时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
-            </ConfigurableVxeTable>
+            </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
             <t-pagination
@@ -119,7 +119,7 @@
             <t-button theme="primary" size="small" @click="showLinkDialog = true">新增关联</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="upper-punch.link" class="record-table" :data="linkPaginated" style="width: 100%">
+            <ConfigurableTTable table-id="upper-punch.link" class="record-table" :data="linkPaginated" style="width: 100%">
               <ConfigurableTable title="上冲" width="28%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getUpperPunchName(row.upperPunchId) }}
@@ -132,7 +132,7 @@
                   <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteLink(row)">删除</t-button>
                 </template>
               </ConfigurableTable>
-            </ConfigurableVxeTable>
+            </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
             <t-pagination

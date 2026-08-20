@@ -60,7 +60,7 @@
         <ConfigurableTable field="plating" title="电镀" width="120" sortable :filters="platingFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="customer" title="客户名" width="120" sortable />
         <ConfigurableTable field="externalId" title="外部ID" width="120" sortable />
-        <ConfigurableTable field="remark" title="备注" min-width="140" />
+        <ConfigurableTable field="remark" title="备注" width="140" />
         <ConfigurableTable title="附件" width="100" align="center">
           <template #default="{ row }">
             <t-button class="attachment-count-button" size="small" :theme="row._attachmentCount ? 'primary' : 'default'" variant="text" @click="openAttachmentPreview(row)">
@@ -249,7 +249,7 @@
         <div class="empty-title">暂无关联冲头</div>
         <div>该螺丝规格尚未关联任何冲头，可到冲头管理页面添加</div>
       </div>
-      <ConfigurableVxeTable v-else table-id="screw-spec.punch-dialog" :data="punchDialogItems" bordered stripe size="small">
+      <ConfigurableTTable v-else table-id="screw-spec.punch-dialog" :data="punchDialogItems" bordered stripe size="small">
         <ConfigurableTable title="冲头名称" min-width="140">
           <template #default="{ row: r }">{{ r.name }}</template>
         </ConfigurableTable>
@@ -274,7 +274,7 @@
             </t-link>
           </template>
         </ConfigurableTable>
-      </ConfigurableVxeTable>
+      </ConfigurableTTable>
     </RelatedDataDialog>
 
     <!-- 牙板关联弹窗 -->
@@ -304,7 +304,7 @@
         <div class="empty-title">暂无关联牙板</div>
         <div>该螺丝规格尚未关联任何牙板，可到牙板管理页面添加</div>
       </div>
-      <ConfigurableVxeTable v-else table-id="screw-spec.die-dialog" :data="dieDialogItems" bordered stripe size="small">
+      <ConfigurableTTable v-else table-id="screw-spec.die-dialog" :data="dieDialogItems" bordered stripe size="small">
         <ConfigurableTable field="name" title="牙板名称" min-width="140" />
         <ConfigurableTable field="machineType" title="机型" width="100" />
         <ConfigurableTable field="wireDiameter" title="线径" width="80" />
@@ -327,7 +327,7 @@
             </t-link>
           </template>
         </ConfigurableTable>
-      </ConfigurableVxeTable>
+      </ConfigurableTTable>
     </RelatedDataDialog>
 
     <ScrewAttachmentWorkspace
@@ -370,7 +370,7 @@ import { useHighlight } from '../composables/useHighlight'
 import { settleNamedRequests, showBatchErrors, showDetailedError } from '../utils/errorFeedback'
 import FullscreenToggle from '../components/FullscreenToggle.vue'
 import DataTable from '../components/DataTable.vue'
-import ConfigurableVxeTable from '../components/ConfigurableVxeTable.vue'
+import ConfigurableTTable from '../components/ConfigurableTTable.vue'
 import SpecInput from '../components/SpecInput.vue'
 import ToleranceDisplay from '../components/ToleranceDisplay.vue'
 import RelatedDataDialog from '../components/RelatedDataDialog.vue'

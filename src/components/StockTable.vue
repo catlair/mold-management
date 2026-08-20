@@ -5,7 +5,7 @@
     :aria-label="`${nameLabel}库存汇总表格`"
     tabindex="0"
   >
-    <ConfigurableVxeTable
+    <ConfigurableTTable
       :table-id="tableId"
       :data="data"
       :loading="loading"
@@ -24,7 +24,7 @@
       <template #empty>
         <t-empty description="暂无库存数据" />
       </template>
-    </ConfigurableVxeTable>
+    </ConfigurableTTable>
   </div>
 </template>
 

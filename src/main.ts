@@ -5,6 +5,7 @@ import './assets/print.css'
 import App from './App.vue'
 import router from './router'
 import ConfigurableTable from './components/ConfigurableTable.vue'
+import ConfigurableTTable from './components/ConfigurableTTable.vue'
 import { initializeTheme } from './composables/useTheme'
 
 // 在应用挂载前同步主题，避免启动时出现浅色闪烁
@@ -27,5 +28,6 @@ app.config.warnHandler = (msg) => {
 
 app.use(TDesign)
 app.component('ConfigurableTable', ConfigurableTable)
+app.component('ConfigurableTTable', ConfigurableTTable)
 app.use(router)
 app.mount('#app')

@@ -317,7 +317,7 @@
         </div>
       </template>
       <div class="backup-table-scroll">
-        <ConfigurableVxeTable table-id="settings.backups" :data="backups" :fit="true" class="backup-table" max-height="400">
+        <ConfigurableTTable table-id="settings.backups" :data="backups" :fit="true" class="backup-table" max-height="400">
           <ConfigurableTable field="backup_time" title="备份时间" width="24%" min-width="140" show-overflow="tooltip" />
           <ConfigurableTable field="backup_reason" title="备份原因" width="18%" min-width="100" show-overflow="tooltip" />
           <ConfigurableTable field="backup_md5" title="MD5" width="34%" min-width="200" show-overflow="tooltip" />
@@ -333,7 +333,7 @@
               <t-button size="small" theme="warning" @click="handleRestore(row)">恢复</t-button>
             </template>
           </ConfigurableTable>
-        </ConfigurableVxeTable>
+        </ConfigurableTTable>
       </div>
       <div v-if="backups.length === 0" class="backup-empty">
         暂无备份记录
