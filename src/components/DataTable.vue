@@ -11,9 +11,7 @@
       >
         <template #prefix-icon><t-icon name="search" /></template>
       </t-input>
-      <span v-if="searchKeyword && filteredData.length !== data.length" class="dt-count">
-        {{ filteredData.length }} / {{ data.length }} 条
-      </span>
+      <span class="dt-count">{{ displayData.length }} / {{ data.length }} 条</span>
     </div>
     <div
       ref="wrapRef"
@@ -89,7 +87,11 @@ interface RegisteredColumn {
   // TDesign 排序：sorter=true 时表头出现排序按钮，点击触发 @change（容器本地排序）
   sorter?: boolean
   // TDesign 筛选控件配置：{ type, list }，点击表头筛选图标弹出选项
-  filter?: { type?: 'single' | 'multiple' | 'input'; list: Array<{ label: string; value: unknown }> }
+  filter?: {
+    type?: 'single' | 'multiple' | 'input'
+    list: Array<{ label: string; value: unknown }>
+    showConfirmAndReset?: boolean
+  }
   // 筛选判定函数（视图通过 :filter-method 传入），容器在 @filter-change 时调用
   filterMethod?: (params: { value: unknown; row: any; column?: { colKey?: string; field?: string } }) => boolean
   fixed?: string
@@ -159,16 +161,28 @@ const filterValue = ref<Record<string, unknown>>({})
 /** 生成最终显示数据：搜索过滤 → 列筛选 → 排序 */
 const displayData = computed(() => {
   let rows = filteredData.value
-  // 列筛选：按每列 filterValue 判定（默认精确匹配，有 filterMethod 用 filterMethod）
-  const filterKeys = Object.keys(filterValue.value).filter(key => filterValue.value[key] !== undefined)
+  // 列筛选：按每列 filterValue 判定。多选时 value 为数组，命中任一值即通过；
+  // 默认精确匹配，有 filterMethod 用 filterMethod。
+  const filterKeys = Object.keys(filterValue.value).filter(key => {
+    const v = filterValue.value[key]
+    // 未设置、空串、null、空数组都视为"无筛选"（多选重置后 TDesign 会传空数组）
+    if (v === undefined || v === '' || v === null) return false
+    if (Array.isArray(v) && v.length === 0) return false
+    return true
+  })
   if (filterKeys.length) {
     rows = rows.filter(row => {
       for (const key of filterKeys) {
         const value = filterValue.value[key]
         const col = registeredColumns.value.find(item => item.colKey === key)
-        const ok = col?.filterMethod
-          ? col.filterMethod({ value, row, column: { colKey: key } })
-          : row?.[key] === value
+        let ok: boolean
+        if (col?.filterMethod) {
+          ok = col.filterMethod({ value, row, column: { colKey: key } })
+        } else if (Array.isArray(value)) {
+          ok = value.some(v => row?.[key] === v)
+        } else {
+          ok = row?.[key] === value
+        }
         if (!ok) return false
       }
       return true
@@ -273,6 +287,7 @@ onUnmounted(() => { observer?.disconnect() })
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   flex-shrink: 0;
   padding: 0 2px;
 }
@@ -286,6 +301,24 @@ onUnmounted(() => { observer?.disconnect() })
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+/* TDesign 内部 .t-table__content 的横向滚动条：加粗到 10px，避免底部太细看不见 */
+.dt-wrap :deep(.t-table__content::-webkit-scrollbar) {
+  height: 10px;
+}
+.dt-wrap :deep(.t-table__content::-webkit-scrollbar-thumb) {
+  background: var(--scrollbar-thumb, #c1c5cb);
+  border-radius: 5px;
+}
+.dt-wrap :deep(.t-table__content::-webkit-scrollbar-track) {
+  background: var(--scrollbar-track, #f1f2f4);
+}
+
+/* 隐藏 TDesign 表格内的全宽"搜索 X，找到 N 条结果 清空筛选"结果行：
+   筛选下拉已提供"重置/确认"按钮（showConfirmAndReset），该行在表格横向溢出时要拖滚动条才能看到，故移除 */
+.dt-wrap :deep(.t-table__first-full-row) {
+  display: none;
 }
 
 .dt-wrap {

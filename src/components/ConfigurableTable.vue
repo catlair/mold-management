@@ -21,7 +21,11 @@ interface RegisteredColumn {
   // TDesign 排序：sorter 为 true 时显示排序按钮并启用本地排序（容器监听 @change 处理）
   sorter?: boolean
   // TDesign 筛选控件配置：{ type, list }，点击表头筛选图标弹出选项
-  filter?: { type?: 'single' | 'multiple' | 'input'; list: Array<{ label: string; value: unknown }> }
+  filter?: {
+    type?: 'single' | 'multiple' | 'input'
+    list: Array<{ label: string; value: unknown }>
+    showConfirmAndReset?: boolean
+  }
   // 筛选判定函数（视图通过 :filter-method 传入），由容器在 @filter-change 时调用
   filterMethod?: (params: { value: unknown; row: any; column?: { colKey?: string; field?: string } }) => boolean
   fixed?: string
@@ -116,7 +120,9 @@ function buildColumn(): RegisteredColumn | null {
   // TDesign 排序/筛选：sorter=true 让表头出现排序按钮，filter 让表头出现筛选漏斗图标
   if (columnSortable.value) column.sorter = true
   if (columnFilterable.value) {
-    column.filter = { type: 'single', list: props.filters }
+    // 多选（type:'multiple'）+ 下拉内显示"重置/确认"按钮（showConfirmAndReset），
+    // 替代 TDesign 表格里的全宽"清空筛选"结果行（表格太宽时要拖滚动条才看得到）
+    column.filter = { type: 'multiple', list: props.filters, showConfirmAndReset: true }
     column.filterMethod = props.filterMethod
   }
   const align = attrStr('align')

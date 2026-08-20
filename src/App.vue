@@ -769,6 +769,13 @@ body {
   background: var(--card-bg);
 }
 
+/* 全局：隐藏 TDesign 表格内全宽的"搜索 X，找到 N 条结果 清空筛选"结果行。
+   筛选下拉已提供"重置/确认"按钮（showConfirmAndReset），
+   该行在表格横向溢出时要拖滚动条才能看到，故移除。 */
+.t-table__first-full-row {
+  display: none;
+}
+
 .record-table .t-table__body .t-table__td,
 .record-table .t-table__body .t-table__td .t-table__td-content {
   height: auto;

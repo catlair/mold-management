@@ -10,23 +10,25 @@ export const STATUS_FILTERS = [
 ]
 
 /**
- * 精确匹配过滤器
+ * 精确匹配过滤器（支持多选：value 为数组时命中任一即通过）
  * 用法: :filter-method="exactFilter"
  */
 export function exactFilter({ value, row, column }: any): boolean {
   const property = column?.colKey ?? column?.field
+  if (Array.isArray(value)) return value.includes(row?.[property])
   return row?.[property] === value
 }
 
 /**
- * 模糊匹配过滤器 —— 子串包含，大小写不敏感
+ * 模糊匹配过滤器（支持多选：value 为数组时任一命中即通过）—— 子串包含，大小写不敏感
  * 用法: :filter-method="fuzzyFilter"
  */
 export function fuzzyFilter({ value, row, column }: any): boolean {
   const property = column?.colKey ?? column?.field
   const cell = row?.[property]
   if (cell == null || cell === '') return false
-  return String(cell).toLowerCase().includes(String(value).toLowerCase())
+  const values = Array.isArray(value) ? value : [value]
+  return values.some(v => String(cell).toLowerCase().includes(String(v).toLowerCase()))
 }
 
 /**
