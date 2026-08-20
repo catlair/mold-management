@@ -35,7 +35,6 @@
         :cell-empty-content="'-'"
         :table-layout="'fixed'"
         :height="wrapHeight || undefined"
-        :filter-value="filterValue"
         @column-resize-change="handleColumnResizeChange"
         @change="onTableChange"
         @filter-change="onFilterChange"

@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/ui/widgets/tolerance_text.dart';
+import 'package:mold_mobile/ui/widgets/tolerance_text.dart';
 
-Future<double> measure(WidgetTester tester, double scaler, String value,
-    bool asym) async {
+Future<double> measure(
+    WidgetTester tester, double scaler, String value, bool asym) async {
   final key = GlobalKey();
   await tester.pumpWidget(
     MediaQuery(
@@ -40,7 +39,6 @@ void main() {
     debugPrint('asym width@1.0=$asym1, @1.5=$asym15');
     expect(plain15, greaterThan(plain1 * 1.2),
         reason: '普通列表数据应随 textScaler 放大');
-    expect(asym15, greaterThan(asym1 * 1.2),
-        reason: '公差列表数据应随 textScaler 放大');
+    expect(asym15, greaterThan(asym1 * 1.2), reason: '公差列表数据应随 textScaler 放大');
   });
 }

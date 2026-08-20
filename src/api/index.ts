@@ -145,9 +145,58 @@ export function createApi(sheetName: string) {
   return {
     getAll: () => invoke<any[]>('get_all_records', { sheetName }),
     getById: (id: string) => invoke<any>('get_record', { sheetName, id }),
-    add: (data: any) => invoke<any>('add_record', { sheetName, item: data }),
-    update: (id: string, data: any) => invoke<any>('update_record', { sheetName, id, data }),
-    remove: (id: string) => invoke<boolean>('delete_record', { sheetName, id }),
+    add: async (data: any) => {
+      const created = await invoke<any>('add_record', { sheetName, item: data })
+      const name = (created && (created.name || created.id)) || ''
+      const recordId = (created && (created.id ?? '')) || ''
+      // 写入操作日志（Tauri 模式此前漏写，导致日志页为空）
+      invoke('log_operation', {
+        table_name: sheetName,
+        operation: 'add',
+        record_id: recordId,
+        summary: `新增 ${sheetName}：${name}`,
+      }).catch(() => {})
+      return created
+    },
+    update: async (id: string, data: any) => {
+      // 更新前先读取旧值，用于生成「字段: 旧→新」的变更摘要
+      let before: any = null
+      try {
+        before = (await invoke<any>('get_record', { sheetName, id })) || {}
+      } catch {
+        before = null
+      }
+      const updated = await invoke<any>('update_record', { sheetName, id, data })
+      const curName = (before && (before.name || id)) || id
+      const changes = Object.entries(data)
+        .filter(([k, v]) => k !== 'id' && String((before && before[k]) ?? '') !== String(v ?? ''))
+        .map(([k, v]) => `${k}: ${String((before && before[k]) ?? '') || '空'}→${String(v ?? '') || '空'}`)
+      const summary = `修改 ${sheetName}：${curName}${changes.length ? `（${changes.join('；')}）` : ''}`
+      invoke('log_operation', {
+        table_name: sheetName,
+        operation: 'update',
+        record_id: id,
+        summary,
+      }).catch(() => {})
+      return updated
+    },
+    remove: async (id: string) => {
+      let name = id
+      try {
+        const rec = await invoke<any>('get_record', { sheetName, id })
+        name = (rec && (rec.name || id)) || id
+      } catch {
+        /* 保留 id */
+      }
+      const deleted = await invoke<boolean>('delete_record', { sheetName, id })
+      invoke('log_operation', {
+        table_name: sheetName,
+        operation: 'delete',
+        record_id: id,
+        summary: `删除 ${sheetName}：${name}`,
+      }).catch(() => {})
+      return deleted
+    },
   }
 }
 

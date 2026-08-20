@@ -1,14 +1,34 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { execSync } from 'node:child_process'
+
+// 构建指纹：注入 git 短哈希与 dev 启动时间，供侧边栏显示，
+// 用于确认当前运行的实例是否为最新构建（避免「测的是旧版」之争）。
+function getGitHash(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim()
+  } catch {
+    return 'unknown'
+  }
+}
+
+const BUILD_TIME = JSON.stringify(new Date().toISOString())
+const GIT_HASH = JSON.stringify(getGitHash())
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue()],
+  define: {
+    __BUILD_TIME__: BUILD_TIME,
+    __GIT_HASH__: GIT_HASH,
+  },
   // 强制绑定 IPv4 127.0.0.1：node 26 下 vite 默认解析 localhost 可能只绑 IPv6 [::1]，
   // 而 Tauri WebView2 访问 devUrl(http://localhost:5173) 走 IPv4 会被拒 → 无法加载 HTML。
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: 5174,
     watch: {
       // 忽略 Flutter 移动端目录：其 build 产物被锁会导致 EBUSY，进而拖垮 Vite dev server
       ignored: ['**/mold_mobile/**', '**/build/**', '**/target/**', '**/node_modules/**'],

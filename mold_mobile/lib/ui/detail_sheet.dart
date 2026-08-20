@@ -1,8 +1,6 @@
 /// 记录详情：通用底部弹层（非螺丝表）+ 螺丝专属全屏详情页（含关联冲头/牙板）。
 library;
 
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -145,8 +143,7 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
         children: [
           SizedBox(
             width: 92,
-            child: Text(label,
-                style: TextStyle(color: kTextDim, fontSize: 13)),
+            child: Text(label, style: TextStyle(color: kTextDim, fontSize: 13)),
           ),
           Expanded(
             child: SelectableText(value,
@@ -177,8 +174,8 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
                 const SizedBox(width: 8),
                 if (_screws.isNotEmpty)
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
                       color: kPrimary.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
@@ -242,8 +239,7 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
                   if (lines.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Text(lines.join('  ·  '),
-                        style: TextStyle(
-                            color: kTextDim, fontSize: 12.5),
+                        style: TextStyle(color: kTextDim, fontSize: 12.5),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis),
                   ],
@@ -324,8 +320,7 @@ class _DetailSheet extends StatelessWidget {
         children: [
           SizedBox(
             width: 92,
-            child: Text(label,
-                style: TextStyle(color: kTextDim, fontSize: 13)),
+            child: Text(label, style: TextStyle(color: kTextDim, fontSize: 13)),
           ),
           Expanded(
             child: SelectableText(
@@ -589,8 +584,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                                             ),
                                   errorBuilder: (_, __, ___) => const Center(
                                       child: Text('加载失败',
-                                          style: TextStyle(
-                                              color: Colors.white))),
+                                          style:
+                                              TextStyle(color: Colors.white))),
                                 )
                               : const Center(
                                   child: Text('无法获取图片',
@@ -613,7 +608,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white, fontSize: 14),
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 14),
                       ),
                     ),
                   ),
@@ -645,7 +641,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         if (kIsWeb) {
           return Dialog(
             backgroundColor: kSurface,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+            insetPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: SizedBox(
@@ -702,10 +699,10 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.picture_as_pdf,
-                color: Colors.white54, size: 42),
+            const Icon(Icons.picture_as_pdf, color: Colors.white54, size: 42),
             const SizedBox(height: 10),
-            Text(msg, style: const TextStyle(color: Colors.white, fontSize: 13)),
+            Text(msg,
+                style: const TextStyle(color: Colors.white, fontSize: 13)),
           ],
         ),
       );
@@ -717,8 +714,8 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         child: const SizedBox(
             width: 28,
             height: 28,
-            child: CircularProgressIndicator(
-                strokeWidth: 3, color: Colors.white)),
+            child:
+                CircularProgressIndicator(strokeWidth: 3, color: Colors.white)),
       );
 
   /// PDF 缩略图占位（不加载二进制，直接显示文件图标）。
@@ -732,8 +729,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           children: [
             Icon(Icons.picture_as_pdf, color: Colors.red, size: 28),
             SizedBox(height: 2),
-            Text('PDF',
-                style: TextStyle(color: Colors.red, fontSize: 10)),
+            Text('PDF', style: TextStyle(color: Colors.red, fontSize: 10)),
           ],
         ),
       );
@@ -838,8 +834,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           children: [
             Row(
               children: [
-                Icon(Icons.photo_library_outlined,
-                    size: 18, color: kPrimary),
+                Icon(Icons.photo_library_outlined, size: 18, color: kPrimary),
                 const SizedBox(width: 6),
                 Text('附件（${_attachments.length}）',
                     style: TextStyle(
@@ -859,8 +854,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                         child: CircularProgressIndicator(strokeWidth: 2))),
               )
             else if (_attErr.isNotEmpty)
-              Text(_attErr,
-                  style: TextStyle(color: kWarn, fontSize: 13))
+              Text(_attErr, style: TextStyle(color: kWarn, fontSize: 13))
             else if (_attachments.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -900,8 +894,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                                                   height: 76,
                                                   color: kSurface,
                                                   alignment: Alignment.center,
-                                                  child:
-                                                      const SizedBox(
+                                                  child: const SizedBox(
                                                     width: 20,
                                                     height: 20,
                                                     child:
@@ -909,8 +902,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                                                             strokeWidth: 2),
                                                   ),
                                                 ),
-                                      errorBuilder: (_, __, ___) =>
-                                          Container(
+                                      errorBuilder: (_, __, ___) => Container(
                                         width: 76,
                                         height: 76,
                                         color: kSurface,
@@ -937,8 +929,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                                 : m.fileName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: kTextDim, fontSize: 10),
+                            style: TextStyle(color: kTextDim, fontSize: 10),
                           ),
                         ),
                       ],
@@ -1053,7 +1044,10 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           style: TextStyle(
               color: kText, fontSize: 14, fontWeight: FontWeight.w500),
           smallStyle: TextStyle(
-              color: kText, fontSize: 10, height: 1.0, fontWeight: FontWeight.w400),
+              color: kText,
+              fontSize: 10,
+              height: 1.0,
+              fontWeight: FontWeight.w400),
         ),
       ],
     );
@@ -1203,7 +1197,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   Widget _relatedItem({
     required String title,
     required List<String> lines,
-    required ({String current, String safety, String status, Color color})? stock,
+    required ({
+      String current,
+      String safety,
+      String status,
+      Color color
+    })? stock,
     required Color color,
     VoidCallback? onTap,
   }) {
@@ -1215,9 +1214,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
             Expanded(
               child: Text(title,
                   style: TextStyle(
-                      color: kText,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600)),
+                      color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
             ),
             Icon(Icons.chevron_right,
                 color: onTap != null ? color.withValues(alpha: 0.8) : kTextDim,
@@ -1236,8 +1233,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           Row(
             children: [
               // 当前库存
-              Text('当前库存',
-                  style: TextStyle(color: kTextDim, fontSize: 12)),
+              Text('当前库存', style: TextStyle(color: kTextDim, fontSize: 12)),
               const SizedBox(width: 6),
               Text(stock.current.isEmpty ? '—' : stock.current,
                   style: TextStyle(
@@ -1245,12 +1241,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                       fontSize: 15,
                       fontWeight: FontWeight.w700)),
               const SizedBox(width: 12),
-              Text('安全库存',
-                  style: TextStyle(color: kTextDim, fontSize: 12)),
+              Text('安全库存', style: TextStyle(color: kTextDim, fontSize: 12)),
               const SizedBox(width: 6),
               Text(stock.safety.isEmpty ? '—' : stock.safety,
                   style: TextStyle(
-                      color: kText, fontSize: 13.5,
+                      color: kText,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w500)),
               const Spacer(),
               _stockBadge(stock),
@@ -1312,8 +1308,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
           Icon(Icons.info_outline, color: kTextDim, size: 16),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(text,
-                style: TextStyle(color: kText, fontSize: 13.5)),
+            child: Text(text, style: TextStyle(color: kText, fontSize: 13.5)),
           ),
         ],
       ),
@@ -1334,8 +1329,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                     color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             Text(remark,
-                style: TextStyle(
-                    color: kTextDim, fontSize: 13.5, height: 1.5)),
+                style: TextStyle(color: kTextDim, fontSize: 13.5, height: 1.5)),
           ],
         ),
       ),
@@ -1424,8 +1418,7 @@ class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final showThumb =
-        !_done && _error == null && widget.thumbUrl.isNotEmpty;
+    final showThumb = !_done && _error == null && widget.thumbUrl.isNotEmpty;
     return Dialog(
       backgroundColor: kSurface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
@@ -1490,8 +1483,7 @@ class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
                 right: 4,
                 child: IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: Icon(Icons.close,
-                      color: _done ? kText : kTextDim),
+                  icon: Icon(Icons.close, color: _done ? kText : kTextDim),
                 ),
               ),
             ],

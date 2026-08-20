@@ -31,10 +31,13 @@ class _AgentPageState extends State<AgentPage> {
 
   /// 当前会话的所有消息。
   final _messages = <AgentMessage>[];
+
   /// 会话列表（本地维护）。
   List<AgentSessionMeta> _sessions = [];
+
   /// 当前会话 id。
   String _currentSessionId = 'session-default';
+
   /// 当前会话标题。
   String _currentTitle = '新对话';
 
@@ -42,8 +45,10 @@ class _AgentPageState extends State<AgentPage> {
   /// 避免旧 `_doChat` 的 onStream/完成回调继续 setState 污染新会话
   /// （否则会导致单会话内回复乱序、新建会话时 UI 卡死/黑屏）。
   int _generation = 0;
+
   /// 用户是否已主动切换/新建过会话（_init 完成后不得覆盖用户选择）。
   bool _userPickedSession = false;
+
   /// 会话弹层处理中标志（防重入：防止连点新建导致多个 sheet/异步并发）。
   bool _switchingSession = false;
 
@@ -54,6 +59,7 @@ class _AgentPageState extends State<AgentPage> {
 
   /// 待用户确认的高风险变更（删除/导入等），确认后执行。
   List<AgentChange> _pendingChanges = [];
+
   /// 待确认变更执行中标志。
   bool _pendingApplying = false;
 
@@ -123,8 +129,7 @@ class _AgentPageState extends State<AgentPage> {
           // 无上次会话或当前会话已被删除时，才选最新会话
           _currentSessionId =
               sessions.isNotEmpty ? sessions.first.id : 'session-default';
-          _currentTitle =
-              sessions.isNotEmpty ? sessions.first.title : '新对话';
+          _currentTitle = sessions.isNotEmpty ? sessions.first.title : '新对话';
         }
       }
     });
@@ -174,7 +179,10 @@ class _AgentPageState extends State<AgentPage> {
     // 先同步更新 UI，再异步持久化会话列表（持久化失败不阻断新建）。
     if (!mounted) return;
     setState(() {
-      _sessions = [AgentSessionMeta(id: id, title: '新对话', updatedAt: now), ..._sessions];
+      _sessions = [
+        AgentSessionMeta(id: id, title: '新对话', updatedAt: now),
+        ..._sessions
+      ];
       _currentSessionId = id;
       _currentTitle = '新对话';
       _messages.clear();
@@ -186,8 +194,8 @@ class _AgentPageState extends State<AgentPage> {
       _pickedImages.clear();
     });
     try {
-      await store.addSession(
-          AgentSessionMeta(id: id, title: '新对话', updatedAt: now));
+      await store
+          .addSession(AgentSessionMeta(id: id, title: '新对话', updatedAt: now));
       await store.saveLastUsedSessionId(id);
     } catch (e) {
       // 持久化失败不阻断（会话仍在本页可用，下次进入可能消失）
@@ -202,11 +210,9 @@ class _AgentPageState extends State<AgentPage> {
     _userPickedSession = true; // 用户主动切换，_init 不得覆盖
     setState(() {
       _currentSessionId = id;
-      _currentTitle = _sessions
-              .where((s) => s.id == id)
-              .map((s) => s.title)
-              .firstOrNull ??
-          '新对话';
+      _currentTitle =
+          _sessions.where((s) => s.id == id).map((s) => s.title).firstOrNull ??
+              '新对话';
       _loaded = false;
       _streaming = false;
       _sending = false;
@@ -251,7 +257,8 @@ class _AgentPageState extends State<AgentPage> {
     setState(() {
       _sessions = sessions;
       if (_currentSessionId == session.id) {
-        _currentSessionId = sessions.isNotEmpty ? sessions.first.id : 'session-default';
+        _currentSessionId =
+            sessions.isNotEmpty ? sessions.first.id : 'session-default';
         _currentTitle = sessions.isNotEmpty ? sessions.first.title : '新对话';
         _loaded = false;
         _messages.clear();
@@ -289,8 +296,8 @@ class _AgentPageState extends State<AgentPage> {
       ),
     );
     if (newTitle == null || newTitle.isEmpty) return;
-    await AgentConversationStore.instance.updateSession(
-        id: _currentSessionId, title: newTitle);
+    await AgentConversationStore.instance
+        .updateSession(id: _currentSessionId, title: newTitle);
     if (!mounted) return;
     setState(() {
       _currentTitle = newTitle;
@@ -306,8 +313,7 @@ class _AgentPageState extends State<AgentPage> {
     if ((text.isEmpty && images.isEmpty) || _sending) return;
     _input.clear();
     setState(() => _pickedImages.clear());
-    final userMsg =
-        AgentMessage(role: 'user', content: text, images: images);
+    final userMsg = AgentMessage(role: 'user', content: text, images: images);
     setState(() {
       _messages.add(userMsg);
       _streaming = true;
@@ -325,8 +331,10 @@ class _AgentPageState extends State<AgentPage> {
     // 更新会话标题（第一条用户消息）与时间
     if (_currentTitle == '新对话' && text.isNotEmpty) {
       final title = text.length > 20 ? '${text.substring(0, 20)}…' : text;
-      await AgentConversationStore.instance
-          .updateSession(id: sid, title: title, updatedAt: DateTime.now().millisecondsSinceEpoch);
+      await AgentConversationStore.instance.updateSession(
+          id: sid,
+          title: title,
+          updatedAt: DateTime.now().millisecondsSinceEpoch);
       if (!mounted) return;
       setState(() {
         _currentTitle = title;
@@ -456,8 +464,7 @@ class _AgentPageState extends State<AgentPage> {
   }
 
   /// 把已执行的变更结果追加到回答末尾（含失败提示）。
-  String _withChangeSummary(
-      String answer, List<AgentChangeResult> results) {
+  String _withChangeSummary(String answer, List<AgentChangeResult> results) {
     if (results.isEmpty) return answer;
     final lines = <String>[];
     var ok = 0;
@@ -499,7 +506,7 @@ class _AgentPageState extends State<AgentPage> {
         final last = _messages.last;
         final updated = AgentMessage(
           role: last.role,
-          content: last.content + '\n' + summary.trim(),
+          content: '${last.content}\n${summary.trim()}',
           reasoning: last.reasoning,
         );
         _replaceLastMessage(updated);
@@ -547,9 +554,7 @@ class _AgentPageState extends State<AgentPage> {
               const SizedBox(width: 6),
               Text('检测到 ${changes.length} 条待确认变更',
                   style: TextStyle(
-                      color: kText,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600)),
+                      color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
             ],
           ),
           const SizedBox(height: 8),
@@ -599,9 +604,7 @@ class _AgentPageState extends State<AgentPage> {
       'remove_knowledge' => '删除知识库',
       _ => c.operation,
     };
-    final fields = c.fields.entries
-        .map((e) => '${e.key}=${e.value}')
-        .join('，');
+    final fields = c.fields.entries.map((e) => '${e.key}=${e.value}').join('，');
     return '$op「${c.table}」${fields.isEmpty ? '' : '（$fields）'}';
   }
 
@@ -617,7 +620,9 @@ class _AgentPageState extends State<AgentPage> {
       _pendingApplying = false;
     });
     // 同步清空当前会话云端（失败仅记录）。
-    AgentConversationStore.instance.clearMessages(_currentSessionId).catchError((e) {
+    AgentConversationStore.instance
+        .clearMessages(_currentSessionId)
+        .catchError((e) {
       AppLog.log('清空云端消息失败: $e');
       return false;
     });
@@ -657,7 +662,6 @@ class _AgentPageState extends State<AgentPage> {
     }
     if (question.isEmpty) return;
     // 删除该 AI 消息（含其 thinking 状态），重新发送
-    final sid = _currentSessionId;
     setState(() {
       _messages.removeRange(lastAi, _messages.length);
       _streamText = '';
@@ -790,8 +794,7 @@ class _AgentPageState extends State<AgentPage> {
                     style: TextStyle(color: kText, fontSize: 16)),
               ),
               const SizedBox(width: 2),
-              Icon(Icons.keyboard_arrow_down,
-                  color: kTextDim, size: 20),
+              Icon(Icons.keyboard_arrow_down, color: kTextDim, size: 20),
             ],
           ),
         ),
@@ -951,123 +954,125 @@ class _AgentPageState extends State<AgentPage> {
         // 待确认变更卡片（删除/导入等高风险操作需用户确认）。
         _pendingChangesCard(),
         Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(
-        color: kSurface,
-        border: Border(top: BorderSide(color: kBorder)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 已选图片预览区
-            if (_pickedImages.isNotEmpty) ...[
-              SizedBox(
-                height: 64,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final file in _pickedImages)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: _XFileImage(
-                                file,
-                                width: 64,
-                                height: 64,
-                              ),
-                            ),
-                            Positioned(
-                              top: 2,
-                              right: 2,
-                              child: InkWell(
-                                onTap: () {
-                                  setState(() {
-                                    _pickedImages.remove(file);
-                                  });
-                                },
-                                child: Container(
-                                  decoration: const BoxDecoration(
-                                    color: Colors.black54,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  padding: const EdgeInsets.all(2),
-                                  child: const Icon(Icons.close,
-                                      color: Colors.white, size: 14),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-            ],
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          decoration: BoxDecoration(
+            color: kSurface,
+            border: Border(top: BorderSide(color: kBorder)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                // 图片选择按钮
-                IconButton(
-                  tooltip: '添加图片',
-                  icon: Icon(Icons.add_photo_alternate_outlined,
-                      color: kTextDim, size: 22),
-                  onPressed: _sending ? null : _pickImage,
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    style: TextStyle(color: kText, fontSize: 15),
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: _pickedImages.isNotEmpty ? '描述图片或提问…' : '输入问题…',
-                      hintStyle: TextStyle(color: kTextDim),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      filled: true,
-                      fillColor: kBg,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: BorderSide.none,
+                // 已选图片预览区
+                if (_pickedImages.isNotEmpty) ...[
+                  SizedBox(
+                    height: 64,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (final file in _pickedImages)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: _XFileImage(
+                                    file,
+                                    width: 64,
+                                    height: 64,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 2,
+                                  right: 2,
+                                  child: InkWell(
+                                    onTap: () {
+                                      setState(() {
+                                        _pickedImages.remove(file);
+                                      });
+                                    },
+                                    child: Container(
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      padding: const EdgeInsets.all(2),
+                                      child: const Icon(Icons.close,
+                                          color: Colors.white, size: 14),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    // 图片选择按钮
+                    IconButton(
+                      tooltip: '添加图片',
+                      icon: Icon(Icons.add_photo_alternate_outlined,
+                          color: kTextDim, size: 22),
+                      onPressed: _sending ? null : _pickImage,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        style: TextStyle(color: kText, fontSize: 15),
+                        minLines: 1,
+                        maxLines: 4,
+                        decoration: InputDecoration(
+                          hintText:
+                              _pickedImages.isNotEmpty ? '描述图片或提问…' : '输入问题…',
+                          hintStyle: TextStyle(color: kTextDim),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          filled: true,
+                          fillColor: kBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        onSubmitted: (_) => _send(),
                       ),
                     ),
-                    onSubmitted: (_) => _send(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: FilledButton(
-                    onPressed: _sending ? null : _send,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kPrimary,
-                      padding: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(21)),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 42,
+                      height: 42,
+                      child: FilledButton(
+                        onPressed: _sending ? null : _send,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kPrimary,
+                          padding: EdgeInsets.zero,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(21)),
+                        ),
+                        child: _sending
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.arrow_upward,
+                                color: Colors.white),
+                      ),
                     ),
-                    child: _sending
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.arrow_upward, color: Colors.white),
-                  ),
+                  ],
                 ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
         ),
       ],
     );
@@ -1078,9 +1083,9 @@ class _AgentPageState extends State<AgentPage> {
 class _SessionAction {
   final String type; // new | switch
   final String? sessionId;
-  const _SessionAction(this.type, [this.sessionId]);
-  const _SessionAction.newSession() : this('new');
-  const _SessionAction.switchTo(String id) : this('switch', id);
+  const _SessionAction._(this.type, this.sessionId);
+  const _SessionAction.newSession() : this._('new', null);
+  const _SessionAction.switchTo(String id) : this._('switch', id);
 }
 
 /// 会话列表弹层。
@@ -1113,7 +1118,9 @@ class _SessionSheet extends StatelessWidget {
               children: [
                 Text('会话',
                     style: TextStyle(
-                        color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
+                        color: kText,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700)),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: onRename,
@@ -1144,10 +1151,10 @@ class _SessionSheet extends StatelessWidget {
                       style: TextStyle(
                           color: kText,
                           fontSize: 14,
-                          fontWeight: active ? FontWeight.w600 : FontWeight.w400)),
+                          fontWeight:
+                              active ? FontWeight.w600 : FontWeight.w400)),
                   trailing: IconButton(
-                    icon: Icon(Icons.delete_outline,
-                        color: kTextDim, size: 20),
+                    icon: Icon(Icons.delete_outline, color: kTextDim, size: 20),
                     onPressed: () => onDelete(s),
                   ),
                   onTap: () => onSwitch(s.id),
@@ -1289,7 +1296,8 @@ class _MessageBubble extends StatelessWidget {
                                       color: kBg.withValues(alpha: 0.6),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
-                                    tableBorder: TableBorder.all(color: kBorder),
+                                    tableBorder:
+                                        TableBorder.all(color: kBorder),
                                     tableHead: TextStyle(
                                       color: kText,
                                       fontWeight: FontWeight.w600,
@@ -1405,8 +1413,7 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
             borderRadius: BorderRadius.circular(4),
             child: Row(
               children: [
-                Icon(Icons.psychology_outlined,
-                    color: kTextDim, size: 13),
+                Icon(Icons.psychology_outlined, color: kTextDim, size: 13),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text('思考过程',
@@ -1426,8 +1433,8 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
             secondChild: Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(widget.reasoning,
-                  style: TextStyle(
-                      color: kTextDim, fontSize: 11.5, height: 1.4)),
+                  style:
+                      TextStyle(color: kTextDim, fontSize: 11.5, height: 1.4)),
             ),
             crossFadeState: _expanded
                 ? CrossFadeState.showSecond

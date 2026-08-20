@@ -14,7 +14,6 @@
     :size="size"
     :class="className"
     :empty="emptyText"
-    :filter-value="filterValue"
     @column-resize-change="onColumnResizeChange"
     @change="onTableChange"
     @filter-change="onFilterChange"

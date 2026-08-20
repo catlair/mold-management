@@ -1883,6 +1883,20 @@ fn clear_operation_logs(state: State<AppState>) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn log_operation(
+    state: State<AppState>,
+    table_name: String,
+    operation: String,
+    record_id: String,
+    summary: String,
+) -> Result<(), String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let conn = db::connect(&path)?;
+    log::log_operation(&conn, &table_name, &operation, &record_id, &summary)?;
+    Ok(())
+}
+
+#[tauri::command]
 fn list_screw_attachments(state: State<AppState>, screw_spec_id: String) -> Result<Value, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     let items = attachments::list(&path, &screw_spec_id)?;
@@ -4106,6 +4120,7 @@ pub fn run() {
             delete_record,
             get_operation_logs,
             clear_operation_logs,
+            log_operation,
             export_data,
             import_data,
             export_excel_group,

@@ -8,6 +8,7 @@ class PdfPreviewWebWidget extends StatelessWidget {
   final Widget errorFallback;
 
   const PdfPreviewWebWidget({
+    super.key,
     required this.url,
     this.thumbUrl = '',
     required this.loader,

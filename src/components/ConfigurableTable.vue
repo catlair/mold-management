@@ -4,7 +4,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, useAttrs, useSlots, watchEffect, type Ref } from 'vue'
+import { computed, inject, useAttrs, useSlots, watch, type Ref } from 'vue'
 import { tableDefinitionMap } from '../config/tableCatalog'
 import { useTablePreferences } from '../composables/useTablePreferences'
 
@@ -153,14 +153,19 @@ function buildColumn(): RegisteredColumn | null {
   return column
 }
 
-// 注册列：用 watchEffect 在 props.filters / columnFilterable 变化时重建整个列对象并 upsert 到容器。
+// 注册列：用 watch 精确监听 props.filters / columnFilterable，变化时重建整个列对象并 upsert 到容器。
 // 容器按 colKey 替换旧列引用，resolvedColumns 重建，TDesign 才能拿到含最新 filter.list 的列
 // （直接 mutate 列对象不会触发 TDesign 重渲染，导致异步数据到达后筛选下拉仍为空）。
-watchEffect(() => {
-  // 读取响应式依赖，使 filter.list 随 props.filters 更新而重建
-  void columnFilterable.value
-  void props.filters
-  const col = buildColumn()
-  if (col) register?.(col)
-})
+// 注意：必须用 watch 而非 watchEffect —— watchEffect 会隐式收集所有依赖（含 buildColumn 内部
+// 读取的响应式值），而 register() 会更新容器 resolvedColumns，形成"重渲染→重跑→再注册"无限递归。
+watch(
+  () => [columnFilterable.value, props.filters] as const,
+  () => {
+    const col = buildColumn()
+    if (col) register?.(col)
+  },
+  { immediate: true },
+)
+
+// 组件卸载时无需清理：列注册由容器持有，容器随组件一起销毁。
 </script>
