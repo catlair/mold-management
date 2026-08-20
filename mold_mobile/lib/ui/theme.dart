@@ -121,9 +121,22 @@ class ThemeController {
 // ---------------------------------------------------------------------------
 // 主题构建
 // ---------------------------------------------------------------------------
+/// 全局中文字体回退列表。
+/// Web（PWA）端由 [CjkFontLoader] 从 CF 同源加载 simhei.woff2 注册为 SimHei；
+/// 移动端（APK）有系统字体。这里列出的名字会被 canvaskit/引擎在缺字时按序尝试，
+/// 保证中文不依赖 gstatic 第三方、也不打包进产物。
+const List<String> kCjkFontFallback = [
+  'SimHei',
+  'Microsoft YaHei',
+  'PingFang SC',
+  'Noto Sans CJK SC',
+  'Source Han Sans SC',
+];
+
 ThemeData buildDarkTheme() {
   final base = ThemeData.dark(useMaterial3: true);
   return base.copyWith(
+    textTheme: base.textTheme.apply(fontFamilyFallback: kCjkFontFallback),
     scaffoldBackgroundColor: kBgDark,
     colorScheme: base.colorScheme.copyWith(
       primary: kPrimaryDark,
@@ -214,6 +227,7 @@ ThemeData buildDarkTheme() {
 ThemeData buildLightTheme() {
   final base = ThemeData.light(useMaterial3: true);
   return base.copyWith(
+    textTheme: base.textTheme.apply(fontFamilyFallback: kCjkFontFallback),
     scaffoldBackgroundColor: kBgLight,
     colorScheme: base.colorScheme.copyWith(
       primary: kPrimaryLight,

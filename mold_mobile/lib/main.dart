@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data/db_service.dart';
 import 'services/app_log.dart';
 import 'services/auth_service.dart';
+import 'services/font_loader.dart';
 import 'services/connectivity_service.dart';
 import 'services/sync_service.dart';
 import 'ui/agent_page.dart' deferred as agent_lib;
@@ -43,6 +44,14 @@ Future<void> main() async {
     await AuthService.instance.ensureInitialized();
   } catch (e) {
     AppLog.log('初始化 Supabase 失败: $e');
+  }
+  // Web 端从 CF 同源加载中文字体（simhei.woff2，由 worker/静态资源托管），
+  // 注册为 SimHei 供全局 fontFamilyFallback 使用，不打包进产物、不依赖 gstatic 第三方。
+  // 加载失败仅记日志，不阻塞启动（fallback 到系统字体）。
+  try {
+    await CjkFontLoader.instance.load();
+  } catch (e) {
+    AppLog.log('加载中文字体失败: $e');
   }
   runApp(const MoldMobileApp());
 }
