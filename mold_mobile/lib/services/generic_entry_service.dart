@@ -9,6 +9,7 @@ library;
 import '../core/business_entry_config.dart';
 import '../core/constants.dart';
 import '../data/db_service.dart';
+import 'operation_log_service.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 import 'sync_service.dart';
@@ -60,6 +61,12 @@ class GenericEntryService {
     } catch (_) {}
 
     _bump();
+    _logOperation(
+      config.infoTable.name,
+      isEdit ? 'update' : 'add',
+      id,
+      '${isEdit ? '修改' : '新增'}${config.infoTable.name}：${form['name'] ?? id}',
+    );
     return row;
   }
 
@@ -73,6 +80,7 @@ class GenericEntryService {
           [id]);
     } catch (_) {}
     _bump();
+    _logOperation(config.infoTable.name, 'delete', id, '删除${config.infoTable.name}：$id');
   }
 
   /// 新增入库记录；[status] 默认 '已到货'（计入库存）。
@@ -99,6 +107,12 @@ class GenericEntryService {
     await DbService.instance.insertRow(config.inTable, form, strict: true);
     await _refreshStock(config, itemId);
     _bump();
+    _logOperation(
+      config.inTable.name,
+      'add',
+      id,
+      '新增${config.inTable.name}：数量 $quantity（归属 $itemId）',
+    );
     return {'id': id, ...form};
   }
 
@@ -126,6 +140,12 @@ class GenericEntryService {
     await DbService.instance.insertRow(config.outTable, form, strict: true);
     await _refreshStock(config, itemId);
     _bump();
+    _logOperation(
+      config.outTable.name,
+      'add',
+      id,
+      '新增${config.outTable.name}：领用 $user，数量 $quantity（归属 $itemId）',
+    );
     return {'id': id, ...form};
   }
 
@@ -175,4 +195,10 @@ class GenericEntryService {
   }
 
   void _bump() => SyncService.instance.bumpVersion();
+
+  /// 记录操作日志（尽力而为，异步不阻塞）。
+  void _logOperation(String tableName, String operation, String recordId, String summary) {
+    // 避免阻塞主流程：fire-and-forget
+    OperationLogService.instance.log(tableName, operation, recordId, summary);
+  }
 }

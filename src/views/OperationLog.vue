@@ -28,11 +28,17 @@
         <t-select v-model="filters.tableName" placeholder="对象" clearable filterable style="width: 200px" @change="applyFilters">
           <t-option v-for="name in tableOptions" :key="name" :label="name" :value="name" />
         </t-select>
+        <t-select v-model="filters.platform" placeholder="平台" clearable filterable style="width: 140px" @change="applyFilters">
+          <t-option v-for="p in platformOptions" :key="p" :label="p" :value="p" />
+        </t-select>
+        <t-select v-model="filters.user" placeholder="操作人" clearable filterable style="width: 160px" @change="applyFilters">
+          <t-option v-for="u in userOptions" :key="u" :label="u" :value="u" />
+        </t-select>
         <t-input
           v-model="filters.keyword"
           placeholder="搜索摘要或记录 ID..."
           clearable
-          style="width: 260px"
+          style="width: 220px"
           @change="applyFilters"
         >
           <template #prefix-icon><t-icon name="search" /></template>
@@ -64,17 +70,16 @@
 
       <div class="log-note">
         <t-icon name="info-circle-filled" />
-        <span>操作日志记录新增、修改、删除与导入操作，保留 365 天（最多 5 万条），随数据备份与同步一起保存。清空操作不可恢复。</span>
+        <span>操作日志记录新增、修改、删除与导入操作，含操作人、来源平台与设备，统一存于云端（各端可查），本地亦保留离线副本（365 天 / 5 万条）。无登录平台的操作人记为"匿名用户"。清空操作不可恢复。</span>
       </div>
     </t-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive } from 'vue'
+import { ref, computed, onMounted, reactive, h } from 'vue'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import type { PrimaryTableCol } from 'tdesign-vue-next'
-import { h } from 'vue'
 import { operationLogApi, type OperationLogEntry } from '../api'
 
 const loading = ref(false)
@@ -86,16 +91,22 @@ const pageSize = ref(100)
 const filters = reactive({
   operation: '' as '' | OperationLogEntry['operation'],
   tableName: '',
+  platform: '',
+  user: '',
   keyword: '',
 })
 
 const tableOptions = computed(() => [...new Set(allLogs.value.map(log => log.tableName).filter(Boolean))].sort())
+const platformOptions = computed(() => [...new Set(allLogs.value.map(log => log.platform).filter(Boolean))].sort())
+const userOptions = computed(() => [...new Set(allLogs.value.map(log => log.user).filter(Boolean))].sort())
 
 const filtered = computed(() => {
   const keyword = filters.keyword.trim().toLowerCase()
   return allLogs.value.filter((log) => {
     if (filters.operation && log.operation !== filters.operation) return false
     if (filters.tableName && log.tableName !== filters.tableName) return false
+    if (filters.platform && log.platform !== filters.platform) return false
+    if (filters.user && log.user !== filters.user) return false
     if (keyword && !String(log.summary ?? '').toLowerCase().includes(keyword) && !String(log.recordId ?? '').toLowerCase().includes(keyword)) return false
     return true
   })
@@ -109,9 +120,12 @@ const paginatedRows = computed(() => {
 const columns: PrimaryTableCol[] = [
   { colKey: 'ts', title: '时间', width: 170, cell: (_h: any, { row }: any) => formatTime((row as OperationLogEntry).ts) },
   { colKey: 'operation', title: '类型', width: 90, cell: (_h: any, { row }: any) => operationTag((row as OperationLogEntry).operation) },
-  { colKey: 'tableName', title: '对象', width: 170, ellipsis: true },
-  { colKey: 'summary', title: '操作内容', minWidth: 320, ellipsis: true },
-  { colKey: 'recordId', title: '记录 ID', width: 130, ellipsis: true },
+  { colKey: 'tableName', title: '对象', width: 160, ellipsis: true },
+  { colKey: 'summary', title: '操作内容', minWidth: 260, ellipsis: true },
+  { colKey: 'recordId', title: '记录 ID', width: 110, ellipsis: true },
+  { colKey: 'user', title: '操作人', width: 120, ellipsis: true, cell: (_h: any, { row }: any) => userCell(row as OperationLogEntry) },
+  { colKey: 'platform', title: '平台', width: 110, cell: (_h: any, { row }: any) => platformTag((row as OperationLogEntry).platform) },
+  { colKey: 'device', title: '设备', width: 140, ellipsis: true, cell: (_h: any, { row }: any) => deviceCell(row as OperationLogEntry) },
 ]
 
 function formatTime(ts: number): string {
@@ -134,6 +148,41 @@ function operationMeta(operation: OperationLogEntry['operation']): { label: stri
 function operationTag(operation: OperationLogEntry['operation']) {
   const meta = operationMeta(operation)
   return h('span', { class: 'op-tag' }, meta.label)
+}
+
+// 操作人单元格：匿名用户显示斜体灰色
+function userCell(row: OperationLogEntry) {
+  const user = row.user || '匿名用户'
+  const isAnon = user === '匿名用户'
+  return h('span', { class: isAnon ? 'user-anonymous' : 'user-normal' }, user)
+}
+
+// 平台单元格：彩色标签
+function platformTag(platform: string) {
+  const meta = platformMeta(platform)
+  return h('span', { class: `platform-tag platform-${meta.key}` }, meta.label)
+}
+
+function deviceCell(row: OperationLogEntry) {
+  const device = row.device || ''
+  if (!device) return h('span', '-')
+  const short = device.length > 24 ? device.slice(0, 12) + '…' + device.slice(-8) : device
+  return h('span', { title: device }, short)
+}
+
+function platformMeta(platform: string): { key: string; label: string } {
+  const map: Record<string, string> = {
+    '桌面': 'desktop',
+    '浏览器': 'browser',
+    'Web': 'web',
+    'PWA': 'web',
+    'Web(PWA)': 'web',
+    'Android': 'android',
+    'iOS': 'ios',
+  }
+  const key = map[platform] || 'other'
+  const label = platform || '未知'
+  return { key, label }
 }
 
 function onPageChange() {
@@ -209,6 +258,7 @@ onMounted(loadLogs)
   gap: 12px;
   margin-bottom: 12px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .log-count {
@@ -244,5 +294,40 @@ onMounted(loadLogs)
   border-top: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.user-anonymous {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.user-normal {
+  color: var(--text-primary);
+}
+
+.platform-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  border: 1px solid transparent;
+}
+
+.platform-desktop { color: #0052d9; background: rgba(0, 82, 217, 0.08); border-color: rgba(0, 82, 217, 0.3); }
+.platform-browser { color: #666; background: rgba(0, 0, 0, 0.05); border-color: rgba(0, 0, 0, 0.1); }
+.platform-web { color: #00a870; background: rgba(0, 168, 112, 0.08); border-color: rgba(0, 168, 112, 0.3); }
+.platform-android { color: #d5911a; background: rgba(213, 145, 26, 0.08); border-color: rgba(213, 145, 26, 0.3); }
+.platform-ios { color: #e34d59; background: rgba(227, 77, 89, 0.08); border-color: rgba(227, 77, 89, 0.3); }
+.platform-other { color: var(--text-muted); background: rgba(0, 0, 0, 0.04); border-color: rgba(0, 0, 0, 0.08); }
+
+:deep(.op-tag) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
 }
 </style>

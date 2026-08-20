@@ -862,6 +862,12 @@ export interface OperationLogEntry {
   operation: 'add' | 'update' | 'delete' | 'import'
   recordId: string
   summary: string
+  /** 操作人：已登录端为账号名，无登录端为"匿名用户" */
+  user: string
+  /** 平台来源：桌面 / 浏览器 / Web(PWA) / Android / iOS */
+  platform: string
+  /** 设备唯一标识（per-machine uuid，用于区分同平台不同设备） */
+  device: string
 }
 
 // 浏览器预览模式：mock 日志持久化到 localStorage
@@ -879,11 +885,26 @@ function readMockLogs(): OperationLogEntry[] {
 function writeMockLog(operation: OperationLogEntry['operation'], tableName: string, recordId: string, summary: string) {
   try {
     const logs = readMockLogs()
-    logs.unshift({ id: Date.now(), ts: Math.floor(Date.now() / 1000), tableName, operation, recordId, summary })
+    logs.unshift({ id: Date.now(), ts: Math.floor(Date.now() / 1000), tableName, operation, recordId, summary, user: '匿名用户', platform: '浏览器', device: mockDeviceId() })
     if (logs.length > 500) logs.length = 500
     localStorage.setItem(MOCK_LOG_STORAGE_KEY, JSON.stringify(logs))
   } catch {
     // mock 环境写失败不影响业务
+  }
+}
+
+/** 浏览器预览 mock 的设备 ID（localStorage 持久化，per-browser）。 */
+function mockDeviceId(): string {
+  const key = 'mold-management-mock-device-id'
+  try {
+    let id = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+    if (!id) {
+      id = `browser-${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, id)
+    }
+    return id
+  } catch {
+    return 'browser-unknown'
   }
 }
 

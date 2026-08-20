@@ -13,6 +13,7 @@ import '../utils/die_normalize.dart';
 import 'agent_knowledge_store.dart';
 import 'app_log.dart';
 import 'screw_spec_entry_service.dart';
+import 'operation_log_service.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 import 'sync_service.dart';
@@ -248,6 +249,7 @@ class AgentChangeExecutor {
       await _supabase.upsertRow(table, row, insert: true);
       await DbService.instance.insertRow(tableDef, row, strict: true);
       SyncService.instance.bumpVersion();
+      OperationLogService.instance.log(table, 'add', id, 'AI 新增「$table」记录：$id');
       return AgentChangeResult(success: true, message: '已新增「$table」记录（$id）');
     }
     if (op == 'update') {
@@ -269,6 +271,7 @@ class AgentChangeExecutor {
       await DbService.instance.insertRow(tableDef, localRow);
 
       SyncService.instance.bumpVersion();
+      OperationLogService.instance.log(table, 'update', c.id, 'AI 修改「$table」记录：${c.id}');
       return AgentChangeResult(
           success: true, message: '已更新「$table」记录（${c.id}）');
     }
@@ -280,6 +283,7 @@ class AgentChangeExecutor {
       await DbService.instance.deleteRow(tableDef, c.id);
       await _cleanupLinked(table, c.id);
       SyncService.instance.bumpVersion();
+      OperationLogService.instance.log(table, 'delete', c.id, 'AI 删除「$table」记录：${c.id}');
       return AgentChangeResult(
           success: true, message: '已删除「$table」记录（${c.id}）');
     }

@@ -11,6 +11,7 @@ library;
 import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../utils/die_normalize.dart';
+import 'operation_log_service.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 import 'sync_service.dart';
@@ -58,6 +59,12 @@ class ScrewSpecEntryService {
     await _syncDieLinks(id, dieNames);
 
     _bump();
+    _logOperation(
+      Tables.screwSpec.name,
+      isEdit ? 'update' : 'add',
+      id,
+      '${isEdit ? '修改' : '新增'}螺丝规格：${form['name'] ?? id}',
+    );
     return row;
   }
 
@@ -82,6 +89,7 @@ class ScrewSpecEntryService {
           'DELETE FROM "牙板-螺丝规格关联" WHERE screwSpecId = ?', [id]);
     } catch (_) {}
     _bump();
+    _logOperation(Tables.screwSpec.name, 'delete', id, '删除螺丝规格：$id');
   }
 
   /// 差异同步冲头关联：只删除已取消、只新增缺少（对齐 PC 端 syncLinks）。
@@ -238,6 +246,11 @@ class ScrewSpecEntryService {
   }
 
   void _bump() => SyncService.instance.bumpVersion();
+
+  /// 记录操作日志（尽力而为，异步不阻塞）。
+  void _logOperation(String tableName, String operation, String recordId, String summary) {
+    OperationLogService.instance.log(tableName, operation, recordId, summary);
+  }
 }
 
 /// 螺丝规格重复检测结果（对齐 PC 端 duplicateReason）。

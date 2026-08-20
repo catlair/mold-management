@@ -1869,9 +1869,21 @@ fn get_operation_logs(state: State<AppState>, limit: i64, offset: i64) -> Result
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     let conn = db::connect(&path)?;
     log::ensure_table(&conn)?;
+
+    // 优先读云端（跨端统一视图）；云端不可用时回退本地日志（离线兜底）。
+    let client = state.supabase_client.clone();
+    if client.is_configured() {
+        if let Ok(items) = client.select_operation_logs(limit.max(1).min(1000), offset.max(0)) {
+            let total = items
+                .as_array()
+                .map(|arr| arr.len() as i64)
+                .unwrap_or(0);
+            return Ok(json!({ "total": total, "items": items, "source": "cloud" }));
+        }
+    }
     let total = log::count_logs(&conn)?;
     let items = log::get_logs(&conn, limit.max(1).min(1000), offset.max(0))?;
-    Ok(json!({ "total": total, "items": items }))
+    Ok(json!({ "total": total, "items": items, "source": "local" }))
 }
 
 #[tauri::command]
@@ -1879,6 +1891,10 @@ fn clear_operation_logs(state: State<AppState>) -> Result<bool, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     let conn = db::connect(&path)?;
     log::clear_logs(&conn)?;
+    // 同步清空云端日志（尽力而为）。
+    if let Err(error) = state.supabase_client.clear_operation_logs() {
+        eprintln!("清空云端操作日志失败: {}", error);
+    }
     Ok(true)
 }
 
@@ -4091,6 +4107,14 @@ pub fn run() {
     }
     let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone());
     supabase::init_global(supabase_client.clone());
+    // 操作日志身份上下文：设备 ID 存 config 同目录（per-machine），云端写入用 Supabase。
+    {
+        let cfg_dir = config_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        log::init_context(cfg_dir, Some(supabase_client.clone()));
+    }
     // 启动时重放上次云端推送失败的变更（outbox）。
     if let Err(error) = outbox::retry_all(&data_path) {
         eprintln!("重放云端待推送变更失败: {}", error);
