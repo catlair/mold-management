@@ -63,6 +63,12 @@
   }
   _flutter.loader
     .load({
+      // 关键：canvaskit 引擎的实际下载地址由 loader.load({ config }) 的
+      // config.canvasKitBaseUrl 决定（getCanvaskitBaseUrl 优先读它）。
+      // 之前只传给 initializeEngine 导致 loader 阶段回退到 www.gstatic.com CDN，
+      // 内网/受限网络访问 gstatic 被阻断 → ERR_CONNECTION_RESET → 引擎初始化卡死 90%。
+      // 这里显式指到本地 /canvaskit/（build_pwa.ps1 已把 SDK 的 canvaskit 复制过去）。
+      config: { canvasKitBaseUrl: 'canvaskit/' },
       onEntrypointLoaded: function (engineInitializer) {
         onEntrypointLoaded();
         engineInitializer
