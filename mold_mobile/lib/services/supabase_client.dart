@@ -194,6 +194,17 @@ class SupabaseClient {
         .eq(column, value);
   }
 
+  /// 插入一条操作日志到云端 operation_log（与桌面端共用同一真源）。
+  /// 该表不在 [kTableEn] 映射内，直接用英文表名插入。
+  Future<void> upsertOperationLog(Map<String, dynamic> row) async {
+    _guardOnline();
+    await _ensure();
+    final payload = <String, dynamic>{...row};
+    // 让云端数据库生成 ts（Unix 秒），避免移动端本地时间与云端偏差。
+    payload.remove('ts');
+    await Supabase.instance.client.from('operation_log').insert(payload);
+  }
+
   /// 离线守卫：离线时抛 [OfflineException]（调用方捕获后提示「当前离线，仅可浏览」）。
   void _guardOnline() {
     if (!ConnectivityService.instance.isOnline) {

@@ -9,6 +9,7 @@ library;
 import '../core/constants.dart';
 import '../data/db_service.dart';
 import '../utils/die_normalize.dart';
+import 'operation_log_service.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 import 'sync_service.dart';
@@ -76,6 +77,12 @@ class DieEntryService {
     } catch (_) {}
 
     _bump();
+    _logOperation(
+      Tables.dieInfo.name,
+      isEdit ? 'update' : 'add',
+      id,
+      '${isEdit ? '修改' : '新增'}牙板：${form['name'] ?? id}',
+    );
     return row;
   }
 
@@ -89,6 +96,7 @@ class DieEntryService {
           'DELETE FROM "牙板库存汇总" WHERE dieId = ?', [id]);
     } catch (_) {}
     _bump();
+    _logOperation(Tables.dieInfo.name, 'delete', id, '删除牙板：$id');
   }
 
   /// 新增牙板入库记录；[status] 默认 '已到货'（计入库存）。
@@ -113,6 +121,12 @@ class DieEntryService {
     await DbService.instance.insertRow(Tables.dieIn, form, strict: true);
     await _refreshStock(dieId);
     _bump();
+    _logOperation(
+      Tables.dieIn.name,
+      'add',
+      id,
+      '新增牙板入库：数量 $quantity（归属 $dieId）',
+    );
     return {'id': id, ...form};
   }
 
@@ -138,6 +152,12 @@ class DieEntryService {
     await DbService.instance.insertRow(Tables.dieOut, form, strict: true);
     await _refreshStock(dieId);
     _bump();
+    _logOperation(
+      Tables.dieOut.name,
+      'add',
+      id,
+      '新增牙板领用：领用 $user，数量 $quantity（归属 $dieId）',
+    );
     return {'id': id, ...form};
   }
 
@@ -182,6 +202,11 @@ class DieEntryService {
   }
 
   void _bump() => SyncService.instance.bumpVersion();
+
+  /// 记录操作日志（尽力而为，异步不阻塞）。
+  void _logOperation(String tableName, String operation, String recordId, String summary) {
+    OperationLogService.instance.log(tableName, operation, recordId, summary);
+  }
 }
 
 /// 完全重复异常：云端/本地均存在完全相同牙板。

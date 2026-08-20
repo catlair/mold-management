@@ -28,6 +28,12 @@
         <el-select v-model="filters.tableName" placeholder="对象" clearable filterable style="width: 200px" @change="applyFilters">
           <el-option v-for="name in tableOptions" :key="name" :label="name" :value="name" />
         </el-select>
+        <el-select v-model="filters.platform" placeholder="平台" clearable filterable style="width: 140px" @change="applyFilters">
+          <el-option v-for="p in platformOptions" :key="p" :label="p" :value="p" />
+        </el-select>
+        <el-select v-model="filters.user" placeholder="操作人" clearable filterable style="width: 160px" @change="applyFilters">
+          <el-option v-for="u in userOptions" :key="u" :label="u" :value="u" />
+        </el-select>
         <el-input
           v-model="filters.keyword"
           placeholder="搜索摘要或记录 ID..."
@@ -55,6 +61,17 @@
           <el-table-column prop="tableName" label="对象" width="170" show-overflow-tooltip />
           <el-table-column prop="summary" label="操作内容" min-width="320" show-overflow-tooltip />
           <el-table-column prop="recordId" label="记录 ID" width="130" show-overflow-tooltip />
+          <el-table-column label="操作人" width="120" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span :class="{ 'is-anonymous': row.user === '匿名用户' }">{{ row.user || '匿名用户' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="平台" width="100">
+            <template #default="{ row }">
+              <el-tag :type="platformTagType(row.platform)" size="small" effect="plain">{{ platformLabel(row.platform) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="device" label="设备" width="150" show-overflow-tooltip />
         </el-table>
       </div>
 
@@ -72,7 +89,7 @@
 
       <div class="log-note">
         <el-icon><InfoFilled /></el-icon>
-        <span>操作日志记录新增、修改、删除与导入操作，保留 365 天（最多 5 万条），随数据备份与同步一起保存。清空操作不可恢复。</span>
+        <span>操作日志记录新增、修改、删除与导入操作，含操作人、来源平台与设备，统一存于云端（各端可查），本地亦保留离线副本（365 天 / 5 万条）。无登录平台的操作人记为"匿名用户"。清空操作不可恢复。</span>
       </div>
     </el-card>
   </div>
@@ -92,16 +109,22 @@ const pageSize = ref(100)
 const filters = reactive({
   operation: '' as '' | OperationLogEntry['operation'],
   tableName: '',
+  platform: '',
+  user: '',
   keyword: '',
 })
 
 const tableOptions = computed(() => [...new Set(allLogs.value.map(log => log.tableName).filter(Boolean))].sort())
+const platformOptions = computed(() => [...new Set(allLogs.value.map(log => log.platform).filter(Boolean))].sort())
+const userOptions = computed(() => [...new Set(allLogs.value.map(log => log.user).filter(Boolean))].sort())
 
 const filtered = computed(() => {
   const keyword = filters.keyword.trim().toLowerCase()
   return allLogs.value.filter((log) => {
     if (filters.operation && log.operation !== filters.operation) return false
     if (filters.tableName && log.tableName !== filters.tableName) return false
+    if (filters.platform && log.platform !== filters.platform) return false
+    if (filters.user && log.user !== filters.user) return false
     if (keyword && !log.summary.toLowerCase().includes(keyword) && !log.recordId.toLowerCase().includes(keyword)) return false
     return true
   })
@@ -125,6 +148,30 @@ function operationMeta(operation: OperationLogEntry['operation']): { label: stri
     case 'delete': return { label: '删除', type: 'danger' }
     case 'import': return { label: '导入', type: 'primary' }
     default: return { label: operation, type: 'primary' }
+  }
+}
+
+function platformLabel(platform: string): string {
+  const map: Record<string, string> = {
+    '桌面': '桌面',
+    '浏览器': '浏览器',
+    'Web': 'Web',
+    'PWA': 'PWA',
+    'Android': 'Android',
+    'iOS': 'iOS',
+  }
+  return map[platform] || platform || '未知'
+}
+
+function platformTagType(platform: string): 'success' | 'warning' | 'danger' | 'primary' | 'info' {
+  switch (platform) {
+    case '桌面': return 'primary'
+    case '浏览器': return 'info'
+    case 'Web':
+    case 'PWA': return 'success'
+    case 'Android': return 'warning'
+    case 'iOS': return 'danger'
+    default: return 'info'
   }
 }
 
@@ -227,5 +274,10 @@ onMounted(loadLogs)
   border-top: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.is-anonymous {
+  color: var(--text-muted);
+  font-style: italic;
 }
 </style>

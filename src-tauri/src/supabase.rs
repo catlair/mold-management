@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use chrono;
-use serde_json::json;
+use serde_json::{json, Value};
 use serde::{Deserialize, Serialize};
 
 /// 全局客户端单例（供 excel.rs 等写路径无侵入调用）。
@@ -314,6 +314,86 @@ impl SupabaseClient {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("新增「{}」云端冲突或失败: HTTP {} {}", sheet_name, status, text));
+        }
+        Ok(())
+    }
+
+    /// 向云端表批量插入 JSON 数组（用于操作日志等非业务表）。
+    pub fn insert_json(&self, table_en: &str, rows: &Value) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let resp = self
+            .inner
+            .client
+            .post(self.endpoint(table_en))
+            .headers(self.headers())
+            .body(rows.to_string())
+            .send()
+            .map_err(|e| format!("插入「{}」失败: {}", table_en, e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!(
+                "插入「{}」云端失败: HTTP {} {}",
+                table_en, status, text
+            ));
+        }
+        Ok(())
+    }
+
+    /// 从云端查询 operation_log（按 ts 倒序，分页）。
+    /// 返回 [{id, ts, tableName, operation, recordId, summary, user, platform, device}]
+    pub fn select_operation_logs(
+        &self,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Value, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let url = format!(
+            "{}?select=*&order=ts.desc&limit={}&offset={}",
+            self.endpoint("operation_log"),
+            limit,
+            offset
+        );
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("查询操作日志失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("查询操作日志失败: HTTP {} {}", status, text));
+        }
+        resp.json::<Value>()
+            .map_err(|e| format!("解析操作日志失败: {}", e))
+    }
+
+    /// 清空云端 operation_log（桌面端清空操作，服务端角色执行）。
+    pub fn clear_operation_logs(&self) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(());
+        }
+        let url = format!("{}?ts=gte.0", self.endpoint("operation_log"));
+        let resp = self
+            .inner
+            .client
+            .delete(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("清空操作日志失败: {}", e))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("清空操作日志失败: HTTP {} {}", status, text));
         }
         Ok(())
     }
