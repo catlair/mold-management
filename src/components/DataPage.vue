@@ -29,15 +29,18 @@
 import { ref, provide, onMounted, onUnmounted } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { showDetailedError } from '../utils/errorFeedback'
+import { isTauriEnvironment } from '../api'
 
 defineProps<{ title: string }>()
 
 const isFullscreen = ref(false)
 const activeTab = ref('info')
+const isTauri = isTauriEnvironment()
 
 provide('isFullscreen', isFullscreen)
 
 async function toggleFullscreen() {
+  if (!isTauri) return
   const next = !isFullscreen.value
   isFullscreen.value = next
   try {
@@ -49,10 +52,12 @@ async function toggleFullscreen() {
 }
 
 onMounted(async () => {
-  try {
-    isFullscreen.value = await getCurrentWindow().isFullscreen()
-  } catch (error) {
-    showDetailedError('读取全屏状态', error)
+  if (isTauri) {
+    try {
+      isFullscreen.value = await getCurrentWindow().isFullscreen()
+    } catch (error) {
+      showDetailedError('读取全屏状态', error)
+    }
   }
   document.addEventListener('keydown', onKeydown)
 })

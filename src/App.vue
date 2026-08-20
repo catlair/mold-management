@@ -68,6 +68,9 @@
           数据与备份
         </t-menu-item>
       </t-menu>
+      <div class="side-foot">
+        <span class="build-badge" :title="`完整构建时间 ${BUILD_TIME}`">#{{ GIT_HASH }} · {{ BUILD_TIME_SHORT }}</span>
+      </div>
       <ThemeToggle :collapsed="isCollapse" />
       <button
         class="collapse-btn"
@@ -107,6 +110,22 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue'
+
+// 构建指纹：从 public/build-info.json 读取 git hash（dev 每次启动前由脚本更新）
+const BUILD_TIME = new Date().toISOString()
+const GIT_HASH = ref<string>('loading...')
+fetch('/build-info.json')
+  .then(r => r.json())
+  .then((d: { hash?: string }) => { if (d.hash) GIT_HASH.value = d.hash })
+  .catch(() => { GIT_HASH.value = 'err' })
+// 构建时间转短格式 MM-DD HH:mm
+function shortBuildTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+const BUILD_TIME_SHORT = shortBuildTime(BUILD_TIME)
 import { useRoute } from 'vue-router'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
@@ -456,6 +475,30 @@ body {
   display: none;
 }
 
+.side-foot {
+  padding: 6px 14px 2px;
+  flex-shrink: 0;
+}
+
+.build-badge {
+  display: inline-block;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--sidebar-text, #8a94a6);
+  background: var(--sidebar-hover, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border-subtle, rgba(125, 135, 155, 0.25));
+  border-radius: 4px;
+  padding: 0 6px;
+  user-select: text;
+  cursor: default;
+  letter-spacing: 0.3px;
+}
+
+.app-aside.is-collapsed .side-foot {
+  display: none;
+}
+
 .collapse-btn {
   width: 100%;
   height: 40px;
@@ -521,15 +564,24 @@ body {
 .page-container.is-fullscreen > .t-card > .t-card__header { display: none; }
 .page-container.is-fullscreen > .t-card > .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
 
-/* 非全屏模式：祖先链 flex 撑开高度，避免 DataTable 撑爆整页被 overflow:hidden 裁掉 */
+/* 非全屏模式：祖先链 flex 撑开高度，避免 DataTable 撑爆整页被 overflow:hidden 裁掉。
+   关键：TDesign 会用 t-loading__parent 等 wrapper 包裹 t-card__body / t-tabs__content / t-tab-panel，
+   原 > 直接子代选择器匹配不到，导致 flex 链断在 t-card__body（仍为 flow-root）、
+   record-table-scroll 塌缩到 0。整段改用后代选择器（限定在 .page-container 内）保证全链撑开。 */
 .app-main { display: flex; flex-direction: column; }
 .page-container { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .t-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .t-card > .t-card__body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 12px; overflow: hidden; }
-/* tabs 页：t-tabs 内容区也要撑满 */
-.page-container > .t-card > .t-card__body > .t-tabs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .t-card > .t-card__body > .t-tabs > .t-tabs__content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .t-card > .t-card__body > .t-tabs > .t-tabs__content > .t-tab-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.page-container .t-card,
+.page-container .t-card .t-loading__parent,
+.page-container .t-card__body,
+.page-container .t-tabs,
+.page-container .t-tabs__content,
+.page-container .t-tab-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.page-container .t-card__body { padding: 12px; overflow: hidden; }
 
 /* 全屏退出按钮（所有页面共用） */
 .fullscreen-exit-btn {

@@ -1,7 +1,7 @@
 <template>
   <t-table
     ref="tableRef"
-    :data="data"
+    :data="displayData"
     :columns="resolvedColumns"
     :row-key="'id'"
     :loading="loading"
@@ -9,12 +9,15 @@
     :stripe="stripe"
     :hover="hover"
     :resizable="resizable"
-    :table-layout="'auto'"
+    :table-layout="'fixed'"
     :cell-empty-content="'-'"
     :size="size"
     :class="className"
     :empty="emptyText"
+    :filter-value="filterValue"
     @column-resize-change="onColumnResizeChange"
+    @change="onTableChange"
+    @filter-change="onFilterChange"
   >
     <template #empty>
       <slot name="empty">
@@ -22,10 +25,14 @@
       </slot>
     </template>
   </t-table>
+  <!-- 关键：必须在 <t-table> 外面渲染子 ConfigurableTable。
+       TDesign TBaseTable 不渲染其 default slot（用 columns prop），
+       放里面会导致子组件永远不实例化，onMounted 不触发，列注册不上。 -->
+  <slot />
 </template>
 
 <script setup lang="ts">
-import { ref, computed, provide, toRef, onMounted, nextTick } from 'vue'
+import { ref, computed, provide, toRef, nextTick } from 'vue'
 import { useTablePreferences } from '../composables/useTablePreferences'
 
 const props = withDefaults(defineProps<{
@@ -61,18 +68,32 @@ interface RegisteredColumn {
   title: string
   width?: string | number
   minWidth?: string | number
-  sortable?: boolean | Function
+  // TDesign 排序：sorter=true 时表头出现排序按钮，点击触发 @change（容器本地排序）
+  sorter?: boolean
+  // TDesign 筛选控件配置：{ type, list }，点击表头筛选图标弹出选项
+  filter?: { type?: 'single' | 'multiple' | 'input'; list: Array<{ label: string; value: unknown }> }
+  // 筛选判定函数（视图通过 :filter-method 传入），容器在 @filter-change 时调用
+  filterMethod?: (params: { value: unknown; row: any; column?: { colKey?: string; field?: string } }) => boolean
   fixed?: string
   className?: string
   thClassName?: string
-  cell?: (params: any) => any
+  align?: string
+  // TDesign TNode 签名：(h, props) => returnValue
+  cell?: (h: any, params: any) => any
   resizable?: boolean
 }
 
 const registeredColumns = ref<RegisteredColumn[]>([])
 
+// upsert：同 colKey 已存在时替换（ConfigurableTable 的 filter.list 随异步数据更新时会重新注册新对象，
+// 替换旧列引用 → resolvedColumns 重建 → TDesign 拿到含最新 filter 的列），避免 TDesign 不响应列对象深层突变。
 function registerColumn(col: RegisteredColumn) {
-  registeredColumns.value.push(col)
+  const idx = registeredColumns.value.findIndex(item => item.colKey === col.colKey)
+  if (idx >= 0) {
+    registeredColumns.value[idx] = col
+  } else {
+    registeredColumns.value.push(col)
+  }
 }
 
 provide('registerTableColumn', registerColumn)
@@ -81,7 +102,55 @@ provide('tablePreferenceContext', {
   data: toRef(props, 'data'),
 })
 
-const resolvedColumns = computed(() => registeredColumns.value)
+// 注意：必须返回新数组引用（[...]），否则子组件 onMounted 里 push 同一个数组
+// 不会让 computed 失效，t-table 会一直拿到空 columns 导致表格不渲染。
+const resolvedColumns = computed(() => [...registeredColumns.value])
+
+// ─── 本地排序 + 列筛选（TDesign 原生控件，容器本地处理受控数据）──────────
+const sortState = ref<{ sortBy?: string; descending?: boolean }>({})
+const filterValue = ref<Record<string, unknown>>({})
+
+/** 生成最终显示数据：列筛选 → 排序 */
+const displayData = computed(() => {
+  let rows = props.data
+  const filterKeys = Object.keys(filterValue.value).filter(key => filterValue.value[key] !== undefined)
+  if (filterKeys.length) {
+    rows = rows.filter(row => {
+      for (const key of filterKeys) {
+        const value = filterValue.value[key]
+        const col = registeredColumns.value.find(item => item.colKey === key)
+        const ok = col?.filterMethod
+          ? col.filterMethod({ value, row, column: { colKey: key } })
+          : row?.[key] === value
+        if (!ok) return false
+      }
+      return true
+    })
+  }
+  const { sortBy, descending } = sortState.value
+  if (sortBy) {
+    rows = [...rows].sort((a, b) => {
+      const va = a?.[sortBy]
+      const vb = b?.[sortBy]
+      let cmp = 0
+      if (typeof va === 'number' && typeof vb === 'number') {
+        cmp = va - vb
+      } else {
+        cmp = String(va ?? '').localeCompare(String(vb ?? ''), 'zh-Hans-CN', { numeric: true })
+      }
+      return descending ? -cmp : cmp
+    })
+  }
+  return rows
+})
+
+function onTableChange(change: { sorter?: { sortBy?: string; descending?: boolean } }) {
+  sortState.value = { ...(change.sorter || {}) }
+}
+
+function onFilterChange(value: Record<string, unknown>) {
+  filterValue.value = { ...value }
+}
 
 function onColumnResizeChange(context: { columnsWidth: Record<string, number> }) {
   if (!props.tableId) return
@@ -93,9 +162,4 @@ function onColumnResizeChange(context: { columnsWidth: Record<string, number> })
 }
 
 defineExpose({ tableRef, resolvedColumns })
-
-onMounted(() => {
-  // 兼容旧版调用 recalculate（部分视图仍引用）
-  ;(tableRef.value as any)?.refreshTable?.()
-})
 </script>

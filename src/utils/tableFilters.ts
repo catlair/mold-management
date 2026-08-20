@@ -1,5 +1,6 @@
 /**
  * 共享表格过滤工具 —— 消除 7 个视图中重复的 filterHandler / statusFilters
+ * 判定函数签名按 TDesign 容器约定：{ value, row, column }，column 提供 colKey（列字段名）
  */
 
 /** 到货状态筛选项（入库记录表通用） */
@@ -13,7 +14,7 @@ export const STATUS_FILTERS = [
  * 用法: :filter-method="exactFilter"
  */
 export function exactFilter({ value, row, column }: any): boolean {
-  const property = column?.property ?? column?.field
+  const property = column?.colKey ?? column?.field
   return row?.[property] === value
 }
 
@@ -22,7 +23,7 @@ export function exactFilter({ value, row, column }: any): boolean {
  * 用法: :filter-method="fuzzyFilter"
  */
 export function fuzzyFilter({ value, row, column }: any): boolean {
-  const property = column?.property ?? column?.field
+  const property = column?.colKey ?? column?.field
   const cell = row?.[property]
   if (cell == null || cell === '') return false
   return String(cell).toLowerCase().includes(String(value).toLowerCase())

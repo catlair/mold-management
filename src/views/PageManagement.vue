@@ -1,5 +1,5 @@
 <template>
-  <div class="configuration-management">
+  <div class="page-container configuration-management">
     <t-card class="management-card">
       <template #header>
         <div class="card-header">
@@ -117,7 +117,7 @@
                   </div>
                   <t-switch
                     :model-value="columnHighlightEnabled"
-                    @change="setColumnHighlightEnabled"
+                    @change="(value: string | number | boolean) => setColumnHighlightEnabled(Boolean(value))"
                   />
                 </div>
                 <div class="option-actions">
@@ -247,50 +247,7 @@
                 <t-button variant="text" theme="primary" @click.stop="resetTable(table.id)">恢复默认</t-button>
               </div>
 
-              <t-table :data="table.columns" bordered stripe class="column-table" :header-bordered="false">
-                <t-table-column key="label" title="列名" minWidth="180">
-                  <template #cell="{ row }">
-                    <div class="column-name">
-                      <strong>{{ row.label }}</strong>
-                      <small>{{ row.id }}<template v-if="columnState(table.id, row.id).width"> · {{ columnState(table.id, row.id).width }}px</template></small>
-                    </div>
-                  </template>
-                </t-table-column>
-                <t-table-column key="visible" title="显示" width="120" align="center">
-                  <template #cell="{ row }">
-                    <t-switch
-                      :model-value="columnState(table.id, row.id).visible"
-                      @change="(value: string | number | boolean) => updateColumn(table.id, row.id, 'visible', Boolean(value))"
-                    />
-                  </template>
-                </t-table-column>
-                <t-table-column key="sortable" title="排序" width="120" align="center">
-                  <template #cell="{ row }">
-                    <t-tooltip :disabled="row.canSort !== false" content="该列不支持排序" placement="top">
-                      <span>
-                        <t-switch
-                          :model-value="columnState(table.id, row.id).sortable"
-                          :disabled="row.canSort === false"
-                          @change="(value: string | number | boolean) => updateColumn(table.id, row.id, 'sortable', Boolean(value))"
-                        />
-                      </span>
-                    </t-tooltip>
-                  </template>
-                </t-table-column>
-                <t-table-column key="filterable" title="筛选" width="120" align="center">
-                  <template #cell="{ row }">
-                    <t-tooltip :disabled="row.canFilter !== false" content="该列不支持筛选" placement="top">
-                      <span>
-                        <t-switch
-                          :model-value="columnState(table.id, row.id).filterable"
-                          :disabled="row.canFilter === false"
-                          @change="(value: string | number | boolean) => updateColumn(table.id, row.id, 'filterable', Boolean(value))"
-                        />
-                      </span>
-                    </t-tooltip>
-                  </template>
-                </t-table-column>
-              </t-table>
+              <t-table :data="table.columns" :columns="buildColumnTableColumns(table)" bordered stripe class="column-table" :header-bordered="false" />
             </t-collapse-panel>
           </t-collapse>
         </main>
@@ -300,13 +257,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, onMounted, reactive, ref, watch, type VNodeChild } from 'vue'
 import { useRouter } from 'vue-router'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin, DialogPlugin, Switch as TSwitch, Tag as TTag, Tooltip as TTooltip } from 'tdesign-vue-next'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { readFile, writeFile } from '@tauri-apps/plugin-fs'
 import { isTauriEnvironment } from '../api'
-import { pageTableCatalog } from '../config/tableCatalog'
+import { pageTableCatalog, type TableDefinition } from '../config/tableCatalog'
 import {
   applyPortableConfigurationImport,
   createPortableConfigurationExport,
@@ -494,6 +451,60 @@ function updateColumn(tableId: string, columnId: string, key: keyof ColumnPrefer
 function visibleCount(tableId: string) {
   const table = activePage.value?.tables.find(item => item.id === tableId)
   return table?.columns.filter(column => columnState(tableId, column.id).visible).length || 0
+}
+
+/** 列配置表用 TDesign 原生 :columns 数组方式定义（t-table-column 子组件不被 TDesign 渲染，会导致列表格全空）。 */
+function buildColumnTableColumns(table: TableDefinition) {
+  const switchCell = (columnId: string, key: 'visible' | 'sortable' | 'filterable', disabled: boolean): (() => VNodeChild) => () =>
+    h(TSwitch, {
+      modelValue: columnState(table.id, columnId)[key],
+      disabled,
+      onChange: (value: string | number | boolean) => updateColumn(table.id, columnId, key, Boolean(value)),
+    })
+  return [
+    {
+      key: 'label',
+      title: '列名',
+      minWidth: 180,
+      cell: (_h: unknown, params: { row: TableDefinition['columns'][number] }) => {
+        const row = params.row
+        const state = columnState(table.id, row.id)
+        return h('div', { class: 'column-name' }, [
+          h('strong', row.label),
+          h('small', [row.id, state.width ? ` · ${state.width}px` : '']),
+        ])
+      },
+    },
+    {
+      key: 'visible',
+      title: '显示',
+      width: 120,
+      align: 'center',
+      cell: (_h: unknown, params: { row: TableDefinition['columns'][number] }) => switchCell(params.row.id, 'visible', false)(),
+    },
+    {
+      key: 'sortable',
+      title: '排序',
+      width: 120,
+      align: 'center',
+      cell: (_h: unknown, params: { row: TableDefinition['columns'][number] }) => {
+        const disabled = params.row.canSort === false
+        const sw = switchCell(params.row.id, 'sortable', disabled)()
+        return disabled ? h(TTooltip, { content: '该列不支持排序', placement: 'top' }, () => h('span', [sw])) : sw
+      },
+    },
+    {
+      key: 'filterable',
+      title: '筛选',
+      width: 120,
+      align: 'center',
+      cell: (_h: unknown, params: { row: TableDefinition['columns'][number] }) => {
+        const disabled = params.row.canFilter === false
+        const sw = switchCell(params.row.id, 'filterable', disabled)()
+        return disabled ? h(TTooltip, { content: '该列不支持筛选', placement: 'top' }, () => h('span', [sw])) : sw
+      },
+    },
+  ]
 }
 
 function resetTable(tableId: string) {

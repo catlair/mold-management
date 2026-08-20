@@ -25,35 +25,11 @@ export interface TablePreferencesImportResult {
   ignoredColumnCount: number
 }
 
-interface ResizableColumnLike {
-  field?: unknown
-  property?: unknown
-  title?: unknown
-  resizeWidth?: unknown
-  renderWidth?: unknown
-}
-
-export interface ColumnResizeEventParams {
-  column?: ResizableColumnLike
-  resizeColumn?: ResizableColumnLike
-  resizeWidth?: unknown
-}
-
-export interface ResolvedColumnResize {
-  columnId: string
-  width: number
-}
-
-interface VxeCustomStoreData {
-  resizableData?: Record<string, number>
-}
-
-interface VxeCustomStoreParams {
-  id: string
-  storeData?: VxeCustomStoreData
-}
-
 const STORAGE_KEY = 'mold-management.table-preferences.v1'
+
+// 列宽合法区间。与导入校验（validateColumnPreference）一致。
+const WIDTH_MIN = 60
+const WIDTH_MAX = 4000
 
 function defaultPreference(column: TableColumnDefinition): ColumnPreference {
   return {
@@ -67,7 +43,14 @@ function loadPreferences(): TablePreferenceState {
   if (typeof window === 'undefined') return {}
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) as TablePreferenceState : {}
+    const parsed = raw ? (JSON.parse(raw) as TablePreferenceState) : {}
+    const cleaned = sanitizeState(parsed)
+    const cleanedJson = JSON.stringify(cleaned)
+    // 若原始数据含脏值（如超大宽度），把净化后的结果回写，避免下次再被读到
+    if (cleanedJson !== JSON.stringify(parsed)) {
+      window.localStorage.setItem(STORAGE_KEY, cleanedJson)
+    }
+    return cleaned
   } catch {
     return {}
   }
@@ -106,6 +89,35 @@ function validateColumnPreference(value: unknown, tableId: string, columnId: str
     filterable: value.filterable as boolean,
     ...(value.width == null ? {} : { width: Math.round(Number(value.width)) }),
   }
+}
+
+// 列宽合法区间。与导入校验（validateColumnPreference）一致。
+// 超出区间视为脏数据，返回 undefined 让列回退到模板的 width 属性或默认值。
+function sanitizeWidth(width: unknown): number | undefined {
+  if (width == null) return undefined
+  const n = Number(width)
+  if (!Number.isFinite(n) || n < WIDTH_MIN || n > WIDTH_MAX) return undefined
+  return Math.round(n)
+}
+
+// 净化整份偏好数据，剔除/修正非法宽度，并把可见性等字段统一为布尔，避免脏 localStorage 把表格撑爆。
+function sanitizeState(state: TablePreferenceState): TablePreferenceState {
+  const next: TablePreferenceState = {}
+  for (const [tableId, rawColumns] of Object.entries(state || {})) {
+    const cleanedColumns: Record<string, ColumnPreference> = {}
+    for (const [columnId, raw] of Object.entries(rawColumns || {})) {
+      if (!isRecord(raw)) continue
+      const width = sanitizeWidth(raw.width)
+      cleanedColumns[columnId] = {
+        visible: raw.visible === true,
+        sortable: raw.sortable === true,
+        filterable: raw.filterable === true,
+        ...(width != null ? { width } : {}),
+      }
+    }
+    if (Object.keys(cleanedColumns).length) next[tableId] = cleanedColumns
+  }
+  return next
 }
 
 export function createTablePreferencesExport(): TablePreferencesExportFile {
@@ -179,71 +191,19 @@ export function applyTablePreferencesImport(result: TablePreferencesImportResult
   replacePreferences(result.preferences)
 }
 
-export function resolveColumnResize(params: ColumnResizeEventParams): ResolvedColumnResize | null {
-  const resizedColumn = params.resizeColumn || params.column
-  const columnId = String(
-    resizedColumn?.field ||
-    resizedColumn?.property ||
-    resizedColumn?.title ||
-    '',
-  )
-  const width = Number(
-    params.resizeWidth ??
-    resizedColumn?.resizeWidth ??
-    params.column?.resizeWidth ??
-    resizedColumn?.renderWidth ??
-    params.column?.renderWidth,
-  )
-
-  if (!columnId || columnId === '操作' || !Number.isFinite(width)) return null
-
-  return {
-    columnId,
-    width: Math.max(60, Math.round(width)),
-  }
-}
-
-export function createVxeCustomConfig() {
-  return {
-    enabled: true,
-    storage: { resizable: true },
-    restoreStore({ id }: VxeCustomStoreParams): VxeCustomStoreData {
-      const table = tableDefinitionMap.get(id)
-      if (!table) return {}
-
-      const resizableData = Object.fromEntries(
-        table.columns.flatMap(column => {
-          const width = getColumnPreference(id, column.id).width
-          return Number.isFinite(width) ? [[column.id, width as number]] : []
-        }),
-      )
-      return Object.keys(resizableData).length ? { resizableData } : {}
-    },
-    updateStore({ id, storeData }: VxeCustomStoreParams) {
-      const table = tableDefinitionMap.get(id)
-      if (table) {
-        const widths = storeData?.resizableData || {}
-        for (const column of table.columns) {
-          const width = Number(widths[column.id])
-          if (column.id !== '操作' && Number.isFinite(width)) {
-            setColumnPreference(id, column.id, {
-              width: Math.max(60, Math.round(width)),
-            })
-          }
-        }
-      }
-      return Promise.resolve()
-    },
-  }
-}
-
 function getColumnPreference(tableId: string, columnId: string): ColumnPreference {
   const definition = tableDefinitionMap.get(tableId)?.columns.find(item => item.id === columnId)
   const fallback: ColumnPreference = definition
     ? defaultPreference(definition)
     : { visible: true, sortable: false, filterable: false }
   const stored = preferences[tableId]?.[columnId]
-  return stored ? { ...fallback, ...stored } : fallback
+  if (!stored) return fallback
+  return {
+    ...fallback,
+    ...stored,
+    // 应用侧兜底：脏宽度（读入时未净化到）回退，保证渲染宽度合法
+    width: sanitizeWidth(stored.width),
+  }
 }
 
 function ensureTablePreference(tableId: string) {

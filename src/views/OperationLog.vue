@@ -107,8 +107,8 @@ const paginatedRows = computed(() => {
 })
 
 const columns: PrimaryTableCol[] = [
-  { colKey: 'ts', title: '时间', width: 170, cell: ({ row }: any) => formatTime((row as OperationLogEntry).ts) },
-  { colKey: 'operation', title: '类型', width: 90, cell: ({ row }: any) => operationTag((row as OperationLogEntry).operation) },
+  { colKey: 'ts', title: '时间', width: 170, cell: (_h: any, { row }: any) => formatTime((row as OperationLogEntry).ts) },
+  { colKey: 'operation', title: '类型', width: 90, cell: (_h: any, { row }: any) => operationTag((row as OperationLogEntry).operation) },
   { colKey: 'tableName', title: '对象', width: 170, ellipsis: true },
   { colKey: 'summary', title: '操作内容', minWidth: 320, ellipsis: true },
   { colKey: 'recordId', title: '记录 ID', width: 130, ellipsis: true },
@@ -221,7 +221,10 @@ onMounted(loadLogs)
   min-height: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 .log-footer {

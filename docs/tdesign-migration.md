@@ -62,6 +62,21 @@
 
 6. **PrintSettingsDialog 的 footer**：t-dialog 用 `#footer` 插槽会覆盖默认 footer，无需 `:footer="false"`。
 
+## 迁移问题记录
+
+> 迁移期间用户反馈的问题、修复方案与结果。持续更新。
+
+| # | 反馈问题 | 根因 | 修复方案 | 结果 |
+|---|----------|------|----------|------|
+| 1 | 操作日志页上下溢出、没有滚动条 | OperationLog 的表格容器 `.log-table-wrap` 用了 `overflow:hidden`，把超出视口内容裁掉；项目其它页面统一用 `.record-table-scroll`（`overflow:auto`） | `.log-table-wrap` 的 `overflow:hidden → overflow:auto`，补 `overscroll-behavior/scrollbar-gutter/scrollbar-width` | ✅ 已解决（lint 通过，HMR 生效） |
+| 2 | 数据表格操作列没有像饿了么版那样固定 | `ConfigurableTable.vue` 的 `attr()` 只能"连字符→驼峰"，视图用 `class-name="operation-column"`（连字符），`attrStr('className')` 读不到 → `fixed:'right'` 从未设置 | 重写 `attr()`：先按原样查、再尝试 kebab↔camel 双向转换，使 `className/headerClassName` 能读到连字符属性 | ✅ 已解决（TDesign 原生 `fixed='right'` 生效，表格带 `t-table--column-fixed`/`t-table__cell--fixed-right`） |
+| 3 | （过程）曾被误判为需手动 CSS sticky 固定操作列 | 误以为 TDesign 固定列需横向溢出 + 手动 sticky | 已**移除**手动 `.operation-column { position: sticky }` 全局样式，完全改用 TDesign 原生 `fixed='right'` | ✅ 已回退（遵循"固定列应 TDesign 原生支持"原则） |
+| 4 | mock 浏览器预览下弹「读取全屏状态失败」报错弹窗 | `useFullscreen`/`useDataPage`/`DataPage` 在 `onMounted` 无条件调用 Tauri 的 `getCurrentWindow().isFullscreen()`；非 Tauri 环境下 `getCurrentWindow()` 读 `window.__TAURI_METADATA__` 报 `reading 'metadata'`，触发 `showDetailedError` 弹窗 | 三处统一加 `isTauriEnvironment()` 判断，非 Tauri 环境静默降级（不调用 Tauri API、不弹错、isFullscreen 保持 false） | ✅ 已解决（mock 下 ScrewSpec/Punch 均无弹窗） |
+| 5 | 配置管理页上下溢出、没有滚动条 | PageManagement 根元素用自定义 `.configuration-management`，**不是**项目统一的 `.page-container`；App.vue 的 flex 高度链选择器（`.page-container .t-card__body` 等）全部不命中，`t-card__body` 被内容撑高，`.app-main` 的 `overflow:hidden` 裁掉溢出部分 | 根元素改为 `class="page-container configuration-management"`（保留原样式钩子，同时接入 flex 链） | ✅ 已解决（实测 `.configuration-settings` 高度 786、内容 1150、`overflow:auto` 滚动正常，`scrollTop` 可滚动） |
+| 6 | 配置管理「页面表格」分类下列配置表全部为空 | 列配置表用了 TDesign **不支持的 `<t-table-column>` 子组件**（TDesign 表格只认 `:columns` prop，不渲染 default slot 内子组件），导致表头/表体全空 | 改为 `:columns="buildColumnTableColumns(table)"` 数组方式，用 `h()` 渲染单元格（列名/显示/排序/筛选开关）；并修正 TDesign `cell(h, params)` 签名（第一个参数是 h 而非 params）；顺带修了模板第 120 行 `t-switch` change 回调的 `SwitchValue→boolean` 类型不匹配 | ✅ 已解决（螺丝规格 17/17、冲头管理 5 表等所有列配置完整显示，vue-tsc + build 通过） |
+| 7 | 配置页设了显示/排序/筛选，但对应业务表格没有相关控件 | 迁移时把 vxe 时代的注释和用法带了过来：① `ConfigurableTable` 用 `column.sortable = true`（TDesign 认 `sorter`）；② `filters`/`filterMethod` props 声明了但从未消费（注释称"父级 tableFilters 处理"实为过时）；③ 容器 t-table 没绑 `@change`/`@filter-change`；④ `useTablePreferences` 残留 vxe 死代码（`createVxeCustomConfig`/`resolveColumnResize`） | 按 TDesign 原生重构：① 列配置 `sorter: true` + `filter: { type, list }`；② `buildColumn` 消费 `filters`/`filterMethod`；③ 两个容器（DataTable/ConfigurableVxeTable）`displayData = 搜索→筛选→排序`，绑定 `@change`/`@filter-change`；④ 清理 `useTablePreferences` 的 vxe 死代码与 `tableFilters.ts` 的 `colKey` 适配 | ✅ 已解决（实证：表头出现排序箭头+筛选漏斗，点击排序生效倒序，筛选下拉弹出选项并过滤数据 60→26 行；配置页关排序→业务表格箭头消失，开关联动） |
+| 7b | 筛选下拉选项为空（初次正常、改动后变空） | 初版用 `watch` **mutate** `registeredColumn.filter.list`，但 TDesign 列对象是普通对象、不响应深层突变 → 异步数据（`props.filters`）到达后 list 已更新但 TDesign 不重渲染，下拉仍空 | 容器 `registerColumn` 改 **upsert**（同 `colKey` 替换旧列引用），`ConfigurableTable` 改 `watchEffect` 在 `props.filters`/`columnFilterable` 变化时**重建整个列对象**并重新注册 → `resolvedColumns` 引用重建 → TDesign 拿到含最新 `filter.list` 的列 | ✅ 已解决（实证 `column.filter.list` 有"盘头/自攻/镀镍"，点击筛选下拉显示选项，选择后数据 60→26 行过滤生效） |
+
 ## 验证命令
 
 ```bash

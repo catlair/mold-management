@@ -26,7 +26,7 @@
     >
       <t-table
         ref="tableRef"
-        :data="filteredData"
+        :data="displayData"
         :loading="loading"
         :bordered="false"
         :stripe="true"
@@ -35,8 +35,12 @@
         :row-key="'id'"
         :columns="resolvedColumns"
         :cell-empty-content="'-'"
-        :table-layout="'auto'"
+        :table-layout="'fixed'"
+        :height="wrapHeight || undefined"
+        :filter-value="filterValue"
         @column-resize-change="handleColumnResizeChange"
+        @change="onTableChange"
+        @filter-change="onFilterChange"
       >
         <template #empty>
           <div class="dt-empty" aria-live="polite">
@@ -46,6 +50,8 @@
         </template>
       </t-table>
     </div>
+    <!-- 关键：渲染子 ConfigurableTable（声明式列配置）触发其 onMounted 注册列 -->
+    <slot />
   </div>
 </template>
 
@@ -59,10 +65,8 @@ const props = withDefaults(defineProps<{
   data: any[]
   loading?: boolean
   hideSearch?: boolean
-  freezeFirstColumn?: boolean
 }>(), {
   tableId: '',
-  freezeFirstColumn: false,
 })
 
 // 注意：provide 的是原始 data（不受搜索过滤影响），保证 ConfigurableTable 筛选选项稳定
@@ -72,6 +76,7 @@ provide('tablePreferenceContext', {
 })
 
 const wrapRef = ref<HTMLDivElement | null>(null)
+const wrapHeight = ref(0)
 const tableRef = ref<any>(null)
 const { setColumnPreference } = useTablePreferences()
 
@@ -81,19 +86,35 @@ interface RegisteredColumn {
   title: string
   width?: string | number
   minWidth?: string | number
-  sortable?: boolean | Function
+  // TDesign 排序：sorter=true 时表头出现排序按钮，点击触发 @change（容器本地排序）
+  sorter?: boolean
+  // TDesign 筛选控件配置：{ type, list }，点击表头筛选图标弹出选项
+  filter?: { type?: 'single' | 'multiple' | 'input'; list: Array<{ label: string; value: unknown }> }
+  // 筛选判定函数（视图通过 :filter-method 传入），容器在 @filter-change 时调用
+  filterMethod?: (params: { value: unknown; row: any; column?: { colKey?: string; field?: string } }) => boolean
   fixed?: string
   className?: string
   thClassName?: string
-  cell?: (params: any) => any
+  align?: string
+  // TDesign TNode 签名：(h, props) => returnValue
+  cell?: (h: any, params: any) => any
   resizable?: boolean
 }
 const registeredColumns = ref<RegisteredColumn[]>([])
+// upsert：同 colKey 已存在时替换（ConfigurableTable 的 filter.list 随异步数据更新时会重新注册新对象，
+// 替换旧列引用 → resolvedColumns 重建 → TDesign 拿到含最新 filter 的列），避免 TDesign 不响应列对象深层突变。
 function registerColumn(col: RegisteredColumn) {
-  registeredColumns.value.push(col)
+  const idx = registeredColumns.value.findIndex(item => item.colKey === col.colKey)
+  if (idx >= 0) {
+    registeredColumns.value[idx] = col
+  } else {
+    registeredColumns.value.push(col)
+  }
 }
 provide('registerTableColumn', registerColumn)
-const resolvedColumns = computed(() => registeredColumns.value)
+// 注意：必须返回新数组引用（[...]），否则子组件 onMounted 里 push 同一个数组
+// 不会让 computed 失效，t-table 会一直拿到空 columns 导致表格不渲染。
+const resolvedColumns = computed(() => [...registeredColumns.value])
 
 // ─── 本地搜索 ────────────────────────────────────────
 const searchKeyword = defineModel<string>('search', { default: '' })
@@ -131,12 +152,61 @@ watch(() => props.data, () => {
   // 保持关键词但重新过滤（computed 自动响应）
 })
 
+// ─── 本地排序 + 列筛选（TDesign 原生控件，容器本地处理受控数据）──────────
+const sortState = ref<{ sortBy?: string; descending?: boolean }>({})
+const filterValue = ref<Record<string, unknown>>({})
+
+/** 生成最终显示数据：搜索过滤 → 列筛选 → 排序 */
+const displayData = computed(() => {
+  let rows = filteredData.value
+  // 列筛选：按每列 filterValue 判定（默认精确匹配，有 filterMethod 用 filterMethod）
+  const filterKeys = Object.keys(filterValue.value).filter(key => filterValue.value[key] !== undefined)
+  if (filterKeys.length) {
+    rows = rows.filter(row => {
+      for (const key of filterKeys) {
+        const value = filterValue.value[key]
+        const col = registeredColumns.value.find(item => item.colKey === key)
+        const ok = col?.filterMethod
+          ? col.filterMethod({ value, row, column: { colKey: key } })
+          : row?.[key] === value
+        if (!ok) return false
+      }
+      return true
+    })
+  }
+  // 排序：sortBy 有值且列 sorter 开启时本地排序（数字优先，其次字符串）
+  const { sortBy, descending } = sortState.value
+  if (sortBy) {
+    rows = [...rows].sort((a, b) => {
+      const va = a?.[sortBy]
+      const vb = b?.[sortBy]
+      let cmp = 0
+      if (typeof va === 'number' && typeof vb === 'number') {
+        cmp = va - vb
+      } else {
+        cmp = String(va ?? '').localeCompare(String(vb ?? ''), 'zh-Hans-CN', { numeric: true })
+      }
+      return descending ? -cmp : cmp
+    })
+  }
+  return rows
+})
+
+function onTableChange(change: { sorter?: { sortBy?: string; descending?: boolean } }) {
+  sortState.value = { ...(change.sorter || {}) }
+}
+
+function onFilterChange(value: Record<string, unknown>) {
+  filterValue.value = { ...value }
+}
+
 // ─── 列宽拖拽 ────────────────────────────────────────
 function handleColumnResizeChange(context: { columnsWidth: Record<string, number> }) {
   if (!props.tableId) return
   for (const [colKey, width] of Object.entries(context.columnsWidth)) {
     if (colKey === '操作') continue
-    setColumnPreference(props.tableId, colKey, { width: Math.max(60, Math.round(width)) })
+    // 与 useTablePreferences 一致：列宽钳制在 [60, 4000]，杜绝拖拽写出几十万 px 把表格撑爆
+    setColumnPreference(props.tableId, colKey, { width: Math.max(60, Math.min(4000, Math.round(width))) })
   }
   nextTick(() => window.dispatchEvent(new Event('resize')))
 }
@@ -169,18 +239,15 @@ function onWrapMouseLeave() {
 }
 
 /**
- * 桌面应用兼容性修复（WebView2 / Edge 内核）：
- * TDesign Table 由 dt-wrap 承担纵横向滚动（t-table 不传 height，自然展开）
- * measure() 做兜底：flex 链异常时用视口估算高度，避免表格撑爆页面被裁
+ * 让 t-table 撑满滚动容器高度：把 dt-wrap 的实时高度同步给 t-table 的 height 属性，
+ * 开启 TDesign 自带的内部滚动（表头固定），行少时表格区域被背景填满、行多时表体内滚动，
+ * 不再在表格下方留下 dt-wrap 的空白滚动空间。
  */
 function measure() {
   const wrap = wrapRef.value
   if (!wrap) return
-  if (wrap.clientHeight > 60) return
-  const h = Math.max(400, (typeof window !== 'undefined' ? window.innerHeight : 800) - 220)
-  if (parseInt(wrap.style.height || '0') !== h) {
-    wrap.style.height = h + 'px'
-  }
+  const h = wrap.clientHeight
+  if (h > 0 && h !== wrapHeight.value) wrapHeight.value = h
 }
 
 let observer: ResizeObserver | null = null
@@ -222,12 +289,15 @@ onUnmounted(() => { observer?.disconnect() })
 }
 
 .dt-wrap {
-  overflow: auto;
+  /* 关键：横向滚动交给 TDesign 内部的 .t-table__content（固定列 sticky 相对它定位）。
+     若 dt-wrap 也横向滚动会抢走滚动 → .t-table__content 自身不溢出 → 固定列失效。 */
+  overflow-x: hidden;
+  overflow-y: auto;
   min-height: 0;
   width: 100%;
   flex: 1;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable both-edges;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   border-radius: 9px;
@@ -238,9 +308,13 @@ onUnmounted(() => { observer?.disconnect() })
 .dt-wrap:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
-.dt-wrap :deep(.t-table) {
-  width: max-content;
-  min-width: 100%;
+.dt-wrap :deep(.t-table__content > table) {
+  /* table-layout: fixed 让各列宽度严格取设定的 width（不被超长内容撑爆）；
+     width: auto 使表格宽度 = 各列设定宽度之和，从而在 .t-table__content 内横向溢出
+     → TDesign 生成固定列并 sticky。注意 .t-table__content 才是横向滚动容器
+     （见 TDesign index.css:734 overflow:auto），所以 dt-wrap 不能横向滚动。 */
+  table-layout: fixed;
+  width: auto;
 }
 .dt-wrap :deep(.t-table__header th) {
   background: var(--surface-muted);
