@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:web/web.dart' as web;
 
 import 'supabase_config.dart';
 
@@ -74,6 +75,50 @@ class AuthService {
   Future<void> logout() async {
     if (!kIsWeb) return;
     await Supabase.instance.client.auth.signOut();
+  }
+
+  /// 从当前 URL 查询参数解析「直连/预览」凭据。
+  ///
+  /// 支持两种键名：`u`/`user`（账号）+ `p`/`pwd`（密码）。
+  /// 例：`https://域名/?u=chaoyi&p=Chaoyi%40View%232026`
+  /// （密码中的 `@`/`#` 等特殊字符必须 URL 编码，否则会被当作参数分隔/锚点）。
+  /// 仅 Web（PWA）生效，非 Web 返回 null。
+  ({String username, String password})? get urlCredentials {
+    if (!kIsWeb) return null;
+    final qp = Uri.base.queryParameters;
+    final u = (qp['u'] ?? qp['user'])?.trim();
+    final p = qp['p'] ?? qp['pwd'];
+    if (u == null || u.isEmpty || p == null || p.isEmpty) return null;
+    return (username: u, password: p);
+  }
+
+  /// URL 直连登录：读取地址栏参数并登录。
+  /// 返回 null 表示成功（或 URL 无凭据），失败返回错误信息。
+  Future<String?> loginFromUrl() async {
+    final cred = urlCredentials;
+    if (cred == null) return null;
+    return login(username: cred.username, password: cred.password);
+  }
+
+  /// 登录成功后清除地址栏中的账号/密码参数（用 History API 重写 URL，避免明文滞留）。
+  /// 仅 Web 生效；失败静默忽略，不影响登录结果。
+  void clearUrlCredentials() {
+    if (!kIsWeb) return;
+    try {
+      final uri = Uri.base;
+      final params = Map<String, String>.from(uri.queryParameters)
+        ..remove('u')
+        ..remove('p')
+        ..remove('user')
+        ..remove('pwd');
+      final newQuery = params.entries
+          .map((e) => '${e.key}=${e.value}')
+          .join('&');
+      final cleanUri = uri.replace(query: newQuery);
+      web.window.history.replaceState(null, '', cleanUri.toString());
+    } catch (e) {
+      // 忽略：清除失败不阻塞登录成功
+    }
   }
 
   /// 当前登录用户显示名（Web 端为邮箱前缀）。

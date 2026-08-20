@@ -14,7 +14,10 @@ import 'theme.dart';
 class LoginPage extends StatefulWidget {
   /// 登录成功回调（由 main.dart 的分流门禁传入，切换显示 HomeShell）。
   final VoidCallback onLoginSuccess;
-  const LoginPage({super.key, required this.onLoginSuccess});
+
+  /// 初始错误提示（URL 直连自动登录失败时由门禁传入展示，用户可改用手动登录）。
+  final String? initialError;
+  const LoginPage({super.key, required this.onLoginSuccess, this.initialError});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -25,7 +28,7 @@ class _LoginPageState extends State<LoginPage> {
   final _passwordCtrl = TextEditingController();
   bool _obscure = true;
   bool _loading = false;
-  String? _error;
+  late String? _error = widget.initialError;
 
   @override
   void dispose() {

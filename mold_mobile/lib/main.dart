@@ -104,6 +104,37 @@ class _RootGate extends StatefulWidget {
 
 class _RootGateState extends State<_RootGate> {
   late bool _loggedIn = AuthService.instance.isLoggedIn;
+  bool _autoLoggingIn = false;
+  String? _autoLoginError;
+
+  @override
+  void initState() {
+    super.initState();
+    _tryUrlAutoLogin();
+  }
+
+  /// URL 直连自动登录：地址栏带 ?u=账号&p=密码 时，无需进登录页直接登录。
+  Future<void> _tryUrlAutoLogin() async {
+    // 已登录或非 Web（APK/桌面）无需处理
+    if (_loggedIn || !AuthService.instance.isWeb) return;
+    if (AuthService.instance.urlCredentials == null) return;
+    setState(() => _autoLoggingIn = true);
+    final error = await AuthService.instance.loginFromUrl();
+    if (!mounted) return;
+    if (error == null) {
+      // 登录成功：清掉地址栏中的明文密码参数
+      AuthService.instance.clearUrlCredentials();
+      setState(() {
+        _loggedIn = true;
+        _autoLoggingIn = false;
+      });
+    } else {
+      setState(() {
+        _autoLoggingIn = false;
+        _autoLoginError = error;
+      });
+    }
+  }
 
   void _onLoginSuccess() => setState(() => _loggedIn = true);
 
@@ -112,7 +143,36 @@ class _RootGateState extends State<_RootGate> {
     if (!AuthService.instance.isWeb || _loggedIn) {
       return const HomeShell();
     }
-    return LoginPage(onLoginSuccess: _onLoginSuccess);
+    if (_autoLoggingIn) {
+      return const _AutoLoginLoading();
+    }
+    return LoginPage(onLoginSuccess: _onLoginSuccess, initialError: _autoLoginError);
+  }
+}
+
+/// URL 直连登录中的过渡界面（避免白屏闪烁）。
+class _AutoLoginLoading extends StatelessWidget {
+  const _AutoLoginLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            const SizedBox(height: 16),
+            Text('正在自动登录…', style: TextStyle(color: kTextDim, fontSize: 13)),
+          ],
+        ),
+      ),
+    );
   }
 }
 
