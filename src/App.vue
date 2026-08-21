@@ -1,11 +1,6 @@
 <template>
   <t-layout class="app-container">
     <t-aside :width="isCollapse ? '56px' : '180px'" class="app-aside" :class="{ 'is-collapsed': isCollapse }">
-      <div class="logo" :class="{ 'logo-collapse': isCollapse }">
-        <img v-if="!isCollapse" src="./assets/logo.png" alt="" class="logo-icon" />
-        <t-icon v-else name="setting" size="22px" class="logo-collapsed-icon" />
-        <span v-show="!isCollapse" class="logo-text">螺丝管理</span>
-      </div>
       <div class="search-wrapper" :class="{ 'search-collapsed': isCollapse }">
         <GlobalSearch :collapsed="isCollapse" />
       </div>
@@ -70,9 +65,6 @@
           AI 助手
         </t-menu-item>
       </t-menu>
-      <div class="side-foot">
-        <span class="build-badge" :title="`完整构建时间 ${BUILD_TIME}`">#{{ GIT_HASH }} · {{ BUILD_TIME_SHORT }}</span>
-      </div>
       <ThemeToggle :collapsed="isCollapse" />
       <button
         class="collapse-btn"
@@ -112,22 +104,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue'
-
-// 构建指纹：从 public/build-info.json 读取 git hash（dev 每次启动前由脚本更新）
-const BUILD_TIME = new Date().toISOString()
-const GIT_HASH = ref<string>('loading...')
-fetch('/build-info.json')
-  .then(r => r.json())
-  .then((d: { hash?: string }) => { if (d.hash) GIT_HASH.value = d.hash })
-  .catch(() => { GIT_HASH.value = 'err' })
-// 构建时间转短格式 MM-DD HH:mm
-function shortBuildTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-const BUILD_TIME_SHORT = shortBuildTime(BUILD_TIME)
 import { useRoute } from 'vue-router'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
@@ -368,54 +344,17 @@ body {
   min-width: 56px;
 }
 
-.logo {
-  height: 56px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding: 0 16px;
-  gap: 10px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.logo-collapse {
-  padding: 0;
-  justify-content: center;
-}
-
-.logo-collapsed-icon {
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.logo-icon {
-  width: 32px !important;
-  height: 32px !important;
-  flex-shrink: 0;
-}
-
-.logo-text {
-  color: var(--primary);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 1px;
-}
-
 .menu-scrollbar {
   flex: 1;
 }
 
 .search-wrapper {
-  padding: 0 10px 8px;
+  padding: 12px 10px 8px;
   flex-shrink: 0;
 }
 
 .search-wrapper.search-collapsed {
-  padding: 0 6px 6px;
+  padding: 12px 6px 6px;
 }
 
 .app-menu {
