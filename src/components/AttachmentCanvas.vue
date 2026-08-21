@@ -316,6 +316,8 @@ onBeforeUnmount(() => { pdfDocument?.destroy?.() })
 .annotation-canvas.is-readonly { pointer-events: none; cursor: default; }
 .canvas-state { position: absolute; inset: 0; z-index: 2; min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); }
 .canvas-state .t-icon { font-size: 28px; }
+.canvas-state .is-loading { animation: canvas-spin 0.8s linear infinite; }
+@keyframes canvas-spin { to { transform: rotate(360deg); } }
 .canvas-state.is-error { color: var(--td-danger-color); }
 @media (max-width: 900px) { .canvas-toolbar { align-items: flex-start; } .viewer-controls { margin-left: 0; } .canvas-viewport { padding: 12px; justify-content: flex-start; } }
 </style>

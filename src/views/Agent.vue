@@ -9,7 +9,7 @@
       <div class="agent-header-actions">
         <t-button plain :disabled="loading" @click="uploadExcel"><t-icon name="upload" /> 上传 Excel 分析</t-button>
         <t-button plain @click="openKnowledge"><t-icon name="folder" /> 知识库</t-button>
-        <t-button plain @click="configVisible = true"><t-icon name="settings" /> API 配置</t-button>
+        <t-button plain @click="configVisible = true"><t-icon name="setting" /> API 配置</t-button>
       </div>
     </div>
 

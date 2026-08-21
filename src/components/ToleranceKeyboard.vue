@@ -25,7 +25,7 @@
       </div>
 
       <div class="keyboard-actions">
-        <button type="button" class="vk-key vk-action" @click="$emit('backspace')"><t-icon name="back" /> 退格</button>
+        <button type="button" class="vk-key vk-action" @click="$emit('backspace')"><t-icon name="arrow-left" /> 退格</button>
         <button type="button" class="vk-key vk-action" @click="$emit('clear')">清空</button>
         <button type="button" class="vk-key vk-action vk-done" @click="$emit('done')">完成</button>
       </div>

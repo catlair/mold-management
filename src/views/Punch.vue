@@ -381,14 +381,6 @@ const { settings: printSettings } = usePrintSettings()
 const printPageSettings = printSettings.byPage.punch
 const printDialogVisible = ref(false)
 
-function openPrint() {
-  if (!punchList.value.length) {
-    MessagePlugin.info('暂无数据可打印')
-    return
-  }
-  printDialogVisible.value = true
-}
-
 function runPrintAction() {
   print('punch', punchList.value, punchPrintColumns, { title: '冲头信息明细表' })
 }
