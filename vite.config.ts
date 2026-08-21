@@ -45,21 +45,6 @@ export default defineConfig({
       output: {
         // 代码分割：将重量级依赖拆为独立 chunk，降低主包体积与首屏加载
         manualChunks(id: string) {
-          if (id.includes('node_modules/@element-plus/icons-vue')) {
-            return 'element-icons'
-          }
-          if (id.includes('node_modules/element-plus')) {
-            return 'element-plus'
-          }
-          if (
-            id.includes('node_modules/vxe-table') ||
-            id.includes('node_modules/vxe-pc-ui') ||
-            id.includes('node_modules/@vxe-ui') ||
-            id.includes('node_modules/xe-utils') ||
-            id.includes('node_modules/dom-zindex')
-          ) {
-            return 'vxe-table'
-          }
           if (id.includes('node_modules/vue') || id.includes('node_modules/vue-router')) {
             return 'vue-vendor'
           }
