@@ -88,15 +88,15 @@
 
 
     <!-- 添加/编辑对话框 -->
-    <t-dialog v-model:visible="dialogVisible" class="screw-spec-dialog" :header="isEdit ? '编辑螺丝规格' : '添加螺丝规格'" width="min(92vw, 1000px)">
+    <t-dialog v-model:visible="dialogVisible" class="screw-spec-dialog" placement="center" :header="isEdit ? '编辑螺丝规格' : '添加螺丝规格'" width="min(92vw, 1000px)">
       <t-form ref="formRef" :data="form" :rules="formRules" :label-width="100">
         <t-row :gutter="[16, 16]">
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="螺丝名称" name="name">
               <SpecInput v-model="form.name" placeholder="如 4.2 X 13" />
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="螺丝头型">
               <t-select v-model="form.headType" filterable creatable clearable placeholder="选择历史头型或输入新头型" style="width: 100%">
                 <t-option v-for="option in headTypeOptions" :key="option.value" :label="option.label" :value="option.value">
@@ -106,7 +106,7 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="冲头" name="punch">
               <t-select v-model="form.punch" placeholder="请选择冲头" filterable creatable multiple :min-collapsed-num="1" style="width: 100%" @change="handleNoneSelection('punch', $event)">
                 <t-option label="无需冲头" :value="NONE_OPTION" />
@@ -117,7 +117,7 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="牙型">
               <t-select v-model="form.threadType" filterable creatable clearable placeholder="选择历史牙型或输入新牙型" style="width: 100%">
                 <t-option v-for="option in threadTypeOptions" :key="option.value" :label="option.label" :value="option.value">
@@ -127,7 +127,7 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="牙板" name="die">
               <t-select v-model="form.die" placeholder="请选择牙板" filterable creatable multiple :min-collapsed-num="1" style="width: 100%" @change="handleNoneSelection('die', $event)">
                 <t-option label="无需牙板" :value="NONE_OPTION" />
@@ -138,32 +138,32 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="头/垫片大小">
               <SpecInput v-model="form.headSize" virtual-keyboard placeholder="如 9.1~9.3、5.3±0.1" />
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="头高">
               <SpecInput v-model="form.headHeight" virtual-keyboard placeholder="如 2.3~2.4、2.3±0.1" />
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="长度">
               <SpecInput v-model="form.length" virtual-keyboard placeholder="如 8±0.5、8-0.5、7.7~8.1" />
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="牙径">
               <SpecInput v-model="form.threadDiameter" virtual-keyboard placeholder="如 2.5~2.6、4.22-0.18" />
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="光钉长度">
               <SpecInput v-model="form.shankLength" virtual-keyboard placeholder="如 11、11±0.1" />
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="线材">
               <t-select v-model="form.wireMaterial" filterable creatable clearable placeholder="选择历史线材或输入新线材" style="width: 100%">
                 <t-option v-for="option in wireMaterialOptions" :key="option.value" :label="option.label" :value="option.value">
@@ -173,7 +173,7 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="电镀">
               <t-select v-model="form.plating" filterable creatable clearable placeholder="选择常用电镀或输入新值" style="width: 100%">
                 <t-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value">
@@ -184,24 +184,24 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="客户名">
               <t-select v-model="form.customer" filterable creatable clearable placeholder="选择历史客户或输入新客户" style="width: 100%">
                 <t-option v-for="customer in customerOptions" :key="customer" :label="customer" :value="customer" />
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="24" :md="12" :lg="8">
+          <t-col :xs="12" :md="6" :lg="4">
             <t-form-item label="外部ID">
               <SpecInput v-model="form.externalId" placeholder="如 A-001" />
             </t-form-item>
           </t-col>
-          <t-col :span="24">
+          <t-col :span="12">
             <t-form-item label="备注">
               <t-input v-model="form.remark" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
             </t-form-item>
           </t-col>
-          <t-col :span="24">
+          <t-col :span="12">
             <t-form-item label="附件">
               <div class="form-attachment-panel">
                 <div>
@@ -935,11 +935,7 @@ async function handleSubmit() {
 .page-container.is-fullscreen .t-card__header { display: none; }
 .page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
 
-/* 编辑对话框：保留规范提示所需高度，同时收紧表单项之间的空隙 */
-.screw-spec-dialog :deep(.t-form-item) { margin-bottom: 0; }
-.screw-spec-dialog :deep(.t-form__label) { line-height: 32px; }
-.screw-spec-dialog :deep(.t-dialog__body) { max-height: calc(100vh - 220px); overflow: auto; }
-.form-item-spacer { height: 8px; }
+
 /* 「未选择」= 不清楚（以后会改），区别于「无」= 不需要（以后不变） */
 .unselected-text { color: #8492a6; font-size: 12px; }
 

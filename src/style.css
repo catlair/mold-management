@@ -45,3 +45,20 @@ body,
 .page-container.is-fullscreen .t-card__header { display: none; }
 .page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
 .page-container.is-fullscreen .t-table__body { overflow: auto !important; }
+
+/* 螺丝规格编辑弹窗：TDesign Dialog 默认 teleport 到 body，scoped style 无法命中内部元素，
+   因此必须放在全局。居中放置 + 最大高度限制 + body 滚动，footer 固定。 */
+.screw-spec-dialog .t-dialog {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 90vh !important;
+  width: 100% !important;
+}
+.screw-spec-dialog .t-dialog__body {
+  overflow: auto !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+}
+.screw-spec-dialog .t-dialog__footer { flex-shrink: 0 !important; }
+.screw-spec-dialog .t-form-item { margin-bottom: 0 !important; }
+.screw-spec-dialog .t-form__label { line-height: 32px !important; }
