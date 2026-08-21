@@ -1,9 +1,9 @@
 <template>
   <div class="page-container">
-    <el-card>
+    <t-card>
       <template #header>
         <div class="card-header">
-          <el-icon><DataAnalysis /></el-icon>
+          <t-icon name="chart-bar" />
           <span>库存汇总</span>
         </div>
       </template>
@@ -17,28 +17,28 @@
           <span class="inventory-count">{{ activeStockCount }} 项</span>
         </div>
 
-        <el-tabs v-model="activeTab" class="inventory-tabs">
-          <el-tab-pane label="冲头库存" name="punch">
+        <t-tabs v-model="activeTab" class="inventory-tabs">
+          <t-tab-panel value="punch" label="冲头库存">
             <StockTable :data="punchStock" table-id="inventory.punch" name-label="冲头名称" :loading="loading" />
-          </el-tab-pane>
-          <el-tab-pane label="牙板库存" name="die">
+          </t-tab-panel>
+          <t-tab-panel value="die" label="牙板库存">
             <StockTable :data="dieStock" table-id="inventory.die" name-label="牙板名称" :loading="loading" />
-          </el-tab-pane>
-          <el-tab-pane label="皮带库存" name="belt">
+          </t-tab-panel>
+          <t-tab-panel value="belt" label="皮带库存">
             <StockTable :data="beltStock" table-id="inventory.belt" name-label="皮带名称" :loading="loading" />
-          </el-tab-pane>
-          <el-tab-pane label="主模具库存" name="mainMold">
+          </t-tab-panel>
+          <t-tab-panel value="mainMold" label="主模具库存">
             <StockTable :data="mainMoldStock" table-id="inventory.main-mold" name-label="主模具名称" :loading="loading" />
-          </el-tab-pane>
-          <el-tab-pane label="剪刀库存" name="scissor">
+          </t-tab-panel>
+          <t-tab-panel value="scissor" label="剪刀库存">
             <StockTable :data="scissorStock" table-id="inventory.scissor" name-label="剪刀名称" :loading="loading" />
-          </el-tab-pane>
-          <el-tab-pane label="上冲库存" name="upperPunch">
+          </t-tab-panel>
+          <t-tab-panel value="upperPunch" label="上冲库存">
             <StockTable :data="upperPunchStock" table-id="inventory.upper-punch" name-label="上冲名称" :loading="loading" />
-          </el-tab-pane>
-        </el-tabs>
+          </t-tab-panel>
+        </t-tabs>
       </div>
-    </el-card>
+    </t-card>
   </div>
 </template>
 
@@ -123,11 +123,11 @@ onMounted(async () => {
 .inventory-count {
   flex: none;
   padding: 7px 12px;
-  color: var(--el-color-primary);
+  color: var(--td-brand-color, var(--primary));
   font-size: 13px;
   font-weight: 600;
-  background: var(--el-color-primary-light-9);
-  border: 1px solid var(--el-color-primary-light-7);
+  background: var(--td-brand-color-light, color-mix(in srgb, var(--primary) 10%, transparent));
+  border: 1px solid color-mix(in srgb, var(--td-brand-color, var(--primary)) 25%, transparent);
   border-radius: 999px;
 }
 
@@ -138,16 +138,16 @@ onMounted(async () => {
   flex-direction: column;
 }
 
-.inventory-tabs :deep(.el-tabs__header) {
+.inventory-tabs :deep(.t-tabs__header) {
   margin-bottom: 14px;
 }
 
-.inventory-tabs :deep(.el-tabs__content) {
+.inventory-tabs :deep(.t-tabs__content) {
   flex: 1;
   min-height: 0;
 }
 
-.inventory-tabs :deep(.el-tab-pane) {
+.inventory-tabs :deep(.t-tab-panel) {
   height: 100%;
   min-height: 0;
 }

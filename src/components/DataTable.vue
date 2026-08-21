@@ -1,20 +1,19 @@
 <template>
   <div class="dt-container">
     <div v-if="!hideSearch" class="dt-toolbar">
-      <el-input
+      <t-input
         v-model="searchKeyword"
         placeholder="筛选当前表格..."
-        prefix-icon="Search"
         clearable
         size="small"
         class="dt-search-input"
-        @input="onSearchInput"
-      />
-      <span v-if="searchKeyword && filteredData.length !== data.length" class="dt-count">
-        {{ filteredData.length }} / {{ data.length }} 条
-      </span>
+        @change="onSearchInput"
+      >
+        <template #prefix-icon><t-icon name="search" /></template>
+      </t-input>
+      <span class="dt-count">{{ displayData.length }} / {{ data.length }} 条</span>
     </div>
-        <div
+    <div
       ref="wrapRef"
       class="dt-wrap"
       role="region"
@@ -23,45 +22,39 @@
       @mousemove="onWrapMouseMove"
       @mouseleave="onWrapMouseLeave"
     >
-      <vxe-table
+      <t-table
         ref="tableRef"
-        :data="filteredData"
+        :data="displayData"
         :loading="loading"
-        border
-        round
-        stripe
-        align="center"
-        :fit="false"
-        :id="tableId"
-        :row-config="{ keyField: 'id', isHover: true }"
-        :column-config="{ resizable: true }"
-        :custom-config="customConfig"
-        show-header-overflow="tooltip"
-        @column-resizable-change="handleColumnResizableChange"
-        :empty-text="loading ? '正在加载数据' : (searchKeyword ? '无匹配结果' : '暂无数据')"
-        class="dt-table"
+        :bordered="false"
+        :stripe="true"
+        :hover="true"
+        :resizable="true"
+        :row-key="'id'"
+        :columns="resolvedColumns"
+        :cell-empty-content="'-'"
+        :table-layout="'fixed'"
+        :height="wrapHeight || undefined"
+        @column-resize-change="handleColumnResizeChange"
+        @change="onTableChange"
+        @filter-change="onFilterChange"
       >
-        <slot />
         <template #empty>
           <div class="dt-empty" aria-live="polite">
-            <el-icon class="dt-empty-icon"><DocumentRemove /></el-icon>
+            <t-icon name="file-blocked" class="dt-empty-icon" size="30px" />
             <span>{{ loading ? '正在加载数据' : (searchKeyword ? '无匹配结果' : '暂无数据') }}</span>
           </div>
         </template>
-      </vxe-table>
+      </t-table>
     </div>
+    <!-- 关键：渲染子 ConfigurableTable（声明式列配置）触发其 onMounted 注册列 -->
+    <slot />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, provide, toRef, watch } from 'vue'
-import { DocumentRemove } from '@element-plus/icons-vue'
-import {
-  createVxeCustomConfig,
-  resolveColumnResize,
-  useTablePreferences,
-  type ColumnResizeEventParams,
-} from '../composables/useTablePreferences'
+import { useTablePreferences } from '../composables/useTablePreferences'
 import { useColumnHighlight } from '../composables/useColumnHighlight'
 
 const props = withDefaults(defineProps<{
@@ -69,10 +62,8 @@ const props = withDefaults(defineProps<{
   data: any[]
   loading?: boolean
   hideSearch?: boolean
-  freezeFirstColumn?: boolean
 }>(), {
   tableId: '',
-  freezeFirstColumn: false,
 })
 
 // 注意：provide 的是原始 data（不受搜索过滤影响），保证 ConfigurableTable 筛选选项稳定
@@ -82,9 +73,49 @@ provide('tablePreferenceContext', {
 })
 
 const wrapRef = ref<HTMLDivElement | null>(null)
+const wrapHeight = ref(0)
 const tableRef = ref<any>(null)
-const customConfig = createVxeCustomConfig()
 const { setColumnPreference } = useTablePreferences()
+
+// 收集子 ConfigurableTable 注册的列配置（TDesign 格式）
+interface RegisteredColumn {
+  colKey: string
+  title: string
+  width?: string | number
+  minWidth?: string | number
+  // TDesign 排序：sorter=true 时表头出现排序按钮，点击触发 @change（容器本地排序）
+  sorter?: boolean
+  // TDesign 筛选控件配置：{ type, list }，点击表头筛选图标弹出选项
+  filter?: {
+    type?: 'single' | 'multiple' | 'input'
+    list: Array<{ label: string; value: unknown }>
+    showConfirmAndReset?: boolean
+  }
+  // 筛选判定函数（视图通过 :filter-method 传入），容器在 @filter-change 时调用
+  filterMethod?: (params: { value: unknown; row: any; column?: { colKey?: string; field?: string } }) => boolean
+  fixed?: string
+  className?: string
+  thClassName?: string
+  align?: string
+  // TDesign TNode 签名：(h, props) => returnValue
+  cell?: (h: any, params: any) => any
+  resizable?: boolean
+}
+const registeredColumns = ref<RegisteredColumn[]>([])
+// upsert：同 colKey 已存在时替换（ConfigurableTable 的 filter.list 随异步数据更新时会重新注册新对象，
+// 替换旧列引用 → resolvedColumns 重建 → TDesign 拿到含最新 filter 的列），避免 TDesign 不响应列对象深层突变。
+function registerColumn(col: RegisteredColumn) {
+  const idx = registeredColumns.value.findIndex(item => item.colKey === col.colKey)
+  if (idx >= 0) {
+    registeredColumns.value[idx] = col
+  } else {
+    registeredColumns.value.push(col)
+  }
+}
+provide('registerTableColumn', registerColumn)
+// 注意：必须返回新数组引用（[...]），否则子组件 onMounted 里 push 同一个数组
+// 不会让 computed 失效，t-table 会一直拿到空 columns 导致表格不渲染。
+const resolvedColumns = computed(() => [...registeredColumns.value])
 
 // ─── 本地搜索 ────────────────────────────────────────
 const searchKeyword = defineModel<string>('search', { default: '' })
@@ -119,43 +150,99 @@ function onSearchInput() {
 
 // 数据变化时重置搜索（如切换页面/重新加载）
 watch(() => props.data, () => {
-  if (searchKeyword.value) {
-    // 保持关键词但重新过滤（computed 自动响应）
-  }
+  // 保持关键词但重新过滤（computed 自动响应）
 })
 
-// ─── 列宽拖拽 ────────────────────────────────────────
-function handleColumnResizableChange(params: ColumnResizeEventParams) {
-  if (!props.tableId) return
-  const resized = resolveColumnResize(params)
-  if (!resized) return
+// ─── 本地排序 + 列筛选（TDesign 原生控件，容器本地处理受控数据）──────────
+const sortState = ref<{ sortBy?: string; descending?: boolean }>({})
+const filterValue = ref<Record<string, unknown>>({})
 
-  setColumnPreference(props.tableId, resized.columnId, { width: resized.width })
-  nextTick(() => {
-    tableRef.value?.recalculate?.()
-    window.dispatchEvent(new Event('resize'))
+/** 生成最终显示数据：搜索过滤 → 列筛选 → 排序 */
+const displayData = computed(() => {
+  let rows = filteredData.value
+  // 列筛选：按每列 filterValue 判定。多选时 value 为数组，命中任一值即通过；
+  // 默认精确匹配，有 filterMethod 用 filterMethod。
+  const filterKeys = Object.keys(filterValue.value).filter(key => {
+    const v = filterValue.value[key]
+    // 未设置、空串、null、空数组都视为"无筛选"（多选重置后 TDesign 会传空数组）
+    if (v === undefined || v === '' || v === null) return false
+    if (Array.isArray(v) && v.length === 0) return false
+    return true
   })
+  if (filterKeys.length) {
+    rows = rows.filter(row => {
+      for (const key of filterKeys) {
+        const value = filterValue.value[key]
+        const col = registeredColumns.value.find(item => item.colKey === key)
+        let ok: boolean
+        if (col?.filterMethod) {
+          ok = col.filterMethod({ value, row, column: { colKey: key } })
+        } else if (Array.isArray(value)) {
+          ok = value.some(v => row?.[key] === v)
+        } else {
+          ok = row?.[key] === value
+        }
+        if (!ok) return false
+      }
+      return true
+    })
+  }
+  // 排序：sortBy 有值且列 sorter 开启时本地排序（数字优先，其次字符串）
+  const { sortBy, descending } = sortState.value
+  if (sortBy) {
+    rows = [...rows].sort((a, b) => {
+      const va = a?.[sortBy]
+      const vb = b?.[sortBy]
+      let cmp = 0
+      if (typeof va === 'number' && typeof vb === 'number') {
+        cmp = va - vb
+      } else {
+        cmp = String(va ?? '').localeCompare(String(vb ?? ''), 'zh-Hans-CN', { numeric: true })
+      }
+      return descending ? -cmp : cmp
+    })
+  }
+  return rows
+})
+
+function onTableChange(change: { sorter?: { sortBy?: string; descending?: boolean } }) {
+  sortState.value = { ...(change.sorter || {}) }
+}
+
+function onFilterChange(value: Record<string, unknown>) {
+  filterValue.value = { ...value }
+}
+
+// ─── 列宽拖拽 ────────────────────────────────────────
+function handleColumnResizeChange(context: { columnsWidth: Record<string, number> }) {
+  if (!props.tableId) return
+  for (const [colKey, width] of Object.entries(context.columnsWidth)) {
+    if (colKey === '操作') continue
+    // 与 useTablePreferences 一致：列宽钳制在 [60, 4000]，杜绝拖拽写出几十万 px 把表格撑爆
+    setColumnPreference(props.tableId, colKey, { width: Math.max(60, Math.min(4000, Math.round(width))) })
+  }
+  nextTick(() => window.dispatchEvent(new Event('resize')))
 }
 
 defineExpose({ tableRef, searchKeyword })
 
-// ─── 列悬停高亮（vxe v4 列 hover 不产生动态 class；cell-mouseenter 需 tooltip 才绑定，改用原生 mousemove 委托）───
+// ─── 列悬停高亮（TDesign Table 单元格 mousemove 委托）───
 // 全局开关（Settings 页可配置）
 const { enabled: columnHighlightEnabled } = useColumnHighlight()
 let lastColIdx: number | null = null
 function onWrapMouseMove(e: MouseEvent) {
   if (!columnHighlightEnabled.value) return
-  const target = (e.target as HTMLElement).closest?.('.vxe-body--column, .vxe-header--column') as HTMLTableCellElement | null
+  const target = (e.target as HTMLElement).closest?.('.t-table__td, .t-table__th') as HTMLTableCellElement | null
   const idx = target ? target.cellIndex : null
   if (idx === lastColIdx) return
   lastColIdx = idx
   const root = wrapRef.value
   root?.querySelectorAll<HTMLElement>('.dt-col-hl').forEach(el => el.classList.remove('dt-col-hl'))
   if (idx == null || !root) return
-  root.querySelectorAll<HTMLTableCellElement>('.vxe-body--row > .vxe-body--column').forEach(t => {
+  root.querySelectorAll<HTMLTableCellElement>('.t-table__tr > .t-table__td').forEach(t => {
     if (t.cellIndex === idx) t.classList.add('dt-col-hl')
   })
-  root.querySelectorAll<HTMLTableCellElement>('.vxe-header--row > .vxe-header--column').forEach(t => {
+  root.querySelectorAll<HTMLTableCellElement>('.t-table__tr > .t-table__th').forEach(t => {
     if (t.cellIndex === idx) t.classList.add('dt-col-hl')
   })
 }
@@ -165,21 +252,15 @@ function onWrapMouseLeave() {
 }
 
 /**
- * 桌面应用兼容性修复（WebView2 / Edge 内核）：
- * - vxe-table 的 :height 在 Chrome 可触发内部滚动，WebView2 行为不一致（撑开但不滚）
- * - 方案：vxe-table 不传 height（自然展开），由父容器 dt-wrap 承担纵横向滚动
- * - dt-wrap 高度由 flex 链（app-main → page-container → el-card → el-card__body → [el-tabs→content→pane] → dt-container → dt-wrap）自适应
- * - measure() 仅做兜底：flex 链异常时用视口估算高度，避免表格撑爆页面被裁
+ * 让 t-table 撑满滚动容器高度：把 dt-wrap 的实时高度同步给 t-table 的 height 属性，
+ * 开启 TDesign 自带的内部滚动（表头固定），行少时表格区域被背景填满、行多时表体内滚动，
+ * 不再在表格下方留下 dt-wrap 的空白滚动空间。
  */
 function measure() {
   const wrap = wrapRef.value
   if (!wrap) return
-  if (wrap.clientHeight > 60) return
-  const h = Math.max(400, (typeof window !== 'undefined' ? window.innerHeight : 800) - 220)
-  if (parseInt(wrap.style.height || '0') !== h) {
-    wrap.style.height = h + 'px'
-    nextTick(() => tableRef.value?.recalculate?.())
-  }
+  const h = wrap.clientHeight
+  if (h > 0 && h !== wrapHeight.value) wrapHeight.value = h
 }
 
 let observer: ResizeObserver | null = null
@@ -205,6 +286,7 @@ onUnmounted(() => { observer?.disconnect() })
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   flex-shrink: 0;
   padding: 0 2px;
 }
@@ -220,13 +302,34 @@ onUnmounted(() => { observer?.disconnect() })
   white-space: nowrap;
 }
 
+/* TDesign 内部 .t-table__content 的横向滚动条：加粗到 10px，避免底部太细看不见 */
+.dt-wrap :deep(.t-table__content::-webkit-scrollbar) {
+  height: 10px;
+}
+.dt-wrap :deep(.t-table__content::-webkit-scrollbar-thumb) {
+  background: var(--scrollbar-thumb, #c1c5cb);
+  border-radius: 5px;
+}
+.dt-wrap :deep(.t-table__content::-webkit-scrollbar-track) {
+  background: var(--scrollbar-track, #f1f2f4);
+}
+
+/* 隐藏 TDesign 表格内的全宽"搜索 X，找到 N 条结果 清空筛选"结果行：
+   筛选下拉已提供"重置/确认"按钮（showConfirmAndReset），该行在表格横向溢出时要拖滚动条才能看到，故移除 */
+.dt-wrap :deep(.t-table__first-full-row) {
+  display: none;
+}
+
 .dt-wrap {
-  overflow: auto;
+  /* 关键：横向滚动交给 TDesign 内部的 .t-table__content（固定列 sticky 相对它定位）。
+     若 dt-wrap 也横向滚动会抢走滚动 → .t-table__content 自身不溢出 → 固定列失效。 */
+  overflow-x: hidden;
+  overflow-y: auto;
   min-height: 0;
   width: 100%;
   flex: 1;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable both-edges;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   border-radius: 9px;
@@ -237,24 +340,16 @@ onUnmounted(() => { observer?.disconnect() })
 .dt-wrap:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
-.dt-table {
-  width: max-content;
-  min-width: 100%;
+.dt-wrap :deep(.t-table__content > table) {
+  /* table-layout: fixed 让各列宽度严格取设定的 width（不被超长内容撑爆）。
+     width: 100% + min-width: max-content：列少时表格填满容器（消除右侧空白），
+     列多时至少撑到内容宽度 → 在 .t-table__content 内横向溢出 → TDesign 生成固定列并 sticky。
+     注意 .t-table__content 才是横向滚动容器（TDesign index.css:734 overflow:auto），dt-wrap 不能横向滚动。 */
+  table-layout: fixed;
+  width: 100%;
+  min-width: max-content;
 }
-.dt-wrap :deep(.vxe-table) {
-  width: max-content;
-  min-width: 100%;
-}
-.dt-wrap :deep(.vxe-table .vxe-table--body-wrapper) {
-  overflow-x: visible !important;
-}
-.dt-wrap :deep(.vxe-table .el-table__body-wrapper) {
-  overflow-x: visible !important;
-}
-.dt-wrap :deep(.vxe-table--header-wrapper) {
-  background: var(--surface-muted);
-}
-.dt-wrap :deep(.vxe-header--column) {
+.dt-wrap :deep(.t-table__header th) {
   background: var(--surface-muted);
   color: var(--text-primary);
   font-weight: 600;
@@ -292,53 +387,32 @@ onUnmounted(() => { observer?.disconnect() })
 }
 
 .dt-empty-icon {
-  font-size: 30px;
   opacity: 0.72;
 }
 
-.dt-wrap :deep(.vxe-table--body tr) {
+.dt-wrap :deep(.t-table__body tr) {
   transition: background-color 0.14s ease;
 }
 
-.dt-wrap :deep(.vxe-body--column .vxe-cell) {
-  height: auto;
-  min-height: 46px;
+.dt-wrap :deep(.t-table__td) {
   padding-top: 10px;
   padding-bottom: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1.45;
   white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.dt-wrap :deep(.vxe-body--column .vxe-cell--wrapper) {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.dt-wrap :deep(.vxe-body--row) {
-  height: auto !important;
-}
-
-/* ── 列悬停高亮：cell-mousemove 事件加 dt-col-hl class；统一实色（不随行背景混合）── */
+/* ── 列悬停高亮 ── */
 .dt-wrap :deep(.dt-col-hl) {
   background: var(--col-hl-bg) !important;
 }
-.dt-wrap :deep(.vxe-header--column.dt-col-hl) {
+.dt-wrap :deep(.t-table__th.dt-col-hl) {
   background: var(--col-hl-header-bg) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .dt-wrap,
-  .dt-wrap :deep(.vxe-table--body tr) {
+  .dt-wrap :deep(.t-table__body tr) {
     transition: none;
   }
 }

@@ -49,12 +49,50 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&sql)
             .map_err(|e| format!("创建表「{}」失败: {}", sheet_name, e))?;
     }
+    // 列迁移：补齐旧数据库里已存在但缺少的列（CREATE TABLE IF NOT EXISTS 不会新增列）。
+    // 历史表现：SHEETS 后来给「冲头-螺丝规格关联」「牙板-螺丝规格关联」等加了 isPrimary 列，
+    // 但用户旧库里这些表没有该列，写入时直接报 "has no column named isPrimary"。
+    migrate_columns(conn)?;
     ensure_unique_indexes(conn)?;
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?1)",
         params![SCHEMA_VERSION],
     )
     .map_err(|e| format!("记录 schema 版本失败: {}", e))?;
+    Ok(())
+}
+
+/// 列迁移：为已存在但缺少某些列的旧表补齐 SHEETS 定义中的列。
+/// 旧数据库在建表后，若 SHEETS 定义新增了列（如关联表的 isPrimary），
+/// `CREATE TABLE IF NOT EXISTS` 不会自动加列，导致写入报 "has no column named xxx"。
+/// 此处比对表实际列与定义列，对缺失列执行 ALTER TABLE ADD COLUMN（幂等）。
+fn migrate_columns(conn: &Connection) -> Result<(), String> {
+    for &(sheet_name, columns) in excel::SHEETS {
+        let existing: Vec<String> = {
+            let mut stmt = conn
+                .prepare(&format!("PRAGMA table_info({});", sheet_table(sheet_name)))
+                .map_err(|e| format!("读取表「{}」结构失败: {}", sheet_name, e))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<usize, String>(1))
+                .map_err(|e| format!("读取表「{}」列失败: {}", sheet_name, e))?;
+            let mut cols = Vec::new();
+            for r in rows {
+                cols.push(r.map_err(|e| format!("读取表「{}」列名失败: {}", sheet_name, e))?);
+            }
+            cols
+        };
+        for &(_, key) in columns {
+            if existing.iter().any(|c| c == key) {
+                continue;
+            }
+            conn.execute_batch(&format!(
+                "ALTER TABLE {} ADD COLUMN {} TEXT;",
+                sheet_table(sheet_name),
+                column_name(key)
+            ))
+            .map_err(|e| format!("为表「{}」补齐列「{}」失败: {}", sheet_name, key, e))?;
+        }
+    }
     Ok(())
 }
 

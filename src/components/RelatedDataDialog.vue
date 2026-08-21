@@ -1,17 +1,18 @@
 <template>
-  <el-dialog
-    :model-value="modelValue"
+  <t-dialog
+    :visible="modelValue"
     :width="width"
     class="related-data-dialog"
-    align-center
-    append-to-body
+    placement="center"
+    :close-on-overlay-click="true"
     destroy-on-close
-    @update:model-value="emit('update:modelValue', $event)"
+    :footer="false"
+    @update:visible="emit('update:modelValue', $event)"
   >
     <template #header>
       <div class="related-dialog-header">
         <div class="related-dialog-icon" aria-hidden="true">
-          <el-icon><Connection /></el-icon>
+          <t-icon name="link" />
         </div>
         <div class="related-dialog-heading">
           <h2>{{ title }}</h2>
@@ -26,12 +27,10 @@
         <slot />
       </div>
     </div>
-  </el-dialog>
+  </t-dialog>
 </template>
 
 <script setup lang="ts">
-import { Connection } from '@element-plus/icons-vue'
-
 withDefaults(defineProps<{
   modelValue: boolean
   title: string
@@ -48,7 +47,7 @@ const emit = defineEmits<{
 </script>
 
 <style>
-.related-data-dialog.el-dialog {
+.related-data-dialog.t-dialog {
   max-width: calc(100vw - 32px);
   padding: 0;
   overflow: hidden;
@@ -62,18 +61,18 @@ const emit = defineEmits<{
   flex-direction: column;
 }
 
-.dark .related-data-dialog.el-dialog {
+.dark .related-data-dialog.t-dialog {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.24);
 }
 
-.related-data-dialog .el-dialog__header {
+.related-data-dialog .t-dialog__header {
   margin: 0;
   padding: 14px 20px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--card-bg);
 }
 
-.related-data-dialog .el-dialog__headerbtn {
+.related-data-dialog .t-dialog__close {
   top: 14px;
   right: 14px;
   width: 30px;
@@ -82,15 +81,15 @@ const emit = defineEmits<{
   transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
-.related-data-dialog .el-dialog__headerbtn:hover {
+.related-data-dialog .t-dialog__close:hover {
   background: var(--surface-hover);
 }
 
-.related-data-dialog .el-dialog__headerbtn:active {
+.related-data-dialog .t-dialog__close:active {
   transform: scale(0.96);
 }
 
-.related-data-dialog .el-dialog__body {
+.related-data-dialog .t-dialog__body {
   padding: 0;
   background: var(--surface-muted);
   flex: 1;
@@ -156,55 +155,53 @@ const emit = defineEmits<{
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.related-dialog-surface .vxe-table {
+.related-dialog-surface .t-table {
   border-radius: 8px;
 }
 
-.related-dialog-surface .vxe-table--render-default {
+.related-dialog-surface .t-table {
   min-width: 100%;
 }
 
 /* 弹窗内表格字号调大 */
-.related-data-dialog .related-dialog-surface .vxe-table {
+.related-data-dialog .related-dialog-surface .t-table {
   font-size: 14px;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column,
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--column {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th,
+.related-data-dialog .related-dialog-surface .t-table .t-table__td {
   font-size: 14px;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column .vxe-cell {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th-cell {
   padding: 0 8px;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--row > td {
+.related-data-dialog .related-dialog-surface .t-table .t-table__body .t-table__td {
   padding-top: 2px;
   padding-bottom: 2px;
 }
 
 /* 表格表头：深蓝底白字粗体（与 Excel 导出配色一致） */
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column,
-.related-data-dialog .related-dialog-surface .vxe-table thead th.vxe-header-column {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th,
+.related-data-dialog .related-dialog-surface .t-table .t-table__th .t-table__th-cell {
   background-color: #2F5B9E !important;
   color: #FFFFFF !important;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column .vxe-cell--title,
-.related-data-dialog .related-dialog-surface .vxe-table thead th .vxe-cell-title {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th .t-table__th-cell {
   color: #FFFFFF !important;
 }
 
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-header--column:hover,
-.related-data-dialog .related-dialog-surface .vxe-table thead th.vxe-header-column:hover {
+.related-data-dialog .related-dialog-surface .t-table .t-table__th:hover,
+.related-data-dialog .related-dialog-surface .t-table .t-table__th .t-table__th-cell:hover {
   background-color: #234A86 !important;
 }
 
 /* 数据行交替色（浅蓝） */
-.related-data-dialog .related-dialog-surface .vxe-table .vxe-body--row.row--stripe > td,
-.related-data-dialog .related-dialog-surface .vxe-table tbody tr.vxe-body-row.row--stripe > td {
+.related-data-dialog .related-dialog-surface .t-table .t-table__row--stripe .t-table__td {
   background-color: #F3F7FC !important;
 }
 
@@ -297,7 +294,7 @@ const emit = defineEmits<{
 }
 
 @media (max-width: 720px) {
-  .related-data-dialog .el-dialog__header {
+  .related-data-dialog .t-dialog__header {
     padding: 12px 14px 11px;
   }
 
@@ -311,7 +308,7 @@ const emit = defineEmits<{
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .related-data-dialog .el-dialog__headerbtn {
+  .related-data-dialog .t-dialog__close {
     transition: none;
   }
 }

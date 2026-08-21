@@ -1,13 +1,16 @@
 import { ref, computed, onMounted, type Ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { showDetailedError } from '../utils/errorFeedback'
+import { isTauriEnvironment } from '../api'
 
 export function useDataPage() {
   const isFullscreen = ref(false)
   const activeTab = ref('info')
   const loading = ref(true)
+  const isTauri = isTauriEnvironment()
 
   async function toggleFullscreen() {
+    if (!isTauri) return
     const next = !isFullscreen.value
     isFullscreen.value = next
     try {
@@ -19,10 +22,12 @@ export function useDataPage() {
   }
 
   onMounted(async () => {
-    try {
-      isFullscreen.value = await getCurrentWindow().isFullscreen()
-    } catch (error) {
-      showDetailedError('读取全屏状态', error)
+    if (isTauri) {
+      try {
+        isFullscreen.value = await getCurrentWindow().isFullscreen()
+      } catch (error) {
+        showDetailedError('读取全屏状态', error)
+      }
     }
   })
 

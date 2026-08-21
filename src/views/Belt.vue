@@ -1,24 +1,31 @@
 <template>
   <div class="page-container" :class="{ 'is-fullscreen': isFullscreen }">
-    <el-card>
+    <t-card>
       <template #header>
         <div class="card-header">
-          <el-icon><Connection /></el-icon>
-          <span>皮带管理</span>
+          <div class="card-header-left">
+            <t-icon name="link" />
+            <span>皮带管理</span>
+          </div>
           <div class="header-right">
-              <el-button @click="askAgent">问 AI</el-button>
-            <el-button type="primary" @click="handleAdd">
-              <el-icon><Plus /></el-icon>
+            <t-button variant="outline" @click="askAgent">
+              <template #icon><t-icon name="chat" /></template>
+              问 AI
+            </t-button>
+            <t-button theme="primary" @click="handleAdd">
+              <template #icon><t-icon name="add" /></template>
               添加皮带
-            </el-button>
-            <el-input v-model="tableSearch" placeholder="筛选当前表格..." prefix-icon="Search" clearable size="default" class="header-search-input" />
+            </t-button>
+            <t-input v-model="tableSearch" placeholder="筛选当前表格..." clearable class="header-search-input">
+              <template #prefix-icon><t-icon name="search" /></template>
+            </t-input>
             <FullscreenToggle />
           </div>
         </div>
       </template>
 
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="皮带信息" name="info">
+      <t-tabs v-model="activeTab">
+        <t-tab-panel value="info" label="皮带信息">
            <DataTable v-model:search="tableSearch" :hide-search="true" table-id="belt.info" :data="beltList" :loading="loading">
             <ConfigurableTable field="name" title="名称" width="160" sortable />
             <ConfigurableTable field="machine" title="适用机器" width="120" sortable :filters="machineFilters" :filter-method="exactFilter" />
@@ -26,31 +33,31 @@
             <ConfigurableTable field="currentStock" title="当前库存" width="100" sortable />
             <ConfigurableTable field="status" title="库存状态" width="100" sortable>
               <template #default="{ row }">
-                <el-tag v-if="row.status" :type="row.status === '需入库' ? 'danger' : 'success'" effect="dark" round size="small">
+                <t-tag v-if="row.status" :theme="row.status === '需入库' ? 'danger' : 'success'" variant="dark" shape="round" size="small">
                   {{ row.status }}
-                </el-tag>
+                </t-tag>
               </template>
             </ConfigurableTable>
             <ConfigurableTable field="remark" title="备注" min-width="120" />
-            <ConfigurableTable title="操作" :width="allowDelete ? 160 : 90" class-name="operation-column" header-class-name="operation-column">
+            <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
               <template #default="{ row }">
-                <el-button size="small" @click="handleEdit(row)">编辑</el-button>
-                <el-button size="small" type="danger" v-if="allowDelete" @click="handleDelete(row)">删除</el-button>
+                <t-button size="small" variant="outline" theme="primary" @click="handleEdit(row)">编辑</t-button>
+                <t-button size="small" variant="outline" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
               </template>
             </ConfigurableTable>
           </DataTable>
-        </el-tab-pane>
+        </t-tab-panel>
 
-        <el-tab-pane label="入库记录" name="order" class="record-pane">
+        <t-tab-panel value="order" label="入库记录">
           <div class="tab-header">
             <div class="record-heading">
               <div class="record-heading__title">入库记录</div>
               <div class="record-heading__count">共 {{ orderList.length }} 条</div>
             </div>
-            <el-button type="primary" size="small" @click="showOrderDialog = true">新增入库</el-button>
+            <t-button theme="primary" size="small" @click="showOrderDialog = true">新增入库</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="belt.order" class="record-table" :data="orderPaginated" border round stripe show-header-overflow="tooltip" style="width: 100%">
+            <ConfigurableTTable table-id="belt.order" class="record-table" :data="orderPaginated" style="width: 100%">
               <ConfigurableTable title="皮带" width="26%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getBeltName(row.beltId) }}
@@ -60,31 +67,30 @@
               <ConfigurableTable field="orderDate" title="入库时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="status" title="到货状态" width="16%" min-width="140" sortable :filters="STATUS_FILTERS" :filter-method="exactFilter" />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
-            </ConfigurableVxeTable>
+            </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
-            <el-pagination
-              v-model:current-page="orderCurrentPage"
+            <t-pagination
+              v-model:current="orderCurrentPage"
               v-model:page-size="orderPageSize"
-              :page-sizes="[10, 20, 50]"
+              :page-size-options="[{ value: 10, label: '10 条/页' }, { value: 20, label: '20 条/页' }, { value: 50, label: '50 条/页' }]"
               :total="orderList.length"
-              layout="total, sizes, prev, pager, next"
-              small
+              :show-jumper="true"
               class="record-pagination"
             />
           </div>
-        </el-tab-pane>
+        </t-tab-panel>
 
-        <el-tab-pane label="使用记录" name="use" class="record-pane">
+        <t-tab-panel value="use" label="使用记录">
           <div class="tab-header">
             <div class="record-heading">
               <div class="record-heading__title">使用记录</div>
               <div class="record-heading__count">共 {{ useList.length }} 条</div>
             </div>
-            <el-button type="primary" size="small" @click="showUseDialog = true">新增使用</el-button>
+            <t-button theme="primary" size="small" @click="showUseDialog = true">新增使用</t-button>
           </div>
           <div class="record-table-scroll">
-            <ConfigurableVxeTable table-id="belt.use" class="record-table" :data="usePaginated" border round stripe show-header-overflow="tooltip" style="width: 100%">
+            <ConfigurableTTable table-id="belt.use" class="record-table" :data="usePaginated" style="width: 100%">
               <ConfigurableTable title="皮带" width="26%" min-width="220" sortable>
                 <template #default="{ row }">
                   {{ getBeltName(row.beltId) }}
@@ -94,109 +100,109 @@
               <ConfigurableTable field="quantity" title="使用数量" width="14%" min-width="120" sortable />
               <ConfigurableTable field="useDate" title="使用时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
-            </ConfigurableVxeTable>
+            </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
-            <el-pagination
-              v-model:current-page="useCurrentPage"
+            <t-pagination
+              v-model:current="useCurrentPage"
               v-model:page-size="usePageSize"
-              :page-sizes="[10, 20, 50]"
+              :page-size-options="[{ value: 10, label: '10 条/页' }, { value: 20, label: '20 条/页' }, { value: 50, label: '50 条/页' }]"
               :total="useList.length"
-              layout="total, sizes, prev, pager, next"
-              small
+              :show-jumper="true"
               class="record-pagination"
             />
           </div>
-        </el-tab-pane>
-      </el-tabs>
-    </el-card>
+        </t-tab-panel>
+      </t-tabs>
+    </t-card>
 
     <!-- 添加/编辑对话框 -->
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑皮带' : '添加皮带'" width="500px">
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="80px">
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="form.name" />
-        </el-form-item>
-        <el-form-item label="适用机器" prop="machine">
-          <el-input v-model="form.machine" />
-        </el-form-item>
-        <el-form-item label="安全库存">
-          <el-input-number v-model="form.safetyStock" :min="0" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" type="textarea" :rows="2" />
-        </el-form-item>
-      </el-form>
+    <t-dialog v-model:visible="dialogVisible" :header="isEdit ? '编辑皮带' : '添加皮带'" width="min(92vw, 500px)">
+      <t-form ref="formRef" :data="form" :rules="formRules" :label-width="80" :label-align="'right'">
+        <t-form-item label="名称" name="name">
+          <t-input v-model="form.name" />
+        </t-form-item>
+        <t-form-item label="适用机器" name="machine">
+          <t-input v-model="form.machine" />
+        </t-form-item>
+        <t-form-item label="安全库存">
+          <t-input-number v-model="form.safetyStock" :min="0" />
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-textarea v-model="form.remark" placeholder="选填" :autosize="{ minRows: 2, maxRows: 4 }" />
+        </t-form-item>
+      </t-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSubmit">确定</el-button>
+        <t-button @click="dialogVisible = false">取消</t-button>
+        <t-button theme="primary" @click="handleSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 入库对话框 -->
-    <el-dialog v-model="showOrderDialog" title="新增入库" width="500px">
-      <el-form ref="orderFormRef" :model="orderForm" :rules="orderFormRules" label-width="80px">
-        <el-form-item label="皮带">
-          <el-select v-model="orderForm.beltId" placeholder="请选择">
-            <el-option v-for="item in beltList" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="数量">
-          <el-input-number v-model="orderForm.quantity" :min="1" />
-        </el-form-item>
-        <el-form-item label="入库时间">
-          <el-date-picker v-model="orderForm.orderDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" />
-        </el-form-item>
-        <el-form-item label="到货状态">
-          <el-select v-model="orderForm.status">
-            <el-option label="未到货" value="未到货" />
-            <el-option label="已到货" value="已到货" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="orderForm.remark" />
-        </el-form-item>
-      </el-form>
+    <t-dialog v-model:visible="showOrderDialog" header="新增入库" width="min(92vw, 500px)">
+      <t-form ref="orderFormRef" :data="orderForm" :rules="orderFormRules" :label-width="80" :label-align="'right'">
+        <t-form-item label="皮带">
+          <t-select v-model="orderForm.beltId" placeholder="请选择">
+            <t-option v-for="item in beltList" :key="item.id" :label="item.name" :value="item.id" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="数量">
+          <t-input-number v-model="orderForm.quantity" :min="1" />
+        </t-form-item>
+        <t-form-item label="入库时间">
+          <t-date-picker v-model="orderForm.orderDate" enable-time-picker value-type="YYYY-MM-DD HH:mm:ss" />
+        </t-form-item>
+        <t-form-item label="到货状态">
+          <t-select v-model="orderForm.status">
+            <t-option label="未到货" value="未到货" />
+            <t-option label="已到货" value="已到货" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="orderForm.remark" />
+        </t-form-item>
+      </t-form>
       <template #footer>
-        <el-button @click="showOrderDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleOrderSubmit">确定</el-button>
+        <t-button @click="showOrderDialog = false">取消</t-button>
+        <t-button theme="primary" @click="handleOrderSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 使用对话框 -->
-    <el-dialog v-model="showUseDialog" title="新增使用" width="500px">
-      <el-form ref="useFormRef" :model="useForm" :rules="useFormRules" label-width="80px">
-        <el-form-item label="皮带">
-          <el-select v-model="useForm.beltId" placeholder="请选择">
-            <el-option v-for="item in beltList" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="使用人">
-          <el-input v-model="useForm.user" />
-        </el-form-item>
-        <el-form-item label="数量">
-          <el-input-number v-model="useForm.quantity" :min="1" />
-        </el-form-item>
-        <el-form-item label="使用时间">
-          <el-date-picker v-model="useForm.useDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="useForm.remark" />
-        </el-form-item>
-      </el-form>
+    <t-dialog v-model:visible="showUseDialog" header="新增使用" width="min(92vw, 500px)">
+      <t-form ref="useFormRef" :data="useForm" :rules="useFormRules" :label-width="80" :label-align="'right'">
+        <t-form-item label="皮带">
+          <t-select v-model="useForm.beltId" placeholder="请选择">
+            <t-option v-for="item in beltList" :key="item.id" :label="item.name" :value="item.id" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="使用人">
+          <t-input v-model="useForm.user" />
+        </t-form-item>
+        <t-form-item label="数量">
+          <t-input-number v-model="useForm.quantity" :min="1" />
+        </t-form-item>
+        <t-form-item label="使用时间">
+          <t-date-picker v-model="useForm.useDate" enable-time-picker value-type="YYYY-MM-DD HH:mm:ss" />
+        </t-form-item>
+        <t-form-item label="备注">
+          <t-input v-model="useForm.remark" />
+        </t-form-item>
+      </t-form>
       <template #footer>
-        <el-button @click="showUseDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleUseSubmit">确定</el-button>
+        <t-button @click="showUseDialog = false">取消</t-button>
+        <t-button theme="primary" @click="handleUseSubmit">确定</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
-import type { FormInstance } from 'element-plus'
+import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { beltApi, beltOrderApi, beltUseApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
 import { useHighlight } from '../composables/useHighlight'
@@ -208,6 +214,8 @@ import { exactFilter, STATUS_FILTERS, buildFilters } from '../utils/tableFilters
 const { allowDelete } = useAllowDelete()
 // 全屏状态由 App 全局提供（isFullscreen 仅用于页面容器样式）
 const { isFullscreen } = inject<any>('fullscreen')!
+
+
 
 function getCurrentDateTime() {
   const d = new Date()
@@ -260,20 +268,20 @@ const showUseDialog = ref(false)
 const useForm = ref({ beltId: '', user: '', quantity: 1, useDate: getCurrentDateTime(), remark: '' })
 
 // 表单引用
-const formRef = ref<FormInstance>()
-const orderFormRef = ref<FormInstance>()
-const useFormRef = ref<FormInstance>()
+const formRef = ref<FormInstanceFunctions>()
+const orderFormRef = ref<FormInstanceFunctions>()
+const useFormRef = ref<FormInstanceFunctions>()
 
 // 验证规则
-const formRules = {
+const formRules: FormProps['rules'] = {
   name: [{ required: true, message: '请输入名称', trigger: 'blur' }],
   machine: [{ required: true, message: '请输入适用机器', trigger: 'blur' }],
 }
-const orderFormRules = {
+const orderFormRules: FormProps['rules'] = {
   beltId: [{ required: true, message: '请选择皮带', trigger: 'change' }],
   quantity: [{ required: true, message: '请输入数量', trigger: 'blur' }],
 }
-const useFormRules = {
+const useFormRules: FormProps['rules'] = {
   beltId: [{ required: true, message: '请选择皮带', trigger: 'change' }],
   user: [{ required: true, message: '请输入使用人', trigger: 'blur' }],
   quantity: [{ required: true, message: '请输入数量', trigger: 'blur' }],
@@ -341,9 +349,9 @@ function handleEdit(row: any) {
 
 async function handleDelete(row: any) {
   try {
-    await ElMessageBox.confirm('确定删除此皮带？', '提示', { type: 'warning' })
+    await confirmDialog({ body: '确定删除此皮带？' })
     await beltApi.remove(row.id)
-    ElMessage.success('删除成功')
+    MessagePlugin.success('删除成功')
     loadData()
   } catch (error) {
     if (error !== 'cancel') {
@@ -354,76 +362,64 @@ async function handleDelete(row: any) {
 
 async function handleSubmit() {
   if (!formRef.value) return
-  await formRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      if (isEdit.value) {
-        await beltApi.update(form.value.id, form.value)
-        ElMessage.success('更新成功')
-      } else {
-        await beltApi.add(form.value)
-        ElMessage.success('添加成功')
-      }
-      dialogVisible.value = false
-      loadData()
-    } catch (error) {
-      showDetailedError(isEdit.value ? '更新皮带' : '添加皮带', error)
+  const result = await formRef.value.validate()
+  if (result !== true) return
+  try {
+    if (isEdit.value) {
+      await beltApi.update(form.value.id, form.value)
+      MessagePlugin.success('更新成功')
+    } else {
+      await beltApi.add(form.value)
+      MessagePlugin.success('添加成功')
     }
-  })
+    dialogVisible.value = false
+    loadData()
+  } catch (error) {
+    showDetailedError(isEdit.value ? '更新皮带' : '添加皮带', error)
+  }
 }
 
 async function handleOrderSubmit() {
   if (!orderFormRef.value) return
-  await orderFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      await beltOrderApi.add(orderForm.value)
-      ElMessage.success('入库记录添加成功')
-      showOrderDialog.value = false
-      orderForm.value = { beltId: '', quantity: 1, orderDate: '', status: '未到货', remark: '' }
-      loadData()
-    } catch (error) {
-      showDetailedError('添加皮带入库记录', error)
-    }
-  })
+  const result = await orderFormRef.value.validate()
+  if (result !== true) return
+  try {
+    await beltOrderApi.add(orderForm.value)
+    MessagePlugin.success('入库记录添加成功')
+    showOrderDialog.value = false
+    orderForm.value = { beltId: '', quantity: 1, orderDate: '', status: '未到货', remark: '' }
+    loadData()
+  } catch (error) {
+    showDetailedError('添加皮带入库记录', error)
+  }
 }
 
 async function handleUseSubmit() {
   if (!useFormRef.value) return
-  await useFormRef.value.validate(async (valid) => {
-    if (!valid) return
-    try {
-      await beltUseApi.add(useForm.value)
-      ElMessage.success('使用记录添加成功')
-      showUseDialog.value = false
-      useForm.value = { beltId: '', user: '', quantity: 1, useDate: '', remark: '' }
-      loadData()
-    } catch (error) {
-      showDetailedError('添加皮带使用记录', error)
-    }
-  })
+  const result = await useFormRef.value.validate()
+  if (result !== true) return
+  try {
+    await beltUseApi.add(useForm.value)
+    MessagePlugin.success('使用记录添加成功')
+    showUseDialog.value = false
+    useForm.value = { beltId: '', user: '', quantity: 1, useDate: '', remark: '' }
+    loadData()
+  } catch (error) {
+    showDetailedError('添加皮带使用记录', error)
+  }
 }
 </script>
 
 <style scoped>
-.stock-center {
-  display: flex;
-  justify-content: center;
-}
-.stock-center :deep(.el-table) {
-  width: auto !important;
-}
-.page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: #fff; padding: 0; overflow: auto; }
-.page-container.is-fullscreen .el-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
-.page-container.is-fullscreen .el-card__header { display: none; }
-.page-container.is-fullscreen .el-card__body { flex: 1; overflow: hidden; padding: 12px; }
-.page-container.is-fullscreen .el-table__body-wrapper { overflow: auto !important; }
-.page-container.is-fullscreen .el-table .el-table__fixed { height: calc(100% - 14px) !important; }
 
 .header-right { align-items: center;
   display: flex;
   gap: 8px;
   margin-left: auto;
 }
+
+.card-header { display: flex; align-items: center; width: 100%; gap: 16px; }
+.card-header-left { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--td-text-color-primary, #1a1a1a); white-space: nowrap; flex-shrink: 0; }
+.card-header-left .t-icon { font-size: 20px; color: var(--td-brand-color, #0052d9); }
 .header-search-input { width: 240px; }
 </style>

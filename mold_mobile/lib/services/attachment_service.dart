@@ -9,8 +9,6 @@
 /// 鉴权：PWA 用已登录 JWT（RLS 放行 authenticated）；非 Web 用 secret key 直连。
 library;
 
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdfx/pdfx.dart';
@@ -131,10 +129,10 @@ class AttachmentService {
         fileName.toLowerCase().endsWith('.pdf');
     // 1. 上传二进制到 Storage
     await client.storage.from(kAttachmentBucket).uploadBinary(
-      basePath,
-      bytes,
-      fileOptions: FileOptions(contentType: mime, upsert: true),
-    );
+          basePath,
+          bytes,
+          fileOptions: FileOptions(contentType: mime, upsert: true),
+        );
     // 2. PDF：预渲染首页缩略图（失败不阻断主流程，thumbPath 留空回退实时解析）
     String thumbRel = '';
     if (isPdf) {
@@ -178,8 +176,8 @@ class AttachmentService {
               .uploadBinary(
                 thumbPath,
                 thumb,
-                fileOptions: const FileOptions(
-                    contentType: 'image/jpeg', upsert: true),
+                fileOptions:
+                    const FileOptions(contentType: 'image/jpeg', upsert: true),
               );
           return thumbPath;
         }
@@ -204,14 +202,15 @@ class AttachmentService {
         );
         final bytes = img?.bytes;
         if (bytes == null || bytes.isEmpty) return '';
-        final thumbPath = '${_storagePath(screwSpecId, attachmentId)}.thumb.jpg';
+        final thumbPath =
+            '${_storagePath(screwSpecId, attachmentId)}.thumb.jpg';
         await Supabase.instance.client.storage
             .from(kAttachmentBucket)
             .uploadBinary(
               thumbPath,
               bytes,
-              fileOptions: const FileOptions(
-                  contentType: 'image/jpeg', upsert: true),
+              fileOptions:
+                  const FileOptions(contentType: 'image/jpeg', upsert: true),
             );
         return thumbPath;
       } finally {

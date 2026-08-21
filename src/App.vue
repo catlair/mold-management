@@ -1,76 +1,70 @@
 <template>
-  <el-container class="app-container">
-    <el-aside :width="isCollapse ? '56px' : '180px'" class="app-aside">
-      <div class="logo" :class="{ 'logo-collapse': isCollapse }">
-        <img v-if="!isCollapse" src="./assets/logo.png" alt="" class="logo-icon" />
-        <span v-show="!isCollapse" class="logo-text">螺丝管理</span>
-      </div>
+  <t-layout class="app-container">
+    <t-aside :width="isCollapse ? '56px' : '180px'" class="app-aside" :class="{ 'is-collapsed': isCollapse }">
       <div class="search-wrapper" :class="{ 'search-collapsed': isCollapse }">
         <GlobalSearch :collapsed="isCollapse" />
       </div>
-      <el-scrollbar class="menu-scrollbar">
-        <el-menu
-          :default-active="activeMenu"
-          :collapse="isCollapse"
-          class="el-menu-vertical"
-          router
-        >
-          <el-menu-item-group>
-            <template #title><span v-show="!isCollapse" class="menu-group-title">数据管理</span></template>
-            <el-menu-item index="/screw-spec">
-              <el-icon><Document /></el-icon>
-              <template #title>螺丝规格</template>
-            </el-menu-item>
-            <el-menu-item index="/punch">
-              <el-icon><SetUp /></el-icon>
-              <template #title>冲头管理</template>
-            </el-menu-item>
-            <el-menu-item index="/die">
-              <el-icon><Grid /></el-icon>
-              <template #title>牙板管理</template>
-            </el-menu-item>
-            <el-menu-item index="/belt">
-              <el-icon><Connection /></el-icon>
-              <template #title>皮带管理</template>
-            </el-menu-item>
-            <el-menu-item index="/main-mold">
-              <el-icon><Box /></el-icon>
-              <template #title>主模具管理</template>
-            </el-menu-item>
-            <el-menu-item index="/scissor">
-              <el-icon><Scissor /></el-icon>
-              <template #title>剪刀管理</template>
-            </el-menu-item>
-            <el-menu-item index="/upper-punch">
-              <el-icon><Top /></el-icon>
-              <template #title>上冲管理</template>
-            </el-menu-item>
-          </el-menu-item-group>
-          <el-menu-item-group>
-            <template #title><span v-show="!isCollapse" class="menu-group-title">系统功能</span></template>
-            <el-menu-item index="/configuration-management">
-              <el-icon><Operation /></el-icon>
-              <template #title>配置管理</template>
-            </el-menu-item>
-            <el-menu-item index="/operation-log">
-              <el-icon><List /></el-icon>
-              <template #title>操作日志</template>
-            </el-menu-item>
-            <el-menu-item index="/box-label">
-              <el-icon><Ticket /></el-icon>
-              <template #title>包装箱标识</template>
-            </el-menu-item>
-            <el-menu-item index="/agent">
-              <el-icon><MagicStick /></el-icon>
-              <template #title>AI 助手</template>
-            </el-menu-item>
-            <el-menu-item index="/settings">
-              <el-icon><Setting /></el-icon>
-              <template #title>数据与备份</template>
-            </el-menu-item>
-          </el-menu-item-group>
-        </el-menu>
-      </el-scrollbar>
+      <t-menu
+        :value="activeMenu"
+        :collapsed="isCollapse"
+        theme="light"
+        class="app-menu"
+        :width="[180, 56]"
+      >
+        <template #logo>
+        </template>
+        <t-menu-item value="/screw-spec" to="/screw-spec">
+          <template #icon><t-icon name="document-update" /></template>
+          螺丝规格
+        </t-menu-item>
+        <t-menu-item value="/punch" to="/punch">
+          <template #icon><t-icon name="tools" /></template>
+          冲头管理
+        </t-menu-item>
+        <t-menu-item value="/die" to="/die">
+          <template #icon><t-icon name="grid-view" /></template>
+          牙板管理
+        </t-menu-item>
+        <t-menu-item value="/belt" to="/belt">
+          <template #icon><t-icon name="link" /></template>
+          皮带管理
+        </t-menu-item>
+        <t-menu-item value="/main-mold" to="/main-mold">
+          <template #icon><t-icon name="view-module" /></template>
+          主模具管理
+        </t-menu-item>
+        <t-menu-item value="/scissor" to="/scissor">
+          <template #icon><t-icon name="cut" /></template>
+          剪刀管理
+        </t-menu-item>
+        <t-menu-item value="/upper-punch" to="/upper-punch">
+          <template #icon><t-icon name="arrow-up" /></template>
+          上冲管理
+        </t-menu-item>
+        <t-submenu value="system" title="系统管理">
+          <template #icon><t-icon name="setting" /></template>
+          <t-menu-item value="/configuration-management" to="/configuration-management">
+            <template #icon><t-icon name="control-platform" /></template>
+            配置管理
+          </t-menu-item>
+          <t-menu-item value="/settings" to="/settings">
+            <template #icon><t-icon name="cloud" /></template>
+            数据与备份
+          </t-menu-item>
+          <t-menu-item value="/operation-log" to="/operation-log">
+            <template #icon><t-icon name="history" /></template>
+            操作日志
+          </t-menu-item>
+        </t-submenu>
+        <t-menu-item value="/box-label" to="/box-label">
+          <template #icon><t-icon name="ticket" /></template>
+          包装箱标识
+        </t-menu-item>
+        <t-menu-item value="/agent" to="/agent">
+          <template #icon><t-icon name="chat" /></template>
+          AI 助手
+        </t-menu-item>
+      </t-menu>
       <ThemeToggle :collapsed="isCollapse" />
       <button
         class="collapse-btn"
@@ -79,19 +73,16 @@
         :title="isCollapse ? '展开侧边栏' : '收起侧边栏'"
         @click="isCollapse = !isCollapse"
       >
-        <el-icon>
-          <DArrowLeft v-if="!isCollapse" />
-          <DArrowRight v-else />
-        </el-icon>
+        <t-icon :name="isCollapse ? 'chevron-right' : 'chevron-left'" />
       </button>
-    </el-aside>
-    <el-main class="app-main">
+    </t-aside>
+    <t-content class="app-main">
       <!-- 启动后自动从云端同步数据的全局提示：避免用户误以为需手动点击同步 -->
       <transition name="sync-bar-fade">
         <div v-if="syncBar.visible" class="sync-bar" :class="`sync-bar--${syncBar.status}`" role="status" aria-live="polite">
-          <el-icon v-if="syncBar.status === 'syncing'" class="sync-bar-spin"><Loading /></el-icon>
-          <el-icon v-else-if="syncBar.status === 'done'" class="sync-bar-icon"><CircleCheck /></el-icon>
-          <el-icon v-else class="sync-bar-icon"><WarningFilled /></el-icon>
+          <t-icon v-if="syncBar.status === 'syncing'" name="loading" class="sync-bar-spin" />
+          <t-icon v-else-if="syncBar.status === 'done'" name="check-circle-filled" class="sync-bar-icon" />
+          <t-icon v-else name="error-circle-filled" class="sync-bar-icon" />
           <span class="sync-bar-text">{{ syncBar.message }}</span>
         </div>
       </transition>
@@ -102,13 +93,13 @@
           </keep-alive>
         </transition>
       </router-view>
-    </el-main>
+    </t-content>
 
     <!-- 全局全屏退出按钮（所有页面共用） -->
-    <el-button v-if="isFullscreen" class="fullscreen-exit-btn" type="danger" circle @click="toggleFullscreen">
-      <el-icon :size="20"><Close /></el-icon>
-    </el-button>
-  </el-container>
+    <t-button v-if="isFullscreen" class="fullscreen-exit-btn" theme="danger" shape="circle" @click="toggleFullscreen">
+      <template #icon><t-icon name="close" size="20px" /></template>
+    </t-button>
+  </t-layout>
 </template>
 
 <script setup lang="ts">
@@ -118,11 +109,9 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
-import { useFixedOperationColumns } from './composables/useFixedOperationColumns'
 
 // 全屏能力全局注入：页面通过 inject 获取，无需各自实现
 const { isFullscreen, toggleFullscreen } = useFullscreen()
-useFixedOperationColumns()
 provide('fullscreen', { isFullscreen, toggleFullscreen })
 
 const route = useRoute()
@@ -186,6 +175,41 @@ onBeforeUnmount(() => {
 <style>
 :root {
   color-scheme: light;
+  /* TDesign 品牌主色（浅色模式） */
+  --td-brand-color: #0052d9;
+  --td-brand-color-1: #e8f3ff;
+  --td-brand-color-2: #d9e1ff;
+  --td-brand-color-3: #94ddff;
+  --td-brand-color-4: #6e9fff;
+  --td-brand-color-5: #366ef4;
+  --td-brand-color-6: #0052d9;
+  --td-brand-color-7: #0047b8;
+  --td-brand-color-8: #00338a;
+  --td-brand-color-9: #001f61;
+  --td-brand-color-10: #001043;
+  --td-brand-color-focused: #d9e1ff;
+  --td-brand-color-hover: #366ef4;
+  --td-brand-color-active: #0052d9;
+  --td-brand-color-light: #d9e1ff;
+  --td-brand-color-light-hover: #e8f3ff;
+  --td-brand-color-dark: #0047b8;
+  --td-brand-color-disabled: #d9e1ff;
+  /* TDesign 基础色（浅色） */
+  --td-bg-color-container: #ffffff;
+  --td-bg-color-page: #f5f6f7;
+  --td-bg-color-container-hover: #f3f5fa;
+  --td-bg-color-container-active: #eef1f6;
+  --td-bg-color-secondarycontainer: #f5f6f7;
+  --td-bg-color-secondarycontainer-hover: #eef0f3;
+  --td-bg-color-secondarycontainer-active: #e6e9ef;
+  --td-text-color-primary: #1d2735;
+  --td-text-color-secondary: #667085;
+  --td-text-color-placeholder: #8a94a4;
+  --td-border-level-1-color: #dfe4ea;
+  --td-border-level-2-color: #cdd4dd;
+  --td-error-color: #e34d59;
+  --td-success-color: #00a870;
+  --td-warning-color: #ed7b2f;
   --primary: #315ea8;
   --primary-light: #4774bc;
   /* 表格列高亮统一色（实色，不随行背景混合） */
@@ -213,31 +237,45 @@ onBeforeUnmount(() => {
   --scrollbar-thumb: #aab3c0;
   --scrollbar-thumb-hover: #7f8a99;
   --shadow-card: 0 1px 3px rgba(23, 34, 51, 0.06), 0 10px 28px rgba(23, 34, 51, 0.04);
-  --el-color-primary: #315ea8;
-  --el-bg-color: var(--card-bg);
-  --el-bg-color-overlay: var(--card-bg);
-  --el-fill-color-blank: var(--card-bg);
-  --el-text-color-primary: var(--text-primary);
-  --el-text-color-regular: var(--text-secondary);
-  --el-border-color: var(--border);
-  --el-border-color-light: var(--border);
-  --el-fill-color-light: var(--surface-muted);
-  --el-mask-color: rgba(15, 23, 42, 0.52);
-  --vxe-ui-font-color: var(--text-primary);
-  --vxe-ui-font-primary-color: var(--primary);
-  --vxe-ui-font-secondary-color: var(--text-secondary);
-  --vxe-ui-layout-background-color: var(--card-bg);
-  --vxe-ui-table-header-font-color: var(--text-primary);
-  --vxe-ui-table-header-background-color: var(--surface-muted);
-  --vxe-ui-table-border-color: var(--border);
-  --vxe-ui-table-row-hover-background-color: var(--surface-hover);
-  --vxe-ui-table-row-striped-background-color: #fbfcfd;
-  --vxe-ui-table-row-hover-striped-background-color: var(--surface-hover);
-  --vxe-ui-loading-background-color: rgba(255, 255, 255, 0.76);
 }
 
 :root.dark {
   color-scheme: dark;
+  /* TDesign 品牌主色（暗色模式） */
+  --td-brand-color: #366ef4;
+  --td-brand-color-1: #001043;
+  --td-brand-color-2: #001f61;
+  --td-brand-color-3: #00338a;
+  --td-brand-color-4: #0047b8;
+  --td-brand-color-5: #0052d9;
+  --td-brand-color-6: #366ef4;
+  --td-brand-color-7: #6e9fff;
+  --td-brand-color-8: #94ddff;
+  --td-brand-color-9: #d9e1ff;
+  --td-brand-color-10: #e8f3ff;
+  --td-brand-color-focused: #00338a;
+  --td-brand-color-hover: #0052d9;
+  --td-brand-color-active: #366ef4;
+  --td-brand-color-light: #001f61;
+  --td-brand-color-light-hover: #001043;
+  --td-brand-color-dark: #6e9fff;
+  --td-brand-color-disabled: #001f61;
+  /* TDesign 基础色（暗色） */
+  --td-bg-color-container: #1a2029;
+  --td-bg-color-page: #10141a;
+  --td-bg-color-container-hover: #202731;
+  --td-bg-color-container-active: #27313d;
+  --td-bg-color-secondarycontainer: #202731;
+  --td-bg-color-secondarycontainer-hover: #27313d;
+  --td-bg-color-secondarycontainer-active: #2c3642;
+  --td-text-color-primary: #edf1f7;
+  --td-text-color-secondary: #b7c0ce;
+  --td-text-color-placeholder: #8995a6;
+  --td-border-level-1-color: #303946;
+  --td-border-level-2-color: #3d4857;
+  --td-error-color: #e34d59;
+  --td-success-color: #00a870;
+  --td-warning-color: #ed7b2f;
   --primary: #7ca1dc;
   --primary-light: #99b8e6;
   /* 表格列高亮统一色（暗色主题） */
@@ -265,38 +303,6 @@ onBeforeUnmount(() => {
   --scrollbar-thumb: #4e5a69;
   --scrollbar-thumb-hover: #6d7a8b;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28), 0 14px 34px rgba(0, 0, 0, 0.18);
-  --el-color-primary: #7ca1dc;
-  --el-bg-color: var(--card-bg);
-  --el-bg-color-overlay: #202731;
-  --el-fill-color-blank: var(--card-bg);
-  --el-fill-color: #242c37;
-  --el-fill-color-light: var(--surface-muted);
-  --el-fill-color-lighter: #232b35;
-  --el-fill-color-extra-light: #202731;
-  --el-text-color-primary: var(--text-primary);
-  --el-text-color-regular: var(--text-secondary);
-  --el-text-color-secondary: var(--text-muted);
-  --el-border-color: var(--border);
-  --el-border-color-light: var(--border);
-  --el-border-color-lighter: #2a333f;
-  --el-border-color-extra-light: #252d37;
-  --el-mask-color: rgba(0, 0, 0, 0.68);
-  --vxe-ui-font-color: var(--text-primary);
-  --vxe-ui-font-primary-color: var(--primary);
-  --vxe-ui-font-secondary-color: var(--text-secondary);
-  --vxe-ui-layout-background-color: var(--card-bg);
-  --vxe-ui-table-header-font-color: var(--text-primary);
-  --vxe-ui-table-header-background-color: var(--surface-muted);
-  --vxe-ui-table-footer-background-color: var(--surface-muted);
-  --vxe-ui-table-border-color: var(--border);
-  --vxe-ui-table-column-hover-background-color: var(--surface-hover);
-  --vxe-ui-table-row-hover-background-color: var(--surface-hover);
-  --vxe-ui-table-row-striped-background-color: #1d242d;
-  --vxe-ui-table-row-hover-striped-background-color: var(--surface-hover);
-  --vxe-ui-loading-background-color: rgba(26, 32, 41, 0.78);
-  --vxe-ui-base-popup-border-color: var(--border);
-  --vxe-ui-input-border-color: var(--border-strong);
-  --vxe-ui-input-disabled-background-color: #202731;
 }
 
 html,
@@ -331,38 +337,11 @@ body {
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
-}
-
-.logo {
-  height: 56px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding: 0 16px;
-  gap: 10px;
-  border-bottom: 1px solid var(--border);
+  /* 关键：t-layout 是 flex 容器；当路由页面（如 BoxLabel）内容过宽导致
+     aside + main 总宽度超过视口时，aside 默认 flex-shrink:1 会被压缩到接近 0，
+     视觉上"侧边栏消失"。强制 aside 不被压缩，main 自行处理溢出/滚动。 */
   flex-shrink: 0;
-}
-
-.logo-collapse {
-  padding: 0;
-  justify-content: center;
-}
-
-.logo-icon {
-  width: 32px !important;
-  height: 32px !important;
-  flex-shrink: 0;
-}
-
-.logo-text {
-  color: var(--primary);
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 1px;
+  min-width: 56px;
 }
 
 .menu-scrollbar {
@@ -370,94 +349,140 @@ body {
 }
 
 .search-wrapper {
-  padding: 0 10px 8px;
+  padding: 12px 10px 8px;
   flex-shrink: 0;
 }
 
 .search-wrapper.search-collapsed {
-  padding: 0 8px 8px;
+  padding: 12px 6px 6px;
 }
 
-.el-menu-vertical {
+.app-menu {
   border-right: none;
   background: transparent;
   padding: 8px 0;
+  flex: 1;
+  overflow-y: auto;
 }
 
-.el-menu-vertical:not(.el-menu--collapse) {
-  width: 180px;
-}
-
-.el-menu-vertical.el-menu--collapse {
-  width: 56px;
-}
-
-.el-menu-vertical .el-menu-item {
+.app-menu .t-menu__item {
   color: var(--sidebar-text);
   height: 40px;
   line-height: 40px;
   margin: 2px 8px;
   border-radius: 6px;
   transition: all 0.2s ease;
-  padding: 0 16px !important;
   display: flex;
   align-items: center;
-  justify-content: center;
   text-align: center;
 }
 
-/* 折叠态图标居中：Element Plus 通过 .el-menu-tooltip__trigger 渲染折叠菜单项，
-   其默认 padding:0 20px + 左对齐会与自定义 56px 侧栏宽度错位，导致图标偏右。
-   折叠时取消 padding 并让内容居中；展开态不受影响。 */
-.el-menu-vertical.el-menu--collapse .el-menu-item .el-menu-tooltip__trigger {
-  padding: 0;
-  justify-content: center;
+/* 二级菜单项保持与一级菜单图标对齐，缩进适度 */
+.app-menu .t-submenu .t-menu__item {
+  padding-left: 16px;
 }
 
-.el-menu-vertical .el-menu-item:hover {
+/* ── 折叠态优化：紧凑、居中、统一节奏 ── */
+.app-menu.t-is-collapsed {
+  padding: 4px 0;
+}
+
+.app-menu.t-is-collapsed .t-menu__item {
+  justify-content: center;
+  padding: 0;
+  margin: 1px 5px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.app-menu.t-is-collapsed .t-menu__item .t-icon {
+  font-size: 20px;
+}
+
+.app-menu .t-menu__item:hover {
   background: var(--sidebar-hover);
   color: var(--sidebar-text-active);
 }
 
-.el-menu-vertical .el-menu-item.is-active {
+.app-menu .t-menu__item.t-is-active {
   background: var(--sidebar-active);
   color: var(--primary);
   font-weight: 600;
 }
 
-.el-menu-vertical .el-menu-item .el-icon {
+.app-menu .t-menu__item .t-icon {
   font-size: 18px;
 }
 
 .menu-group-title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   color: var(--text-muted);
   letter-spacing: 1.5px;
   font-weight: 600;
+  line-height: 16px;
+  padding: 2px 16px 0;
 }
 
-/* 折叠态隐藏分组标题占位（标题文字已隐藏，但容器默认 padding 会留出空白） */
-.el-menu-vertical.el-menu--collapse .el-menu-item-group__title {
-  height: 0;
-  padding: 0;
-  font-size: 0;
-  line-height: 0;
+/* 折叠态分组标题更紧凑 */
+.app-menu.t-is-collapsed .menu-group-title {
+  padding: 2px 0 0;
+  text-align: center;
+}
+
+.t-menu-placeholder {
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-menu.t-is-collapsed .t-menu-placeholder {
+  display: none;
+}
+
+.side-foot {
+  padding: 6px 14px 2px;
+  flex-shrink: 0;
+}
+
+.build-badge {
+  display: inline-block;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--sidebar-text, #8a94a6);
+  background: var(--sidebar-hover, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border-subtle, rgba(125, 135, 155, 0.25));
+  border-radius: 4px;
+  padding: 0 6px;
+  user-select: text;
+  cursor: default;
+  letter-spacing: 0.3px;
+}
+
+.app-aside.is-collapsed .side-foot {
+  display: none;
 }
 
 .collapse-btn {
   width: 100%;
-  height: 40px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  border-radius: 8px;
   color: var(--sidebar-text);
   background: transparent;
   border: 0;
   border-top: 1px solid var(--border);
-  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  font-size: 14px;
   flex-shrink: 0;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }
 
 .collapse-btn:hover {
@@ -470,8 +495,8 @@ body {
 }
 
 .collapse-btn:focus-visible,
-.el-button:focus-visible,
-.el-link:focus-visible {
+.t-button:focus-visible,
+.t-link:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -480,10 +505,12 @@ body {
   background: var(--bg);
   padding: 24px;
   overflow: hidden;
-}
-.app-main.el-main {
   height: 100vh;
-  overflow: hidden;
+  box-sizing: border-box;
+  /* flex 关键：min-width:0 允许 main 在 flex 中正确收缩（不被子元素 min-content 撑开），
+     与 .app-aside 的 flex-shrink:0 配合，确保侧边栏不被压缩消失。 */
+  min-width: 0;
+  flex: 1 1 0;
 }
 
 /* 过渡动画 */
@@ -502,125 +529,30 @@ body {
   transform: translateY(-8px);
 }
 
-/* 表格样式 */
-.el-table {
-  --el-table-border-color: var(--border);
-  --el-table-border: 1px solid var(--border);
-  --el-table-bg-color: var(--card-bg);
-  --el-table-tr-bg-color: var(--card-bg);
-  --el-table-expanded-cell-bg-color: var(--card-bg);
-  --el-table-header-bg-color: var(--surface-muted);
-  --el-table-fixed-box-shadow: var(--shadow-card);
-  --el-table-row-hover-bg-color: var(--surface-hover);
-  --el-table-current-row-bg-color: var(--surface-hover);
-  --el-table-header-text-color: var(--text-primary);
-  --el-table-text-color: var(--text-secondary);
-  border-radius: 10px;
-  background: var(--card-bg);
-}
-
-/* DataTable 内部表格无滚动条（滚动由 dt-wrap 承担），这里仅兜底隐藏悬浮条 */
-.el-table .el-scrollbar__bar.is-horizontal { display: none !important; }
-
-/* 表头固定在滚动容器顶部：滚动同步器写入纵向偏移，兼容 vxe 包装层和 WebView2 */
-:is(.dt-wrap, .record-table-scroll, .backup-table-scroll, .stock-table-shell) .vxe-table--header-wrapper {
-  position: relative !important;
-  z-index: 10;
-  transform: translateY(var(--table-header-offset, 0));
-  background: var(--surface-muted);
-  box-shadow: 0 1px 0 var(--border-strong), 0 8px 14px -14px rgba(23, 34, 51, 0.5);
-  will-change: transform;
-}
-
-:is(.dt-wrap, .record-table-scroll, .backup-table-scroll, .stock-table-shell) .vxe-header--column {
-  background: var(--surface-muted) !important;
-}
-
-/* 列宽拖动：放大表头边界热区，并用主题主色提供明确反馈。
-   z-index 需高于操作列（表头 z-index: 12），否则横向溢出固定操作列时会盖住
-   倒数第二列右边缘伸出的拖拽热区，导致该处无法拖动列宽。 */
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable {
-  right: -5px;
-  width: 10px;
-  z-index: 20;
-}
-
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable::before {
-  opacity: 0;
-}
-
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable::after {
-  position: absolute;
-  top: 22%;
-  right: 4px;
-  bottom: 22%;
-  width: 2px;
-  height: auto;
-  background: var(--el-color-primary);
-  border-radius: 2px;
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-
-.vxe-table .vxe-header--column > .vxe-cell--col-resizable:hover::after {
-  opacity: 0.72;
-}
-
-.vxe-table .vxe-table--resizable-col-bar::before {
-  background-color: var(--el-color-primary);
-}
-
-/* 操作列固定在右侧：滚动同步器写入偏移，兼容 DataTable 外层滚动和记录表滚动容器 */
-.vxe-table .vxe-header--column.operation-column,
-.vxe-table .vxe-body--column.operation-column {
-  position: relative;
-  z-index: 4;
-  transform: translateX(var(--operation-column-offset, 0));
-  border-left: 1px solid var(--border-strong);
-  background: var(--card-bg) !important;
-  will-change: transform;
-}
-
-.has-horizontal-overflow .vxe-table .vxe-header--column.operation-column,
-.has-horizontal-overflow .vxe-table .vxe-body--column.operation-column {
-  box-shadow: -8px 0 14px -12px rgba(23, 34, 51, 0.42);
-}
-
-.vxe-table .vxe-header--column.operation-column {
-  z-index: 12;
-  background: var(--surface-muted) !important;
-}
-
-.vxe-table .vxe-body--row.row--stripe .vxe-body--column.operation-column {
-  background: var(--vxe-ui-table-row-striped-background-color, var(--surface-muted)) !important;
-}
-
-/* vxe-table 以 row--hover 表示当前悬停行；同时保留 :hover 兜底，兼容 WebView2 */
-.vxe-table .vxe-body--row.row--hover > .vxe-body--column,
-.vxe-table .vxe-body--row:hover > .vxe-body--column {
-  background: var(--surface-hover) !important;
-}
-
-.vxe-table .vxe-body--row.row--hover > .vxe-body--column.operation-column,
-.vxe-table .vxe-body--row:hover > .vxe-body--column.operation-column {
-  background: var(--surface-hover) !important;
-}
-
 /* 全屏模式 */
 .page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: var(--bg); padding: 0; overflow: auto; }
-.page-container.is-fullscreen > .el-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
-.page-container.is-fullscreen > .el-card > .el-card__header { display: none; }
-.page-container.is-fullscreen > .el-card > .el-card__body { flex: 1; overflow: hidden; padding: 12px; }
+.page-container.is-fullscreen > .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.page-container.is-fullscreen > .t-card > .t-card__header { display: none; }
+.page-container.is-fullscreen > .t-card > .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
 
-/* 非全屏模式：祖先链 flex 撑开高度，避免 DataTable 撑爆整页被 overflow:hidden 裁掉 */
+/* 非全屏模式：祖先链 flex 撑开高度，避免 DataTable 撑爆整页被 overflow:hidden 裁掉。
+   关键：TDesign 会用 t-loading__parent 等 wrapper 包裹 t-card__body / t-tabs__content / t-tab-panel，
+   原 > 直接子代选择器匹配不到，导致 flex 链断在 t-card__body（仍为 flow-root）、
+   record-table-scroll 塌缩到 0。整段改用后代选择器（限定在 .page-container 内）保证全链撑开。 */
 .app-main { display: flex; flex-direction: column; }
 .page-container { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card > .el-card__body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 12px; overflow: hidden; }
-/* tabs 页：el-tabs 内容区也要撑满 */
-.page-container > .el-card > .el-card__body > .el-tabs { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content > .el-tab-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.page-container .t-card,
+.page-container .t-card .t-loading__parent,
+.page-container .t-card__body,
+.page-container .t-tabs,
+.page-container .t-tabs__content,
+.page-container .t-tab-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.page-container .t-card__body { padding: 12px; overflow: hidden; }
 
 /* 全屏退出按钮（所有页面共用） */
 .fullscreen-exit-btn {
@@ -684,31 +616,16 @@ body {
   transform: translateY(-6px);
 }
 
-/* 菜单隐藏滚动条 */
-.menu-scrollbar .el-scrollbar__bar {
-  display: none !important;
+/* 菜单滚动条样式 */
+.app-menu::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
-
-.el-table .el-table__cell {
-  text-align: center;
-  padding: 10px 0;
+.app-menu::-webkit-scrollbar-thumb {
+  background: transparent;
 }
-
-.el-table th.el-table__cell {
-  background: var(--surface-muted) !important;
-  color: var(--text-primary) !important;
-  font-weight: 600;
-  font-size: 13px;
-  border-bottom: 2px solid var(--border) !important;
-}
-
-.el-table .el-table__body tr:nth-child(even) td.el-table__cell {
-  background: var(--table-stripe-bg) !important;
-}
-
-.el-table .el-table__body tr:hover td.el-table__cell,
-.el-table .el-table__body tr.hover-row td.el-table__cell {
-  background: var(--surface-hover) !important;
+.app-menu::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* 详细错误通知：保留换行并显示后端原因与处理建议 */
@@ -716,73 +633,12 @@ body {
   width: min(480px, calc(100vw - 32px));
 }
 
-.detailed-error-notification .el-notification__content {
+.detailed-error-notification .t-notification__content {
   color: var(--text-secondary);
   white-space: pre-line;
   overflow-wrap: anywhere;
   line-height: 1.6;
   text-align: left;
-}
-
-/* 卡片样式 */
-.el-card {
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  box-shadow: var(--shadow-card);
-  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.el-card__header {
-  border-bottom: 1px solid var(--border);
-  padding: 18px 24px;
-}
-
-.el-card__body {
-  overflow: hidden;
-  padding: 20px 24px;
-}
-
-/* 按钮样式 */
-.el-button {
-  border-radius: 8px;
-  font-weight: 500;
-}
-
-.el-button--primary {
-  box-shadow: 0 2px 6px rgba(79, 110, 247, 0.25);
-}
-
-.el-button--primary:hover {
-  box-shadow: 0 4px 12px rgba(79, 110, 247, 0.35);
-}
-
-/* 标签样式 */
-.el-tag {
-  border-radius: 6px;
-  font-weight: 500;
-}
-
-/* 对话框 */
-.el-dialog {
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.el-dialog__header {
-  border-bottom: 1px solid var(--border);
-  padding: 18px 24px;
-  margin: 0;
-}
-
-.el-dialog__body {
-  padding: 24px;
-}
-
-/* 表单项 */
-.el-form-item__label {
-  font-weight: 500;
-  color: var(--text-primary);
 }
 
 /* 页面容器 */
@@ -791,38 +647,6 @@ body {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-}
-.page-container > .el-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.page-container > .el-card > .el-card__body {
-  flex: 1;
-  overflow: hidden;
-  padding: 12px 24px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* tabs 页面：让 tabs 撑满内容区，表格随容器自适应高度 */
-.page-container > .el-card > .el-card__body > .el-tabs {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.page-container > .el-card > .el-card__body > .el-tabs > .el-tabs__content > .el-tab-pane {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
 }
 
 .card-header {
@@ -884,7 +708,7 @@ body {
   white-space: nowrap;
 }
 
-.tab-header > .el-button {
+.tab-header > .t-button {
   flex-shrink: 0;
 }
 
@@ -916,8 +740,15 @@ body {
   background: var(--card-bg);
 }
 
-.record-table .vxe-table--body-wrapper .vxe-body--column .vxe-cell,
-.record-table .vxe-table--body-wrapper .vxe-body--column .vxe-cell--wrapper {
+/* 全局：隐藏 TDesign 表格内全宽的"搜索 X，找到 N 条结果 清空筛选"结果行。
+   筛选下拉已提供"重置/确认"按钮（showConfirmAndReset），
+   该行在表格横向溢出时要拖滚动条才能看到，故移除。 */
+.t-table__first-full-row {
+  display: none;
+}
+
+.record-table .t-table__body .t-table__td,
+.record-table .t-table__body .t-table__td .t-table__td-content {
   height: auto;
   overflow: visible;
   text-overflow: clip;
@@ -927,12 +758,12 @@ body {
   line-height: 1.55;
 }
 
-.record-table .vxe-table--body-wrapper .vxe-body--column .vxe-cell {
+.record-table .t-table__body .t-table__td {
   padding-top: 11px;
   padding-bottom: 11px;
 }
 
-.record-table .vxe-table--header-wrapper .vxe-header--column {
+.record-table .t-table__th .t-table__th-cell {
   font-weight: 600;
 }
 
@@ -952,7 +783,7 @@ body {
   justify-content: flex-end;
 }
 
-.record-pagination :is(button, .el-select__wrapper):focus-visible {
+.record-pagination :is(button, .t-select):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

@@ -2,34 +2,34 @@
   <div class="attachment-canvas">
     <div class="canvas-toolbar" :class="{ 'is-readonly': readonly }">
       <div class="toolbar-group" v-if="!readonly">
-        <el-tooltip content="自由画笔"><el-button :type="tool === 'pen' ? 'primary' : 'default'" @click="tool = 'pen'"><el-icon><EditPen /></el-icon></el-button></el-tooltip>
-        <el-tooltip content="矩形框"><el-button :type="tool === 'rectangle' ? 'primary' : 'default'" @click="tool = 'rectangle'"><el-icon><Crop /></el-icon></el-button></el-tooltip>
-        <el-tooltip content="箭头"><el-button :type="tool === 'arrow' ? 'primary' : 'default'" @click="tool = 'arrow'"><el-icon><TopRight /></el-icon></el-button></el-tooltip>
-        <el-tooltip content="文字"><el-button :type="tool === 'text' ? 'primary' : 'default'" @click="tool = 'text'"><el-icon><Edit /></el-icon></el-button></el-tooltip>
+        <t-tooltip content="自由画笔"><t-button :theme="tool === 'pen' ? 'primary' : 'default'" shape="square" @click="tool = 'pen'"><template #icon><t-icon name="pen-brush" /></template></t-button></t-tooltip>
+        <t-tooltip content="矩形框"><t-button :theme="tool === 'rectangle' ? 'primary' : 'default'" shape="square" @click="tool = 'rectangle'"><template #icon><t-icon name="rectangle" /></template></t-button></t-tooltip>
+        <t-tooltip content="箭头"><t-button :theme="tool === 'arrow' ? 'primary' : 'default'" shape="square" @click="tool = 'arrow'"><template #icon><t-icon name="arrow-right-up" /></template></t-button></t-tooltip>
+        <t-tooltip content="文字"><t-button :theme="tool === 'text' ? 'primary' : 'default'" shape="square" @click="tool = 'text'"><template #icon><t-icon name="edit" /></template></t-button></t-tooltip>
         <label class="color-control" title="标注颜色"><input v-model="color" type="color" /></label>
-        <el-select v-model="strokeWidth" class="stroke-select" aria-label="线条粗细">
-          <el-option :value="2" label="细线" /><el-option :value="4" label="中线" /><el-option :value="6" label="粗线" />
-        </el-select>
-        <el-button :disabled="!canUndo" @click="undo"><el-icon><RefreshLeft /></el-icon>撤销</el-button>
-        <el-button :disabled="!pageAnnotations.length" @click="clearPage"><el-icon><Delete /></el-icon>清除本页</el-button>
+        <t-select v-model="strokeWidth" class="stroke-select" aria-label="线条粗细">
+          <t-option :value="2" label="细线" /><t-option :value="4" label="中线" /><t-option :value="6" label="粗线" />
+        </t-select>
+        <t-button :disabled="!canUndo" @click="undo"><template #icon><t-icon name="refresh" /></template>撤销</t-button>
+        <t-button :disabled="!pageAnnotations.length" @click="clearPage"><template #icon><t-icon name="delete" /></template>清除本页</t-button>
       </div>
       <div class="toolbar-group viewer-controls">
-        <el-button @click="zoom = Math.max(0.5, zoom - 0.1)"><el-icon><ZoomOut /></el-icon></el-button>
+        <t-button shape="square" @click="zoom = Math.max(0.5, zoom - 0.1)"><template #icon><t-icon name="zoom-out" /></template></t-button>
         <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
-        <el-button @click="zoom = Math.min(2.5, zoom + 0.1)"><el-icon><ZoomIn /></el-icon></el-button>
+        <t-button shape="square" @click="zoom = Math.min(2.5, zoom + 0.1)"><template #icon><t-icon name="zoom-in" /></template></t-button>
         <template v-if="isPdf">
-          <el-divider direction="vertical" />
-          <el-button :disabled="pageNumber <= 1" @click="pageNumber--"><el-icon><ArrowLeft /></el-icon></el-button>
+          <t-divider layout="vertical" />
+          <t-button shape="square" :disabled="pageNumber <= 1" @click="pageNumber--"><template #icon><t-icon name="arrow-left" /></template></t-button>
           <span class="page-value">第 {{ pageNumber }} / {{ pageCount }} 页</span>
-          <el-button :disabled="pageNumber >= pageCount" @click="pageNumber++"><el-icon><ArrowRight /></el-icon></el-button>
+          <t-button shape="square" :disabled="pageNumber >= pageCount" @click="pageNumber++"><template #icon><t-icon name="arrow-right" /></template></t-button>
         </template>
-        <el-switch v-model="showAnnotations" inline-prompt active-text="标注" inactive-text="原图" />
+        <t-switch v-model="showAnnotations" :label="['标注', '原图']" />
       </div>
     </div>
 
     <div class="canvas-viewport" :class="{ 'is-drawing': !readonly }">
-      <div v-if="loading" class="canvas-state"><el-icon class="is-loading"><Loading /></el-icon><span>正在加载附件</span></div>
-      <div v-else-if="error" class="canvas-state is-error"><el-icon><Warning /></el-icon><span>{{ error }}</span></div>
+      <div v-if="loading" class="canvas-state"><t-icon class="is-loading" name="loading" /><span>正在加载附件</span></div>
+      <div v-else-if="error" class="canvas-state is-error"><t-icon name="error-circle-filled" /><span>{{ error }}</span></div>
       <div v-show="!error" class="canvas-stage" :style="stageStyle" :aria-busy="loading">
         <canvas ref="contentCanvasRef" class="content-canvas" />
         <canvas
@@ -48,8 +48,10 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { promptDialog } from '../utils/dialog'
 import type { AttachmentAnnotation, AttachmentContent, AnnotationTool } from '../api'
+
+
 
 const props = withDefaults(defineProps<{
   content: AttachmentContent | null
@@ -168,10 +170,10 @@ async function handlePointerDown(event: PointerEvent) {
   const point = normalizedPoint(event)
   if (tool.value === 'text') {
     try {
-      const result = await ElMessageBox.prompt('输入标注文字', '添加文字标注', { inputPlaceholder: '例如：此处尺寸需复核', confirmButtonText: '添加' })
+      const text = await promptDialog({ body: '输入标注文字', header: '添加文字标注', placeholder: '例如：此处尺寸需复核', confirmText: '添加' })
       const annotation: AttachmentAnnotation = {
         id: crypto.randomUUID(), page: pageNumber.value, tool: 'text', color: color.value,
-        strokeWidth: strokeWidth.value, x: point.x, y: point.y, text: result.value,
+        strokeWidth: strokeWidth.value, x: point.x, y: point.y, text,
       }
       commitAnnotation(annotation)
     } catch { /* 用户取消 */ }
@@ -313,7 +315,9 @@ onBeforeUnmount(() => { pdfDocument?.destroy?.() })
 .annotation-canvas { touch-action: none; cursor: crosshair; }
 .annotation-canvas.is-readonly { pointer-events: none; cursor: default; }
 .canvas-state { position: absolute; inset: 0; z-index: 2; min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); }
-.canvas-state .el-icon { font-size: 28px; }
-.canvas-state.is-error { color: var(--el-color-danger); }
+.canvas-state .t-icon { font-size: 28px; }
+.canvas-state .is-loading { animation: canvas-spin 0.8s linear infinite; }
+@keyframes canvas-spin { to { transform: rotate(360deg); } }
+.canvas-state.is-error { color: var(--td-danger-color); }
 @media (max-width: 900px) { .canvas-toolbar { align-items: flex-start; } .viewer-controls { margin-left: 0; } .canvas-viewport { padding: 12px; justify-content: flex-start; } }
 </style>

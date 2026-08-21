@@ -10,16 +10,16 @@
         :aria-label="mode === 'edit' ? '附件编辑与标注' : '附件预览'"
       >
         <header class="workspace-header">
-          <div class="workspace-title-mark"><el-icon><Paperclip /></el-icon></div>
+          <div class="workspace-title-mark"><t-icon name="file-attachment" /></div>
           <div class="workspace-heading">
             <strong>{{ mode === 'edit' ? '附件编辑与标注' : '附件预览' }}</strong>
             <span>{{ screwName || '螺丝规格' }} · {{ attachments.length }} 个附件</span>
           </div>
-          <el-tag v-if="currentAttachment" :type="isPdf ? 'danger' : 'success'" effect="plain" round>
+          <t-tag v-if="currentAttachment" :theme="isPdf ? 'danger' : 'success'" variant="light" shape="round">
             {{ isPdf ? 'PDF 文档' : '图片' }}
-          </el-tag>
+          </t-tag>
           <button type="button" class="workspace-close" aria-label="关闭" @click="requestClose">
-            <el-icon><Close /></el-icon>
+            <t-icon name="close" />
           </button>
         </header>
 
@@ -27,9 +27,9 @@
           <aside class="attachment-sidebar">
             <div class="sidebar-header">
               <div><strong>附件</strong><span>{{ attachments.length }} 个文件</span></div>
-              <el-button v-if="mode === 'edit'" type="primary" size="small" :loading="importing" @click="selectFiles">
-                <el-icon><Plus /></el-icon>添加
-              </el-button>
+              <t-button v-if="mode === 'edit'" theme="primary" size="small" :loading="importing" @click="selectFiles">
+                <template #icon><t-icon name="add" /></template>添加
+              </t-button>
               <input
                 ref="browserFileInputRef"
                 class="browser-file-input"
@@ -40,8 +40,8 @@
               />
             </div>
 
-            <div v-if="loadingList" class="attachment-loading"><el-skeleton :rows="5" animated /></div>
-            <el-empty v-else-if="!attachments.length" :description="mode === 'edit' ? '暂无附件，点击右上角添加' : '这条规格暂无附件'" :image-size="72" />
+            <div v-if="loadingList" class="attachment-loading"><t-skeleton :rows="5" animation="gradient" /></div>
+            <t-empty v-else-if="!attachments.length" :description="mode === 'edit' ? '暂无附件，点击右上角添加' : '这条规格暂无附件'" :image-size="72" />
             <div v-else class="attachment-list">
               <button
                 v-for="item in attachments"
@@ -52,28 +52,28 @@
                 @click="selectAttachment(item)"
               >
                 <span class="attachment-type" :class="item.mimeType === 'application/pdf' ? 'is-pdf' : 'is-image'">
-                  <el-icon><Document v-if="item.mimeType === 'application/pdf'" /><Picture v-else /></el-icon>
+                  <t-icon :name="item.mimeType === 'application/pdf' ? 'file-pdf' : 'image'" />
                 </span>
                 <span class="attachment-meta">
                   <strong>{{ item.displayName }}</strong>
                   <span>{{ formatBytes(item.size) }} · {{ item.annotations.length }} 个标注</span>
                 </span>
-                <el-icon><ArrowRight /></el-icon>
+                <t-icon name="chevron-right" />
               </button>
             </div>
 
             <div v-if="mode === 'edit' && currentAttachment" class="attachment-properties">
               <span class="section-label">附件信息</span>
-              <el-input v-model="displayName" placeholder="附件名称" @change="saveDisplayName" />
+              <t-input v-model="displayName" placeholder="附件名称" @change="saveDisplayName" />
               <div class="property-row"><span>原文件名</span><strong :title="currentAttachment.fileName">{{ currentAttachment.fileName }}</strong></div>
               <div class="property-row"><span>添加时间</span><strong>{{ currentAttachment.createdAt }}</strong></div>
-              <el-button type="danger" plain :disabled="saving" @click="removeCurrent"><el-icon><Delete /></el-icon>删除附件</el-button>
+              <t-button theme="danger" variant="outline" :disabled="saving" @click="removeCurrent"><template #icon><t-icon name="delete" /></template>删除附件</t-button>
             </div>
           </aside>
 
           <main class="attachment-main">
             <div v-if="!currentAttachment" class="workspace-empty">
-              <div class="empty-mark"><el-icon><Files /></el-icon></div>
+              <div class="empty-mark"><t-icon name="file" /></div>
               <strong>选择附件开始{{ mode === 'edit' ? '标注' : '查看' }}</strong>
               <span>支持 PNG、JPG、WEBP、GIF 和 PDF</span>
             </div>
@@ -90,21 +90,21 @@
 
         <footer class="workspace-footer">
           <span v-if="mode === 'edit'" class="save-state" :class="{ 'is-dirty': annotationsDirty }">
-            <el-icon><CircleCheck v-if="!annotationsDirty" /><EditPen v-else /></el-icon>
+            <t-icon :name="!annotationsDirty ? 'check-circle' : 'edit'" />
             {{ annotationsDirty ? '标注有未保存修改' : '所有修改已保存' }}
           </span>
           <span v-else class="preview-tip">预览模式不会修改原附件</span>
           <div class="footer-actions">
-            <el-button v-if="mode === 'edit' && currentAttachment" :loading="exporting" @click="exportAnnotatedCopy">
-              <el-icon><Download /></el-icon>导出标注副本
-            </el-button>
-            <el-button v-else-if="currentAttachment" :loading="exporting" @click="exportAnnotatedCopy">
-              <el-icon><Download /></el-icon>导出标注
-            </el-button>
-            <el-button @click="requestClose">关闭</el-button>
-            <el-button v-if="mode === 'edit'" type="primary" :loading="saving" :disabled="!annotationsDirty" @click="saveAnnotations">
+            <t-button v-if="mode === 'edit' && currentAttachment" :loading="exporting" @click="exportAnnotatedCopy">
+              <template #icon><t-icon name="download" /></template>导出标注副本
+            </t-button>
+            <t-button v-else-if="currentAttachment" :loading="exporting" @click="exportAnnotatedCopy">
+              <template #icon><t-icon name="download" /></template>导出标注
+            </t-button>
+            <t-button @click="requestClose">关闭</t-button>
+            <t-button v-if="mode === 'edit'" theme="primary" :loading="saving" :disabled="!annotationsDirty" @click="saveAnnotations">
               保存标注
-            </el-button>
+            </t-button>
           </div>
         </footer>
       </div>
@@ -116,10 +116,18 @@
 import { computed, inject, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import AttachmentCanvas from './AttachmentCanvas.vue'
 import { isTauriEnvironment, screwAttachmentApi, type AttachmentAnnotation, type AttachmentContent, type ScrewAttachment } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
+
+
+
+// 关闭原因：'cancel' 表示点取消按钮（走"放弃"分支），其他表示点 X/蒙层/ESC（走"中止"分支）
+function isCancelClose(reason: unknown): boolean {
+  return reason === 'cancel'
+}
 
 const props = withDefaults(defineProps<{
   modelValue: boolean
@@ -180,10 +188,10 @@ async function loadList(preferredId = '') {
 async function selectAttachment(item: ScrewAttachment) {
   if (annotationsDirty.value && currentAttachment.value?.id !== item.id) {
     try {
-      await ElMessageBox.confirm('当前标注尚未保存，是否先保存再切换？', '未保存的标注', { confirmButtonText: '保存并切换', cancelButtonText: '放弃修改', distinguishCancelAndClose: true })
+      await confirmDialog({ body: '当前标注尚未保存，是否先保存再切换？', header: '未保存的标注', confirmText: '保存并切换', cancelText: '放弃修改' })
       await saveAnnotations()
-    } catch (action) {
-      if (action === 'close') return
+    } catch (reason) {
+      if (!isCancelClose(reason)) return
     }
   }
   currentAttachment.value = item
@@ -221,7 +229,7 @@ async function selectFiles() {
       latestId = item.id
     }
     await loadList(latestId)
-    ElMessage.success(`已添加 ${files.length} 个附件`)
+    MessagePlugin.success(`已添加 ${files.length} 个附件`)
   } catch (error) {
     showDetailedError('添加螺丝规格附件', error)
   } finally {
@@ -242,7 +250,7 @@ async function handleBrowserFiles(event: Event) {
       latestId = item.id
     }
     await loadList(latestId)
-    ElMessage.success(`已添加 ${files.length} 个附件`)
+    MessagePlugin.success(`已添加 ${files.length} 个附件`)
   } catch (error) {
     showDetailedError('添加螺丝规格附件', error)
   } finally {
@@ -258,7 +266,7 @@ async function saveDisplayName() {
     Object.assign(currentAttachment.value, updated)
     const listItem = attachments.value.find(item => item.id === updated.id)
     if (listItem) Object.assign(listItem, updated)
-    ElMessage.success('附件名称已更新')
+    MessagePlugin.success('附件名称已更新')
   } catch (error) {
     showDetailedError('重命名螺丝规格附件', error)
   } finally { saving.value = false }
@@ -275,7 +283,7 @@ async function saveAnnotations() {
     const listItem = attachments.value.find(item => item.id === updated.id)
     if (listItem) Object.assign(listItem, updated)
     annotationsDirty.value = false
-    ElMessage.success('标注已保存')
+    MessagePlugin.success('标注已保存')
   } catch (error) {
     showDetailedError('保存附件标注', error)
   } finally { saving.value = false }
@@ -305,7 +313,7 @@ async function exportAnnotatedCopy() {
       anchor.click()
       URL.revokeObjectURL(url)
     }
-    ElMessage.success(rendered.isPdf ? '已导出当前 PDF 页的标注副本' : '已导出标注副本')
+    MessagePlugin.success(rendered.isPdf ? '已导出当前 PDF 页的标注副本' : '已导出标注副本')
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('导出附件标注副本', error)
   } finally {
@@ -316,11 +324,11 @@ async function exportAnnotatedCopy() {
 async function removeCurrent() {
   if (!currentAttachment.value) return
   try {
-    await ElMessageBox.confirm(`确定删除附件“${currentAttachment.value.displayName}”吗？此操作无法撤销。`, '删除附件', { type: 'warning' })
+    await confirmDialog({ body: `确定删除附件“${currentAttachment.value.displayName}”吗？此操作无法撤销。`, header: '删除附件' })
     const id = currentAttachment.value.id
     await screwAttachmentApi.remove(id)
     await loadList()
-    ElMessage.success('附件已删除')
+    MessagePlugin.success('附件已删除')
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('删除螺丝规格附件', error)
   }
@@ -332,16 +340,11 @@ async function handleBeforeClose(done: () => void) {
     return
   }
   try {
-    await ElMessageBox.confirm('当前标注尚未保存，是否保存后关闭？', '未保存的标注', {
-      confirmButtonText: '保存并关闭',
-      cancelButtonText: '放弃修改',
-      distinguishCancelAndClose: true,
-      type: 'warning',
-    })
+    await confirmDialog({ body: '当前标注尚未保存，是否保存后关闭？', header: '未保存的标注', confirmText: '保存并关闭', cancelText: '放弃修改' })
     await saveAnnotations()
     if (!annotationsDirty.value) done()
-  } catch (action) {
-    if (action === 'cancel') done()
+  } catch (reason) {
+    if (isCancelClose(reason)) done()
   }
 }
 
@@ -405,11 +408,11 @@ watch(() => [props.modelValue, props.screwSpecId] as const, ([opened, id]) => {
 }
 .workspace-header { display: flex; align-items: center; gap: 12px; padding: 12px 18px; flex-shrink: 0; border-bottom: 1px solid var(--border); }
 .workspace-title-mark { width: 40px; height: 40px; display: grid; place-items: center; flex-shrink: 0; border-radius: 12px; color: white; background: var(--primary); box-shadow: 0 8px 18px color-mix(in srgb, var(--primary) 26%, transparent); }
-.workspace-title-mark .el-icon { font-size: 20px; }
+.workspace-title-mark .t-icon { font-size: 20px; }
 .workspace-heading { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .workspace-heading strong { color: var(--text-primary); font-size: 17px; }
 .workspace-heading span { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-header > .el-tag { margin-left: auto; }
+.workspace-header > .t-tag { margin-left: auto; }
 .workspace-close { width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0; margin-left: 4px; border: 1px solid transparent; border-radius: 9px; color: var(--text-secondary); background: transparent; cursor: pointer; transition: 160ms ease; }
 .workspace-close:hover { color: var(--text-primary); border-color: var(--border); background: var(--surface-hover); }
 .workspace-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -442,10 +445,10 @@ watch(() => [props.modelValue, props.screwSpecId] as const, ([opened, id]) => {
 .workspace-empty strong { color: var(--text-primary); font-size: 16px; }
 .workspace-empty span { font-size: 12px; }
 .empty-mark { width: 72px; height: 72px; margin-bottom: 4px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 22px; background: var(--card-bg); box-shadow: var(--shadow-card); }
-.empty-mark .el-icon { color: var(--primary); font-size: 30px; }
+.empty-mark .t-icon { color: var(--primary); font-size: 30px; }
 .workspace-footer { width: 100%; padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; border-top: 1px solid var(--border); background: var(--card-bg); }
 .save-state, .preview-tip { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; }
-.save-state.is-dirty { color: var(--el-color-warning); }
+.save-state.is-dirty { color: var(--td-warning-color); }
 .footer-actions { display: flex; gap: 8px; }
 @media (max-width: 900px) { .workspace-layout, .workspace-layout.is-preview { grid-template-columns: 220px minmax(600px, 1fr); overflow: auto; } }
 @media (prefers-reduced-motion: reduce) {

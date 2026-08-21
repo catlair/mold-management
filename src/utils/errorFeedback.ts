@@ -1,4 +1,4 @@
-import { ElNotification } from 'element-plus'
+import { NotifyPlugin } from 'tdesign-vue-next'
 
 export interface NamedError {
   label: string
@@ -41,7 +41,8 @@ export function getErrorReason(error: unknown): string {
 }
 
 export function isUserCancellation(error: unknown): boolean {
-  return error === 'cancel' || error === 'close'
+  // 兼容 confirmDialog 拒绝的 TDesign 关闭触发原因（取消按钮 / X / 蒙层 / ESC）
+  return error === 'cancel' || error === 'close' || error === 'overlay' || error === 'esc'
 }
 
 export function getErrorSuggestion(reason: string): string {
@@ -79,13 +80,13 @@ function notifyOnce(title: string, message: string) {
     if (now - time > 10_000) recentNotifications.delete(storedKey)
   }
 
-  ElNotification({
+  NotifyPlugin.error({
     title,
-    message,
-    type: 'error',
+    content: message,
     duration: 12_000,
-    showClose: true,
-    customClass: 'detailed-error-notification',
+    closeBtn: true,
+    placement: 'top-right',
+    className: 'detailed-error-notification',
   })
 }
 

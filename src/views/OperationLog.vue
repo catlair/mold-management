@@ -1,103 +1,85 @@
 <template>
   <div class="page-container">
-    <el-card>
+    <t-card>
       <template #header>
         <div class="card-header">
-          <el-icon><List /></el-icon>
+          <t-icon name="view-list" />
           <span>操作日志</span>
           <div class="header-right">
-            <el-button :loading="loading" @click="loadLogs">
-              <el-icon><Refresh /></el-icon>
+            <t-button :loading="loading" variant="outline" @click="loadLogs">
+              <template #icon><t-icon name="refresh" /></template>
               刷新
-            </el-button>
-            <el-button type="danger" plain :disabled="!total" @click="handleClear">
-              <el-icon><Delete /></el-icon>
+            </t-button>
+            <t-button theme="danger" variant="outline" :disabled="!total" @click="handleClear">
+              <template #icon><t-icon name="delete" /></template>
               清空日志
-            </el-button>
+            </t-button>
           </div>
         </div>
       </template>
 
       <div class="log-toolbar">
-        <el-select v-model="filters.operation" placeholder="操作类型" clearable style="width: 140px" @change="applyFilters">
-          <el-option label="新增" value="add" />
-          <el-option label="修改" value="update" />
-          <el-option label="删除" value="delete" />
-          <el-option label="导入" value="import" />
-        </el-select>
-        <el-select v-model="filters.tableName" placeholder="对象" clearable filterable style="width: 200px" @change="applyFilters">
-          <el-option v-for="name in tableOptions" :key="name" :label="name" :value="name" />
-        </el-select>
-        <el-select v-model="filters.platform" placeholder="平台" clearable filterable style="width: 140px" @change="applyFilters">
-          <el-option v-for="p in platformOptions" :key="p" :label="p" :value="p" />
-        </el-select>
-        <el-select v-model="filters.user" placeholder="操作人" clearable filterable style="width: 160px" @change="applyFilters">
-          <el-option v-for="u in userOptions" :key="u" :label="u" :value="u" />
-        </el-select>
-        <el-input
+        <t-select v-model="filters.operation" placeholder="操作类型" clearable style="width: 140px" @change="applyFilters">
+          <t-option label="新增" value="add" />
+          <t-option label="修改" value="update" />
+          <t-option label="删除" value="delete" />
+          <t-option label="导入" value="import" />
+        </t-select>
+        <t-select v-model="filters.tableName" placeholder="对象" clearable filterable style="width: 200px" @change="applyFilters">
+          <t-option v-for="name in tableOptions" :key="name" :label="name" :value="name" />
+        </t-select>
+        <t-select v-model="filters.platform" placeholder="平台" clearable filterable style="width: 140px" @change="applyFilters">
+          <t-option v-for="p in platformOptions" :key="p" :label="p" :value="p" />
+        </t-select>
+        <t-select v-model="filters.user" placeholder="操作人" clearable filterable style="width: 160px" @change="applyFilters">
+          <t-option v-for="u in userOptions" :key="u" :label="u" :value="u" />
+        </t-select>
+        <t-input
           v-model="filters.keyword"
           placeholder="搜索摘要或记录 ID..."
           clearable
-          style="width: 260px"
-          @input="applyFilters"
+          style="width: 220px"
+          @change="applyFilters"
         >
-          <template #prefix><el-icon><Search /></el-icon></template>
-        </el-input>
+          <template #prefix-icon><t-icon name="search" /></template>
+        </t-input>
         <span class="log-count">共 {{ filtered.length }} 条{{ total ? `（库内共 ${total} 条）` : '' }}</span>
       </div>
 
       <div class="log-table-wrap">
-        <el-table v-loading="loading" :data="paginatedRows" stripe height="100%">
-          <el-table-column label="时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.ts) }}</template>
-          </el-table-column>
-          <el-table-column label="类型" width="90">
-            <template #default="{ row }">
-              <el-tag :type="operationMeta(row.operation).type" size="small">
-                {{ operationMeta(row.operation).label }}
-              </el-tag>
+        <t-loading :loading="loading" size="small" :show-overlay="false">
+          <t-table :data="paginatedRows" :columns="columns" row-key="id" :hover="true" :stripe="true" :cell-empty-content="'-'" table-layout="auto">
+            <template #empty>
+              <t-empty description="暂无操作日志" />
             </template>
-          </el-table-column>
-          <el-table-column prop="tableName" label="对象" width="170" show-overflow-tooltip />
-          <el-table-column prop="summary" label="操作内容" min-width="320" show-overflow-tooltip />
-          <el-table-column prop="recordId" label="记录 ID" width="130" show-overflow-tooltip />
-          <el-table-column label="操作人" width="120" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span :class="{ 'is-anonymous': row.user === '匿名用户' }">{{ row.user || '匿名用户' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="平台" width="100">
-            <template #default="{ row }">
-              <el-tag :type="platformTagType(row.platform)" size="small" effect="plain">{{ platformLabel(row.platform) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="device" label="设备" width="150" show-overflow-tooltip />
-        </el-table>
+          </t-table>
+        </t-loading>
       </div>
 
       <div class="log-footer">
-        <el-pagination
-          v-model:current-page="currentPage"
+        <t-pagination
+          v-model:current="currentPage"
           v-model:page-size="pageSize"
-          :page-sizes="[50, 100, 200]"
-          layout="total, sizes, prev, pager, next, jumper"
+          :page-size-options="[{ value: 50, label: '50 条/页' }, { value: 100, label: '100 条/页' }, { value: 200, label: '200 条/页' }]"
           :total="filtered.length"
+          :show-jumper="true"
           @current-change="onPageChange"
-          @size-change="onPageChange"
+          @page-size-change="onPageChange"
         />
       </div>
 
       <div class="log-note">
-        <el-icon><InfoFilled /></el-icon>
+        <t-icon name="info-circle-filled" />
         <span>操作日志记录新增、修改、删除与导入操作，含操作人、来源平台与设备，统一存于云端（各端可查），本地亦保留离线副本（365 天 / 5 万条）。无登录平台的操作人记为"匿名用户"。清空操作不可恢复。</span>
       </div>
-    </el-card>
+    </t-card>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ref, computed, onMounted, reactive, h } from 'vue'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import type { PrimaryTableCol } from 'tdesign-vue-next'
 import { operationLogApi, type OperationLogEntry } from '../api'
 
 const loading = ref(false)
@@ -125,7 +107,7 @@ const filtered = computed(() => {
     if (filters.tableName && log.tableName !== filters.tableName) return false
     if (filters.platform && log.platform !== filters.platform) return false
     if (filters.user && log.user !== filters.user) return false
-    if (keyword && !log.summary.toLowerCase().includes(keyword) && !log.recordId.toLowerCase().includes(keyword)) return false
+    if (keyword && !String(log.summary ?? '').toLowerCase().includes(keyword) && !String(log.recordId ?? '').toLowerCase().includes(keyword)) return false
     return true
   })
 })
@@ -135,52 +117,79 @@ const paginatedRows = computed(() => {
   return filtered.value.slice(start, start + pageSize.value)
 })
 
+const columns: PrimaryTableCol[] = [
+  { colKey: 'ts', title: '时间', width: 170, cell: (_h: any, { row }: any) => formatTime((row as OperationLogEntry).ts) },
+  { colKey: 'operation', title: '类型', width: 90, cell: (_h: any, { row }: any) => operationTag((row as OperationLogEntry).operation) },
+  { colKey: 'tableName', title: '对象', width: 160, ellipsis: true },
+  { colKey: 'summary', title: '操作内容', minWidth: 260, ellipsis: true },
+  { colKey: 'recordId', title: '记录 ID', width: 110, ellipsis: true },
+  { colKey: 'user', title: '操作人', width: 120, ellipsis: true, cell: (_h: any, { row }: any) => userCell(row as OperationLogEntry) },
+  { colKey: 'platform', title: '平台', width: 110, cell: (_h: any, { row }: any) => platformTag((row as OperationLogEntry).platform) },
+  { colKey: 'device', title: '设备', width: 140, ellipsis: true, cell: (_h: any, { row }: any) => deviceCell(row as OperationLogEntry) },
+]
+
 function formatTime(ts: number): string {
   const date = new Date(ts * 1000)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-function operationMeta(operation: OperationLogEntry['operation']): { label: string; type: 'success' | 'warning' | 'danger' | 'primary' } {
+// operation 单元格渲染（用 t-tag）
+function operationTag(operation: OperationLogEntry['operation']) {
+  const meta = operationMeta(operation)
+  return h('span', { class: 'op-tag' }, meta.label)
+}
+
+// 操作人单元格：匿名用户显示斜体灰色
+function userCell(row: OperationLogEntry) {
+  const user = row.user || '匿名用户'
+  const isAnon = user === '匿名用户'
+  return h('span', { class: isAnon ? 'user-anonymous' : 'user-normal' }, user)
+}
+
+// 平台单元格：彩色标签
+function platformTag(platform: string) {
+  const meta = platformMeta(platform)
+  return h('span', { class: `platform-tag platform-${meta.key}` }, meta.label)
+}
+
+function deviceCell(row: OperationLogEntry) {
+  const device = row.device || ''
+  if (!device) return h('span', '-')
+  const short = device.length > 24 ? device.slice(0, 12) + '…' + device.slice(-8) : device
+  return h('span', { title: device }, short)
+}
+
+function operationMeta(operation: OperationLogEntry['operation']): { label: string; theme: 'success' | 'warning' | 'danger' | 'primary' } {
   switch (operation) {
-    case 'add': return { label: '新增', type: 'success' }
-    case 'update': return { label: '修改', type: 'warning' }
-    case 'delete': return { label: '删除', type: 'danger' }
-    case 'import': return { label: '导入', type: 'primary' }
-    default: return { label: operation, type: 'primary' }
+    case 'add': return { label: '新增', theme: 'success' }
+    case 'update': return { label: '修改', theme: 'warning' }
+    case 'delete': return { label: '删除', theme: 'danger' }
+    case 'import': return { label: '导入', theme: 'primary' }
+    default: return { label: operation, theme: 'primary' }
   }
 }
-
-function platformLabel(platform: string): string {
+function platformMeta(platform: string): { key: string; label: string } {
   const map: Record<string, string> = {
-    '桌面': '桌面',
-    '浏览器': '浏览器',
-    'Web': 'Web',
-    'PWA': 'PWA',
-    'Android': 'Android',
-    'iOS': 'iOS',
+    '桌面': 'desktop',
+    '浏览器': 'browser',
+    'Web': 'web',
+    'PWA': 'web',
+    'Web(PWA)': 'web',
+    'Android': 'android',
+    'iOS': 'ios',
   }
-  return map[platform] || platform || '未知'
-}
-
-function platformTagType(platform: string): 'success' | 'warning' | 'danger' | 'primary' | 'info' {
-  switch (platform) {
-    case '桌面': return 'primary'
-    case '浏览器': return 'info'
-    case 'Web':
-    case 'PWA': return 'success'
-    case 'Android': return 'warning'
-    case 'iOS': return 'danger'
-    default: return 'info'
-  }
-}
-
-function onPageChange() {
-  // 分页状态已由 v-model 维护，无需额外处理
+  const key = map[platform] || 'other'
+  const label = platform || '未知'
+  return { key, label }
 }
 
 function applyFilters() {
   currentPage.value = 1
+}
+
+function onPageChange() {
+  // 分页状态已由 v-model 维护，无需额外处理
 }
 
 async function loadLogs() {
@@ -190,7 +199,7 @@ async function loadLogs() {
     allLogs.value = result.items
     total.value = result.total
   } catch (error) {
-    ElMessage.error('加载操作日志失败')
+    MessagePlugin.error('加载操作日志失败')
     console.error('加载操作日志失败', error)
   } finally {
     loading.value = false
@@ -199,20 +208,26 @@ async function loadLogs() {
 
 async function handleClear() {
   try {
-    await ElMessageBox.confirm(
-      '确定清空全部操作日志？此操作不可恢复。',
-      '清空操作日志',
-      { type: 'warning', confirmButtonText: '清空', cancelButtonText: '取消' },
-    )
+    await new Promise<void>((resolve, reject) => {
+      const instance = DialogPlugin.confirm({
+        header: '清空操作日志',
+        body: '确定清空全部操作日志？此操作不可恢复。',
+        theme: 'warning',
+        confirmBtn: '清空',
+        cancelBtn: '取消',
+        onConfirm: () => { instance.destroy(); resolve() },
+        onClose: () => { instance.destroy(); reject('cancel') },
+      })
+    })
   } catch {
     return
   }
   try {
     await operationLogApi.clear()
-    ElMessage.success('操作日志已清空')
+    MessagePlugin.success('操作日志已清空')
     loadLogs()
   } catch (error) {
-    ElMessage.error('清空操作日志失败')
+    MessagePlugin.error('清空操作日志失败')
     console.error('清空操作日志失败', error)
   }
 }
@@ -242,6 +257,7 @@ onMounted(loadLogs)
   gap: 12px;
   margin-bottom: 12px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .log-count {
@@ -254,7 +270,10 @@ onMounted(loadLogs)
   min-height: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 .log-footer {
@@ -276,8 +295,39 @@ onMounted(loadLogs)
   font-size: 12px;
 }
 
-.is-anonymous {
+.user-anonymous {
   color: var(--text-muted);
   font-style: italic;
 }
+
+.user-normal {
+  color: var(--text-primary);
+}
+
+.platform-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  border: 1px solid transparent;
+}
+
+.platform-desktop { color: #0052d9; background: rgba(0, 82, 217, 0.08); border-color: rgba(0, 82, 217, 0.3); }
+.platform-browser { color: #666; background: rgba(0, 0, 0, 0.05); border-color: rgba(0, 0, 0, 0.1); }
+.platform-web { color: #00a870; background: rgba(0, 168, 112, 0.08); border-color: rgba(0, 168, 112, 0.3); }
+.platform-android { color: #d5911a; background: rgba(213, 145, 26, 0.08); border-color: rgba(213, 145, 26, 0.3); }
+.platform-ios { color: #e34d59; background: rgba(227, 77, 89, 0.08); border-color: rgba(227, 77, 89, 0.3); }
+.platform-other { color: var(--text-muted); background: rgba(0, 0, 0, 0.04); border-color: rgba(0, 0, 0, 0.08); }
+
+:deep(.op-tag) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
 </style>

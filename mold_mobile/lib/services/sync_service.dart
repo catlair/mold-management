@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db_service.dart';
-import 'error_log.dart';
 import 'supabase_client.dart';
 import 'supabase_config.dart';
 
@@ -52,7 +51,8 @@ class SyncService extends ChangeNotifier {
     String? latest;
     for (final row in rows) {
       final value = row['updated_at'];
-      if (value != null && value.isNotEmpty &&
+      if (value != null &&
+          value.isNotEmpty &&
           (latest == null || value.compareTo(latest) > 0)) {
         latest = value;
       }
@@ -75,8 +75,10 @@ class SyncService extends ChangeNotifier {
     if (message.contains('ClientException')) return true;
     if (message.contains('HttpException')) return true;
     if (message.contains('handshake')) return true;
-    if (message.contains('500') || message.contains('502') ||
-        message.contains('503') || message.contains('504')) {
+    if (message.contains('500') ||
+        message.contains('502') ||
+        message.contains('503') ||
+        message.contains('504')) {
       return true;
     }
     // PGRST301 连接池耗尽 / 网络瞬时失败
@@ -153,7 +155,7 @@ class SyncService extends ChangeNotifier {
     final progress = onProgress;
     // 整体重试：瞬时网络错误（抖动/超时/5xx）自动整轮重试，最多 3 次。
     // 避免「某张表偶发拉取失败 → 整次同步失败 → 水位不推进 → 每次都要手动重试」。
-    var lastError;
+    Object? lastError;
     for (var attempt = 0; attempt < 3; attempt++) {
       try {
         return await _doSync(cred, progress, force);
@@ -162,8 +164,7 @@ class SyncService extends ChangeNotifier {
         // 仅瞬时错误重试；鉴权/业务错误直接抛出。
         if (!_isRetryableError(e) && !_isClockSkewError(e)) rethrow;
         if (attempt < 2) {
-          await Future<void>.delayed(
-              Duration(seconds: 2 + attempt * 3));
+          await Future<void>.delayed(Duration(seconds: 2 + attempt * 3));
         }
       }
     }
@@ -192,8 +193,8 @@ class SyncService extends ChangeNotifier {
       for (final name in sheetNames)
         name: sp.getString(_watermarkKey(name)) ?? legacyWatermark,
     };
-    final incremental = watermarks.values.every(
-        (value) => value != null && value.isNotEmpty);
+    final incremental =
+        watermarks.values.every((value) => value != null && value.isNotEmpty);
 
     // 确保本地库已打开（io 端自动创建缺失的数据库文件；Web 端直接打开 IndexedDB）。
     if (!DbService.instance.isOpen) {
@@ -203,8 +204,7 @@ class SyncService extends ChangeNotifier {
     await DbService.instance.backupLocalDb(keep: 10);
 
     progress?.call(
-        force ? '清空本地并全量拉取云端…'
-              : (incremental ? '增量拉取云端变更…' : '拉取云端数据…'));
+        force ? '清空本地并全量拉取云端…' : (incremental ? '增量拉取云端变更…' : '拉取云端数据…'));
     var total = 0;
     final counts = <String, int>{};
     final nextWatermarks = <String, String>{
@@ -220,8 +220,7 @@ class SyncService extends ChangeNotifier {
         dataByCn[name] = rows;
         counts[name] = rows.length;
         total += rows.length;
-        nextWatermarks[name] =
-            _maxUpdatedAt(rows) ?? _kEmptyTableWatermark;
+        nextWatermarks[name] = _maxUpdatedAt(rows) ?? _kEmptyTableWatermark;
       }
       await DbService.instance.importSupabaseData(dataByCn);
     } else {

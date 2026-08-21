@@ -8,8 +8,8 @@
 /// 因此一次 reload 即可彻底绕开浏览器对已加载旧 JS 的缓存，应用最新前端。
 library;
 
-import 'dart:html' as html;
+import 'package:web/web.dart' as web;
 
 void forceRefreshPage() {
-  html.window.location.reload();
+  web.window.location.reload();
 }

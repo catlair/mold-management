@@ -6,32 +6,34 @@
     </header>
 
     <section class="global-config">
-      <el-form :inline="true" class="config-form">
-        <el-form-item label="公司代码">
-          <el-input v-model="companyCode" style="width: 140px" placeholder="如 02001" />
-        </el-form-item>
-        <el-form-item label="公司名">
-          <el-input v-model="companyName" style="width: 220px" placeholder="如 重庆超艺贸易有限公司" />
-        </el-form-item>
-        <el-form-item class="form-actions">
-          <el-button @click="handlePrint" type="primary" :loading="printing">打印</el-button>
-          <el-button @click="resetForm" plain>清空</el-button>
-        </el-form-item>
-      </el-form>
+      <div class="config-form">
+        <div class="config-item">
+          <label class="field-label">公司代码</label>
+          <t-input v-model="companyCode" style="width: 140px" placeholder="如 02001" />
+        </div>
+        <div class="config-item">
+          <label class="field-label">公司名</label>
+          <t-input v-model="companyName" style="width: 220px" placeholder="如 重庆超艺贸易有限公司" />
+        </div>
+        <div class="form-actions">
+          <t-button @click="handlePrint" theme="primary" :loading="printing">打印</t-button>
+          <t-button @click="resetForm" variant="outline">清空</t-button>
+        </div>
+      </div>
     </section>
 
     <section class="rows-editor">
       <div class="editor-toolbar">
         <span class="editor-title">标签数据</span>
         <div class="toolbar-actions">
-          <el-button @click="openPresetDialog(-1)" type="success" plain size="small">
-            <el-icon><FolderOpened /></el-icon>
+          <t-button @click="openPresetDialog(-1)" theme="success" variant="outline" size="small">
+            <template #icon><t-icon name="folder-open" /></template>
             从模板新增
-          </el-button>
-          <el-button @click="addRow" type="primary" plain size="small">
-            <el-icon><Plus /></el-icon>
+          </t-button>
+          <t-button @click="addRow" theme="primary" variant="outline" size="small">
+            <template #icon><t-icon name="add" /></template>
             新增标签
-          </el-button>
+          </t-button>
         </div>
       </div>
 
@@ -39,73 +41,74 @@
         <div class="card-head">
           <span class="card-index">标签 {{ rIndex + 1 }}</span>
           <div class="card-actions">
-            <el-button @click="openPresetDialog(rIndex)" type="primary" plain size="small">
-              <el-icon><FolderOpened /></el-icon>
+            <t-button @click="openPresetDialog(rIndex)" theme="primary" variant="outline" size="small">
+              <template #icon><t-icon name="folder-open" /></template>
               从模板填充
-            </el-button>
-            <el-button @click="removeRow(rIndex)" type="danger" plain size="small" :disabled="rows.length <= 1">
-              <el-icon><Delete /></el-icon>
+            </t-button>
+            <t-button @click="removeRow(rIndex)" theme="danger" variant="outline" size="small" :disabled="rows.length <= 1">
+              <template #icon><t-icon name="delete" /></template>
               删除
-            </el-button>
+            </t-button>
           </div>
         </div>
         <div class="card-body">
           <div class="field-row field-row-full">
             <label class="field-label">名称及规格</label>
-            <el-input v-model="row.name_spec" placeholder="如 十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
+            <t-input v-model="row.name_spec" placeholder="如 十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">品号</label>
-            <el-input v-model="row.repo_no" placeholder="如 CHCQP00264" size="small" />
+            <t-input v-model="row.repo_no" placeholder="如 CHCQP00264" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">生产批号</label>
-            <el-input v-model="row.batch_no" placeholder="如 20260702" size="small" />
+            <t-input v-model="row.batch_no" placeholder="如 20260702" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">最小包装数量</label>
             <div class="input-with-unit">
-              <el-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="small" controls-position="right" class="num-input" />
+              <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="small" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">内包装数量</label>
             <div class="input-with-unit">
-              <el-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="small" controls-position="right" class="num-input" />
-              <el-input v-model="row.inner_pack_unit" placeholder="袋" size="small" style="width: 56px" />
+              <t-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="small" :theme="'column'" class="num-input" />
+              <t-input v-model="row.inner_pack_unit" placeholder="袋" size="small" style="width: 56px" />
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">包装数量</label>
             <div class="input-with-unit">
-              <el-input-number v-model="row.pack_qty" :min="0" :step="500" size="small" controls-position="right" class="num-input" />
+              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="small" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">打印数量</label>
-            <el-input-number v-model="row.qty" :min="1" :max="999" size="small" controls-position="right" class="num-input" />
+            <t-input-number v-model="row.qty" :min="1" :max="999" size="small" :theme="'column'" class="num-input" />
           </div>
         </div>
       </div>
     </section>
 
     <!-- 产品模板选择对话框 -->
-    <el-dialog
-      v-model="presetDialogVisible"
-      :title="presetTargetIndex === -1 ? '从模板新增标签' : `为「标签 ${presetTargetIndex + 1}」填充模板`"
-      width="560px"
-      destroy-on-close
+    <t-dialog
+      v-model:visible="presetDialogVisible"
+      :header="presetTargetIndex === -1 ? '从模板新增标签' : `为「标签 ${presetTargetIndex + 1}」填充模板`"
+      width="min(92vw, 560px)"
     >
       <div class="preset-dialog-body">
-        <el-input
+        <t-input
           v-model="presetKeyword"
           placeholder="输入产品名称 / 品号 / 规格关键字搜索"
           clearable
           size="large"
           class="preset-search"
-        />
+        >
+          <template #prefix-icon><t-icon name="search" /></template>
+        </t-input>
         <div class="preset-list">
           <div
             v-for="(p, i) in filteredPresets"
@@ -125,9 +128,9 @@
         </div>
       </div>
       <template #footer>
-        <el-button @click="presetDialogVisible = false">取消</el-button>
+        <t-button @click="presetDialogVisible = false">取消</t-button>
       </template>
-    </el-dialog>
+    </t-dialog>
 
     <!-- 打印预览区（A4 每页 10 标签 5×2） -->
     <section class="print-preview">
@@ -138,6 +141,7 @@
             <div v-if="slotIndex(row * 2 - 2)! < page.length" class="preview-label">
               <img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 2)!]!)" alt="二维码" />
               <table>
+                <tbody>
                 <tr>
                   <td class="p-a">名称及规格</td>
                   <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.name_spec }}</td>
@@ -149,12 +153,14 @@
                 <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_unit || '袋' }}）</td></tr>
                 <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 2)!]!.pack_qty }}PCS</td></tr>
                 <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
+                </tbody>
               </table>
             </div>
             <div v-else class="preview-label empty"></div>
             <div v-if="slotIndex(row * 2 - 1)! < page.length" class="preview-label">
               <img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 1)!]!)" alt="二维码" />
               <table>
+                <tbody>
                 <tr>
                   <td class="p-a">名称及规格</td>
                   <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.name_spec }}</td>
@@ -166,6 +172,7 @@
                 <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_unit || '袋' }}）</td></tr>
                 <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 1)!]!.pack_qty }}PCS</td></tr>
                 <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
+                </tbody>
               </table>
             </div>
             <div v-else class="preview-label empty"></div>
@@ -178,7 +185,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
 import QRCode from 'qrcode'
 import presetsData from './box_label_presets.json'
 
@@ -261,34 +268,8 @@ function blankRow(): BoxLabelRow {
 
 const rows = reactive<BoxLabelRow[]>(
   persisted?.rows && persisted.rows.length > 0
-    ? persisted.rows.map(r => ({ ...r, qty: r.qty ?? 1 }))
+    ? persisted.rows.map(r => ({ ...blankRow(), ...r, qty: r.qty ?? 1 }))
     : [blankRow()]
-)
-
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-watch(
-  () => rows.map(r => qrContent(r)),
-  () => {
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            companyCode: companyCode.value,
-            companyName: companyName.value,
-            rows: rows.map(r => ({ ...r })),
-          })
-        )
-      } catch {
-        /* ignore quota */
-      }
-    }, 300)
-    for (let i = 0; i < rows.length; i++) {
-      void generateQr(rows[i])
-    }
-  },
-  { immediate: true }
 )
 
 function addRow() {
@@ -296,7 +277,7 @@ function addRow() {
 }
 function removeRow(index: number) {
   if (rows.length <= 1) {
-    ElMessage.warning('至少保留一行')
+    MessagePlugin.warning('至少保留一行')
     return
   }
   rows.splice(index, 1)
@@ -305,7 +286,7 @@ function resetForm() {
   rows.splice(0, rows.length, blankRow())
   companyCode.value = '02001'
   companyName.value = '重庆超艺贸易有限公司'
-  ElMessage.success('已清空')
+  MessagePlugin.success('已清空')
 }
 
 const presetDialogVisible = ref(false)
@@ -353,15 +334,15 @@ function confirmPreset(presetIndex: number) {
   }
   fillRowFromPreset(targetRow, preset)
   presetDialogVisible.value = false
-  ElMessage.success(`已填充：${preset.name_spec}`)
+  MessagePlugin.success(`已填充：${preset.name_spec}`)
 }
 
 function compactBatch(no: string): string {
-  return no.trim().replace(/[-/]/g, '')
+  return String(no ?? '').trim().replace(/[-/]/g, '')
 }
 
 function qrContent(r: BoxLabelRow): string {
-  return `${companyCode.value.trim()}-${r.repo_no.trim()}-${compactBatch(r.batch_no)}-${r.pack_qty}`
+  return `${String(companyCode.value ?? '').trim()}-${String(r.repo_no ?? '').trim()}-${compactBatch(r.batch_no)}-${r.pack_qty ?? ''}`
 }
 
 const qrMap = shallowRef(new Map<BoxLabelRow, string>())
@@ -389,6 +370,36 @@ async function generateQr(row: BoxLabelRow) {
   }
 }
 
+// 注意：此 watch 必须在 qrContent / generateQr / qrMap 全部定义之后声明，
+// 因为 { immediate: true } 会在 setup 同步阶段立即执行，若 qrMap 尚未初始化
+// 会触发 TDZ（ReferenceError: Cannot access 'qrMap' before initialization），
+// 导致 BoxLabel 组件挂载失败、整个应用布局被破坏。
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => rows.map(r => qrContent(r)),
+  () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            companyCode: companyCode.value,
+            companyName: companyName.value,
+            rows: rows.map(r => ({ ...r })),
+          })
+        )
+      } catch {
+        /* ignore quota */
+      }
+    }, 300)
+    for (let i = 0; i < rows.length; i++) {
+      void generateQr(rows[i])
+    }
+  },
+  { immediate: true }
+)
+
 const printGroups = computed(() => {
   // 按每行 qty 数量展开
   const expanded: BoxLabelRow[] = []
@@ -415,12 +426,12 @@ const printing = ref(false)
 
 async function handlePrint() {
   if (rows.length === 0) {
-    ElMessage.warning('请添加标签数据')
+    MessagePlugin.warning('请添加标签数据')
     return
   }
   const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.batch_no || !r.pack_qty)
   if (invalid >= 0) {
-    ElMessage.warning(`第 ${invalid + 1} 行：名称/品号/批号/包装数量不能为空`)
+    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/批号/包装数量不能为空`)
     return
   }
   printing.value = true
@@ -444,7 +455,7 @@ async function handlePrint() {
     iframe.contentWindow!.print()
     setTimeout(() => iframe.remove(), 500)
   } catch (error) {
-    ElMessage.error('打印失败：' + (error instanceof Error ? error.message : String(error)))
+    MessagePlugin.error('打印失败：' + (error instanceof Error ? error.message : String(error)))
   } finally {
     printing.value = false
   }
@@ -529,6 +540,7 @@ function buildPrintHtml(): string {
           <div class="label">
             <img class="qr-img" src="${qr}" alt="" />
             <table>
+              <tbody>
               <tr>
                 <td class="a">名称及规格</td>
                 <td class="bc name-val" colspan="2">${escapeHtml(r.name_spec)}</td>
@@ -540,6 +552,7 @@ function buildPrintHtml(): string {
               <tr><td class="a">内包装数量</td><td class="bc" colspan="2">${r.inner_pack_qty}（${escapeHtml(r.inner_pack_unit || '袋')}）</td></tr>
               <tr><td class="a">包装数量</td><td class="pack" colspan="3">${r.pack_qty}PCS</td></tr>
               <tr><td class="company" colspan="4">${escapeHtml(companyName.value)}</td></tr>
+              </tbody>
             </table>
           </div>`)
         } else {
@@ -567,7 +580,9 @@ function buildPrintHtml(): string {
 }
 .page-header h1 { margin: 0 0 6px; font-size: 22px; }
 .page-header .muted { margin: 0; color: var(--text-muted); font-size: 13px; }
-.config-form { background: var(--surface-muted); padding: 12px 16px; border-radius: 8px; }
+.config-form { background: var(--surface-muted); padding: 12px 16px; border-radius: 8px; display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.config-item { display: flex; flex-direction: column; gap: 4px; }
+.config-item .field-label { font-size: 12px; color: var(--text-muted); }
 .rows-editor { display: flex; flex-direction: column; gap: 12px; }
 .editor-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .toolbar-actions { display: flex; gap: 8px; }

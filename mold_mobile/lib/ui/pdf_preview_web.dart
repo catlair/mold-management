@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:html' as html;
 import 'dart:typed_data';
 import 'dart:ui_web';
 
 import 'package:flutter/material.dart';
+import 'package:web/web.dart' as web;
 
 import '../services/attachment_service.dart';
 import '../services/web_pdf.dart';
@@ -17,6 +17,7 @@ class PdfPreviewWebWidget extends StatefulWidget {
   final Widget errorFallback;
 
   const PdfPreviewWebWidget({
+    super.key,
     required this.url,
     this.thumbUrl = '',
     required this.loader,
@@ -32,13 +33,13 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
   Object? _error;
   static int _seq = 0;
   late final String _viewType;
-  late final html.DivElement _container;
+  late final web.HTMLDivElement _container;
 
   @override
   void initState() {
     super.initState();
     _viewType = 'pdfjs-view-${++_seq}';
-    _container = html.DivElement()
+    _container = web.HTMLDivElement()
       ..id = _viewType
       ..style.width = '100%'
       ..style.height = '100%'
@@ -121,19 +122,19 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
                   child: Container(
                     color: Colors.black54,
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
+                    child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const SizedBox(
+                        SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
+                              strokeWidth: 2, color: Colors.white),
                         ),
-                        const SizedBox(width: 8),
+                        SizedBox(width: 8),
                         Text('正在加载 PDF…',
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 12)),
+                            style:
+                                TextStyle(color: Colors.white, fontSize: 12)),
                       ],
                     ),
                   ),
@@ -144,7 +145,8 @@ class _PdfPreviewWebWidgetState extends State<PdfPreviewWebWidget> {
         if (!_ready && _error == null && widget.thumbUrl.isEmpty)
           Container(color: const Color(0xFF0f1729), child: widget.loader),
         if (_error != null)
-          Container(color: const Color(0xFF0f1729), child: widget.errorFallback),
+          Container(
+              color: const Color(0xFF0f1729), child: widget.errorFallback),
       ],
     );
   }

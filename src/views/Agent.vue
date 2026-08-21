@@ -3,95 +3,95 @@
     <div class="agent-header">
       <div>
         <div class="eyebrow">SYSTEM AGENT</div>
-        <h1><el-icon><MagicStick /></el-icon> AI 助手</h1>
+        <h1><t-icon name="chat-filled" /> AI 助手</h1>
         <p>用自然语言查找模具、库存与出入库记录；涉及系统变更时，先预览，再由你确认执行。</p>
       </div>
       <div class="agent-header-actions">
-        <el-button plain :disabled="loading" @click="uploadExcel"><el-icon><Upload /></el-icon> 上传 Excel 分析</el-button>
-        <el-button plain @click="openKnowledge"><el-icon><Collection /></el-icon> 知识库</el-button>
-        <el-button plain @click="configVisible = true"><el-icon><Setting /></el-icon> API 配置</el-button>
+        <t-button variant="outline" :disabled="loading" @click="uploadExcel"><t-icon name="upload" /> 上传 Excel 分析</t-button>
+        <t-button variant="outline" @click="openKnowledge"><t-icon name="folder" /> 知识库</t-button>
+        <t-button variant="outline" @click="configVisible = true"><t-icon name="setting" /> API 配置</t-button>
       </div>
     </div>
 
     <div class="agent-grid has-sidebar">
-      <el-card class="session-sidebar" shadow="never">
+      <t-card class="session-sidebar" :bordered="false">
         <div class="session-toolbar">
-          <el-button type="primary" size="small" class="new-session-btn" @click="newSession"><el-icon><Plus /></el-icon> 新对话</el-button>
+          <t-button theme="primary" size="small" class="new-session-btn" @click="newSession"><t-icon name="add" /> 新对话</t-button>
         </div>
         <div class="session-list">
           <div v-for="s in sortedSessions" :key="s.id" class="session-item" :class="{ 'is-active': s.id === activeSessionId }" @click="switchSession(s.id)">
             <template v-if="renamingId === s.id">
-              <el-input v-model="renameValue" size="small" @click.stop @keydown.enter="finishRename" @blur="finishRename" />
+              <t-input v-model="renameValue" size="small" @click.stop @keydown.enter="finishRename" @blur="finishRename" />
             </template>
             <template v-else>
               <span class="session-title" :title="s.title" @dblclick.stop="startRename(s)">{{ s.title }}</span>
-              <el-button size="small" text type="danger" class="session-del" @click.stop="removeSession(s.id)"><el-icon><Delete /></el-icon></el-button>
+              <t-button size="small" variant="text" theme="danger" class="session-del" @click.stop="removeSession(s.id)"><t-icon name="delete" /></t-button>
             </template>
           </div>
           <div v-if="sessions.length === 0" class="session-empty">暂无对话</div>
         </div>
         <div class="session-hint">双击标题可重命名</div>
-      </el-card>
-      <el-card class="chat-card" shadow="never">
+      </t-card>
+      <t-card class="chat-card" :bordered="false">
         <template #header>
           <div class="card-header">
-            <span><el-icon><ChatDotRound /></el-icon> 对话</span>
+            <span><t-icon name="chat" /> 对话</span>
             <div class="card-header-actions">
-              <el-tag v-if="pageContext" size="small" type="info" effect="plain" closable @close="pageContext = ''">
-                <el-icon><Pointer /></el-icon> {{ pageContext }}
-              </el-tag>
-              <el-tag size="small" :type="currentProfile && (currentProfile.apiKeyRequired === false || currentProfile.apiKeyConfigured) ? 'success' : 'warning'">
+              <t-tag v-if="pageContext" size="small" theme="info" variant="light" closable @close="pageContext = ''">
+                <t-icon name="cursor" /> {{ pageContext }}
+              </t-tag>
+              <t-tag size="small" :theme="currentProfile && (currentProfile.apiKeyRequired === false || currentProfile.apiKeyConfigured) ? 'success' : 'warning'">
                 {{ currentProfile ? `${profileLabel(currentProfile)} · ${currentProfile.model || '默认模型'}${currentProfile.apiKeyRequired === false ? ' · 免费' : ''}` : '未配置 AI' }}
-              </el-tag>
-              <el-button v-if="messages.length > 0" size="small" text type="danger" @click="clearChat"><el-icon><Delete /></el-icon> 清空对话</el-button>
+              </t-tag>
+              <t-button v-if="messages.length > 0" size="small" variant="text" theme="danger" @click="clearChat"><t-icon name="delete" /> 清空对话</t-button>
             </div>
           </div>
         </template>
         <div ref="messagesRef" class="messages">
           <div v-if="messages.length === 0" class="empty-chat">
-            <el-icon :size="42"><MagicStick /></el-icon>
+            <t-icon name="chat-filled" :size="42" />
             <strong>从一个问题开始</strong>
             <span>例如：找出库存低于安全库存的冲头</span>
             <div class="suggestions">
-              <el-button v-for="item in suggestions" :key="item" size="small" plain @click="askSuggestion(item)">{{ item }}</el-button>
+              <t-button v-for="item in suggestions" :key="item" size="small" variant="outline" @click="askSuggestion(item)">{{ item }}</t-button>
             </div>
           </div>
           <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role">
-            <div class="message-avatar"><el-icon><User v-if="message.role === 'user'" /><MagicStick v-else /></el-icon></div>
+            <div class="message-avatar"><t-icon :name="message.role === 'user' ? 'user' : 'chat-filled'" /></div>
             <div class="message-bubble">
               <details v-if="message.reasoning" class="reasoning-block">
-                <summary><el-icon><MagicStick /></el-icon> 思考过程</summary>
+                <summary><t-icon name="chat-filled" /> 思考过程</summary>
                 <div class="reasoning-text">{{ message.reasoning }}</div>
               </details>
               <div class="message-text" v-html="renderMarkdown(message.content)"></div>
               <div v-for="(change, index) in message.changes" :key="`${message.id}-${index}`" class="change-card">
-                <div class="change-title"><el-icon><EditPen /></el-icon> 检测到待确认变更</div>
-                <el-descriptions :column="1" size="small" border>
-                  <el-descriptions-item label="操作">{{ operationLabel(change.operation) }}</el-descriptions-item>
-                  <el-descriptions-item label="数据表">{{ tableLabel(change) }}</el-descriptions-item>
-                  <el-descriptions-item v-if="change.id" label="记录 ID">{{ change.id }}</el-descriptions-item>
-                  <el-descriptions-item label="字段变更">
+                <div class="change-title"><t-icon name="edit" /> 检测到待确认变更</div>
+                <t-descriptions :column="1" size="small" border>
+                  <t-descriptions-item label="操作">{{ operationLabel(change.operation) }}</t-descriptions-item>
+                  <t-descriptions-item label="数据表">{{ tableLabel(change) }}</t-descriptions-item>
+                  <t-descriptions-item v-if="change.id" label="记录 ID">{{ change.id }}</t-descriptions-item>
+                  <t-descriptions-item label="字段变更">
                     <div v-for="(value, key) in change.fields" :key="key" class="field-change">
                       <span>{{ key }}</span><b>{{ String(value) }}</b>
                     </div>
-                  </el-descriptions-item>
-                </el-descriptions>
-                <el-alert title="执行前会自动备份；删除还需要系统删除权限。" type="warning" :closable="false" show-icon />
+                  </t-descriptions-item>
+                </t-descriptions>
+                <t-alert title="执行前会自动备份；删除还需要系统删除权限。" theme="warning" :close-btn="false" />
                 <div class="change-actions">
-                  <el-button type="primary" size="small" :loading="applyingId === `${message.id}-${index}`" @click="applyChange(message, change, index)">确认并执行</el-button>
-                  <el-button size="small" @click="discardChange(message, change, index)">取消</el-button>
+                  <t-button theme="primary" size="small" :loading="applyingId === `${message.id}-${index}`" @click="applyChange(message, change, index)">确认并执行</t-button>
+                  <t-button size="small" @click="discardChange(message, change, index)">取消</t-button>
                 </div>
               </div>
               <div v-if="message.role === 'assistant'" class="message-actions">
-                <el-button size="small" text type="primary" :disabled="loading" @click="retryMessage(message)"><el-icon><RefreshRight /></el-icon> 重新生成</el-button>
+                <t-button size="small" variant="text" theme="primary" :disabled="loading" @click="retryMessage(message)"><t-icon name="refresh" /> 重新生成</t-button>
               </div>
             </div>
           </div>
           <div v-if="loading" class="message-row assistant">
-            <div class="message-avatar"><el-icon><MagicStick /></el-icon></div>
+            <div class="message-avatar"><t-icon name="chat-filled" /></div>
             <div class="message-bubble">
               <div v-if="streamReasoning" class="reasoning-live">
-                <div class="reasoning-live-title"><el-icon><MagicStick /></el-icon> 思考过程</div>
+                <div class="reasoning-live-title"><t-icon name="chat-filled" /> 思考过程</div>
                 <div class="reasoning-text">{{ streamReasoning }}</div>
               </div>
               <div v-if="streamText" class="stream-text" v-html="renderMarkdown(streamText)"></div>
@@ -100,107 +100,106 @@
           </div>
         </div>
         <div class="composer">
-          <el-input v-model="question" type="textarea" :rows="3" resize="none" maxlength="1000" show-word-limit placeholder="描述你要查找或更改的内容…" @keydown.enter.exact.prevent="send" />
-          <div class="composer-footer"><span>Enter 发送 · AI 只会访问业务数据，不会读取 API Key</span><el-button type="primary" :loading="loading" :disabled="!question.trim()" @click="send"><el-icon><Promotion /></el-icon> 发送</el-button></div>
+          <t-textarea v-model="question" :autosize="{ minRows: 3 }" maxlength="1000" show-limit-number placeholder="描述你要查找或更改的内容…" @keydown.enter.exact.prevent="send" />
+          <div class="composer-footer"><span>Enter 发送 · AI 只会访问业务数据，不会读取 API Key</span><t-button theme="primary" :loading="loading" :disabled="!question.trim()" @click="send"><t-icon name="send" /> 发送</t-button></div>
         </div>
-      </el-card>
+      </t-card>
     </div>
 
-    <el-dialog v-model="configVisible" title="AI 服务配置（可添加多份，自主切换）" width="720px" :close-on-click-modal="false">
+    <t-dialog v-model:visible="configVisible" :header="'AI 服务配置（可添加多份，自主切换）'" width="min(92vw, 720px)" :close-on-overlay-click="false">
       <div class="profile-list">
         <div v-for="p in profiles" :key="p.id" class="profile-item" :class="{ 'is-active': p.id === active }">
           <div class="profile-main">
             <span class="profile-name">{{ profileLabel(p) }}</span>
-            <el-tag size="small" :type="p.kind === 'builtin' ? 'primary' : 'warning'" effect="plain">{{ p.kind === 'builtin' ? '内置' : '自定义' }}</el-tag>
-            <el-tag v-if="p.id === active" size="small" type="success" effect="dark">当前启用</el-tag>
+            <t-tag size="small" :theme="p.kind === 'builtin' ? 'primary' : 'warning'" variant="light">{{ p.kind === 'builtin' ? '内置' : '自定义' }}</t-tag>
+            <t-tag v-if="p.id === active" size="small" theme="success" variant="dark">当前启用</t-tag>
           </div>
           <div class="profile-meta">
             {{ p.kind === 'builtin' ? builtinLabel(p.provider) : (p.format === 'cc' ? 'Anthropic 格式' : 'OpenAI 格式') }} · {{ p.model || '默认模型' }} · {{ profileKeyText(p) }}
           </div>
           <div class="profile-actions">
-            <el-button size="small" type="primary" plain :disabled="p.id === active" @click="activateProfile(p.id)">启用</el-button>
-            <el-button size="small" @click="openEdit(p)">编辑</el-button>
-            <el-button size="small" type="danger" plain :disabled="profiles.length <= 1" @click="removeProfile(p.id)">删除</el-button>
+            <t-button size="small" theme="primary" variant="outline" :disabled="p.id === active" @click="activateProfile(p.id)">启用</t-button>
+            <t-button size="small" @click="openEdit(p)">编辑</t-button>
+            <t-button size="small" theme="danger" variant="outline" :disabled="profiles.length <= 1" @click="removeProfile(p.id)">删除</t-button>
           </div>
         </div>
         <div v-if="profiles.length === 0" class="profile-empty">尚未添加任何 AI 配置，点击下方按钮添加。</div>
-        <el-button type="primary" plain class="add-profile-btn" @click="openAdd"><el-icon><Plus /></el-icon> 添加配置</el-button>
+        <t-button theme="primary" variant="outline" class="add-profile-btn" @click="openAdd"><t-icon name="add" /> 添加配置</t-button>
       </div>
 
-      <template #footer><el-button @click="configVisible = false">关闭</el-button></template>
-    </el-dialog>
+      <template #footer><t-button @click="configVisible = false">关闭</t-button></template>
+    </t-dialog>
 
-    <el-dialog v-model="editVisible" :title="editingId ? '编辑 AI 配置' : '添加 AI 配置'" width="560px" :close-on-click-modal="false">
-      <el-form label-width="100px" class="config-form">
-        <el-form-item label="配置名称"><el-input v-model="editForm.name" maxlength="40" placeholder="如：opencode Zen 主力（可留空自动命名）" /></el-form-item>
-        <el-form-item label="配置类型">
-          <el-radio-group v-model="editForm.kind" @change="onKindChange">
-            <el-radio value="builtin">内置服务商</el-radio>
-            <el-radio value="custom">自定义接口</el-radio>
-          </el-radio-group>
-        </el-form-item>
+    <t-dialog v-model:visible="editVisible" :header="editingId ? '编辑 AI 配置' : '添加 AI 配置'" width="min(92vw, 560px)" :close-on-overlay-click="false">
+      <t-form label-width="100px" class="config-form">
+        <t-form-item label="配置名称"><t-input v-model="editForm.name" maxlength="40" placeholder="如：opencode Zen 主力（可留空自动命名）" /></t-form-item>
+        <t-form-item label="配置类型">
+          <t-radio-group v-model="editForm.kind" @change="onKindChange">
+            <t-radio value="builtin">内置服务商</t-radio>
+            <t-radio value="custom">自定义接口</t-radio>
+          </t-radio-group>
+        </t-form-item>
         <template v-if="editForm.kind === 'builtin'">
-          <el-form-item label="服务商">
-            <el-select v-model="editForm.provider" @change="onBuiltinChange">
-              <el-option v-for="b in builtins" :key="b.value" :label="b.label" :value="b.value" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="模型名称">
-            <el-select v-if="editForm.provider.startsWith('opencode-zen')" v-model="editForm.model" filterable default-first-option placeholder="选择 OpenCode Zen 模型">
-              <el-option v-for="m in currentZenModels" :key="m.id" :label="`${m.label} · ${m.id}`" :value="m.id">
+          <t-form-item label="服务商">
+            <t-select v-model="editForm.provider" @change="onBuiltinChange">
+              <t-option v-for="b in builtins" :key="b.value" :label="b.label" :value="b.value" />
+            </t-select>
+          </t-form-item>
+          <t-form-item label="模型名称">
+            <t-select v-if="editForm.provider.startsWith('opencode-zen')" v-model="editForm.model" filterable creatable placeholder="选择 OpenCode Zen 模型">
+              <t-option v-for="m in currentZenModels" :key="m.id" :label="`${m.label} · ${m.id}`" :value="m.id">
                 <span>{{ m.label }}</span>
                 <span class="model-id">{{ m.id }}</span>
-              </el-option>
-            </el-select>
-            <el-input v-else v-model="editForm.model" :placeholder="`默认 ${builtinDefaultModel(editForm.provider)}，可修改`" />
-          </el-form-item>
-          <el-alert
+              </t-option>
+            </t-select>
+            <t-input v-else v-model="editForm.model" :placeholder="`默认 ${builtinDefaultModel(editForm.provider)}，可修改`" />
+          </t-form-item>
+          <t-alert
             v-if="!builtinNeedsKey(editForm.provider)"
             :title="`${builtinLabel(editForm.provider)} 为免费服务，无需 API Key，直接选择模型即可使用。`"
-            type="success"
-            :closable="false"
-            show-icon
+            theme="success"
+            :close-btn="false"
             class="provider-alert"
           />
-          <el-alert v-else :title="`${builtinLabel(editForm.provider)} 已内置接口，只需填写 API Key。`" type="success" :closable="false" show-icon class="provider-alert" />
+          <t-alert v-else :title="`${builtinLabel(editForm.provider)} 已内置接口，只需填写 API Key。`" theme="success" :close-btn="false" class="provider-alert" />
         </template>
         <template v-else>
-          <el-form-item label="接口格式">
-            <el-select v-model="editForm.format">
-              <el-option label="OpenAI 兼容" value="openai" />
-              <el-option label="Anthropic 兼容" value="cc" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="API 地址"><el-input v-model="editForm.endpoint" placeholder="https://api.example.com/v1 或 …/v1/messages" /></el-form-item>
-          <el-form-item label="模型名称"><el-input v-model="editForm.model" placeholder="服务端支持的模型代码" /></el-form-item>
+          <t-form-item label="接口格式">
+            <t-select v-model="editForm.format">
+              <t-option label="OpenAI 兼容" value="openai" />
+              <t-option label="Anthropic 兼容" value="cc" />
+            </t-select>
+          </t-form-item>
+          <t-form-item label="API 地址"><t-input v-model="editForm.endpoint" placeholder="https://api.example.com/v1 或 …/v1/messages" /></t-form-item>
+          <t-form-item label="模型名称"><t-input v-model="editForm.model" placeholder="服务端支持的模型代码" /></t-form-item>
         </template>
-        <el-form-item v-if="editForm.kind === 'custom' || builtinNeedsKey(editForm.provider)" label="API Key"><el-input v-model="editForm.apiKey" type="password" show-password autocomplete="new-password" :placeholder="editingKeyConfigured ? '已配置，留空保持不变' : '请输入该配置的 API Key'" /></el-form-item>
-        <el-form-item v-else label="API Key">
+        <t-form-item v-if="editForm.kind === 'custom' || builtinNeedsKey(editForm.provider)" label="API Key"><t-input v-model="editForm.apiKey" type="password" autocomplete="new-password" :placeholder="editingKeyConfigured ? '已配置，留空保持不变' : '请输入该配置的 API Key'" /></t-form-item>
+        <t-form-item v-else label="API Key">
           <span class="free-key-hint">免费服务，无需 API Key</span>
-        </el-form-item>
-      </el-form>
-      <template #footer><el-button @click="editVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button></template>
-    </el-dialog>
+        </t-form-item>
+      </t-form>
+      <template #footer><t-button @click="editVisible = false">取消</t-button><t-button theme="primary" :loading="saving" @click="saveEdit">保存</t-button></template>
+    </t-dialog>
 
     <!-- 知识库弹窗：功能说明保留在源码注释（本段），界面只呈现简洁用户文案，不展示实现细节（同步/跨电脑等内部机制） -->
-    <el-dialog v-model="knowledgeVisible" title="AI 知识库" width="640px" :close-on-click-modal="false">
+    <t-dialog v-model:visible="knowledgeVisible" :header="'AI 知识库'" width="min(92vw, 640px)" :close-on-overlay-click="false">
       <div class="knowledge-list">
         <div v-for="(item, index) in knowledgeItems" :key="index" class="knowledge-item">
           <span class="knowledge-idx">{{ index + 1 }}</span>
           <span class="knowledge-text">{{ item }}</span>
-          <el-button size="small" text type="danger" @click="removeKnowledge(index)"><el-icon><Delete /></el-icon></el-button>
+          <t-button size="small" variant="text" theme="danger" @click="removeKnowledge(index)"><t-icon name="delete" /></t-button>
         </div>
         <div v-if="knowledgeItems.length === 0" class="knowledge-empty">暂无内容，点击下方添加。</div>
       </div>
       <div class="knowledge-add">
-        <el-input v-model="knowledgeInput" type="textarea" :rows="2" resize="none" maxlength="300" show-word-limit placeholder="输入要保存的内容，例如：ST2.0 不在 GB/T 5280 标准表中，最接近 ST1.9 与 ST2.2" />
+        <t-textarea v-model="knowledgeInput" :autosize="{ minRows: 2 }" maxlength="300" show-limit-number placeholder="输入要保存的内容，例如：ST2.0 不在 GB/T 5280 标准表中，最接近 ST1.9 与 ST2.2" />
         <div class="knowledge-add-footer">
           <span class="knowledge-hint">共 {{ knowledgeItems.length }} 条</span>
-          <el-button type="primary" :loading="knowledgeSaving" :disabled="!knowledgeInput.trim()" @click="addKnowledge"><el-icon><Plus /></el-icon> 添加</el-button>
+          <t-button theme="primary" :loading="knowledgeSaving" :disabled="!knowledgeInput.trim()" @click="addKnowledge"><t-icon name="add" /> 添加</t-button>
         </div>
       </div>
-      <template #footer><el-button @click="knowledgeVisible = false">关闭</el-button></template>
-    </el-dialog>
+      <template #footer><t-button @click="knowledgeVisible = false">关闭</t-button></template>
+    </t-dialog>
   </div>
 </template>
 
@@ -208,7 +207,8 @@
 defineOptions({ name: 'Agent' })
 import { computed, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { agentApi, type AgentBuiltinView, type AgentChange, type AgentChatResult, type AgentProfileInput, type AgentProfileView, type ZenModelView } from '../api'
@@ -224,6 +224,8 @@ interface Message {
   reasoning?: string | null
   attachment?: { kind: 'excel'; path: string; name: string }
 }
+
+
 interface ChatSession { id: string; title: string; messages: Message[]; updatedAt: number }
 const suggestions = ['哪些冲头库存低于安全库存？', '列出库存状态为「不足」的模具', '查询名称含 M3 的螺丝规格', '最近有哪些冲头入库？']
 const messages = ref<Message[]>([])
@@ -374,9 +376,9 @@ const switchSession = (id: string) => {
   scrollBottom()
 }
 const removeSession = async (id: string) => {
-  if (sessions.value.length <= 1) return ElMessage.warning('至少保留一个对话')
+  if (sessions.value.length <= 1) return MessagePlugin.warning('至少保留一个对话')
   try {
-    await ElMessageBox.confirm('删除该对话（不影响已保存的业务数据）。', '删除对话', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await confirmDialog({ body: '删除该对话（不影响已保存的业务数据）。', header: '删除对话', confirmText: '删除', cancelText: '取消' })
   } catch { return }
   sessions.value = sessions.value.filter(s => s.id !== id)
   if (activeSessionId.value === id) {
@@ -500,8 +502,8 @@ const saveEdit = async () => {
     model: editForm.model.trim(),
   }
   if (kind === 'custom') {
-    if (!profile.endpoint) return ElMessage.warning('请填写 API 地址')
-    if (!profile.model) return ElMessage.warning('请填写模型名称')
+    if (!profile.endpoint) return MessagePlugin.warning('请填写 API 地址')
+    if (!profile.model) return MessagePlugin.warning('请填写模型名称')
   }
   if (editForm.apiKey.trim()) pendingKeys.set(profile.id, editForm.apiKey.trim())
   const idx = profiles.value.findIndex(p => p.id === profile.id)
@@ -528,16 +530,16 @@ const saveConfig = async () => {
     await agentApi.setConfig({ profiles: payload, active: active.value })
     pendingKeys.clear()
     await loadConfig()
-    ElMessage.success('AI 配置已保存')
+    MessagePlugin.success('AI 配置已保存')
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    MessagePlugin.error(error instanceof Error ? error.message : String(error))
   } finally { saving.value = false }
 }
 const activateProfile = async (id: string) => { active.value = id; await saveConfig() }
 const removeProfile = async (id: string) => {
-  if (profiles.value.length <= 1) return ElMessage.warning('至少需要保留一个 AI 配置')
+  if (profiles.value.length <= 1) return MessagePlugin.warning('至少需要保留一个 AI 配置')
   try {
-    await ElMessageBox.confirm('删除该配置后其 API Key 将不再使用。确认删除？', '删除 AI 配置', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await confirmDialog({ body: '删除该配置后其 API Key 将不再使用。确认删除？', header: '删除 AI 配置', confirmText: '删除', cancelText: '取消' })
   } catch { return }
   profiles.value = profiles.value.filter(p => p.id !== id)
   if (active.value === id) active.value = profiles.value[0]?.id || ''
@@ -767,17 +769,17 @@ const applyChange = async (message: Message, change: AgentChange, index: number)
       ? '确认要导入该文件吗？导入将按表替换现有数据，请确认文件与目标表正确。'
       : '确认将此变更写入系统？执行前会自动备份当前数据。'
     try {
-      await ElMessageBox.confirm(riskText, '确认 AI 变更', { type: 'warning', confirmButtonText: '确认执行', cancelButtonText: '取消' })
+      await confirmDialog({ body: riskText, header: '确认 AI 变更', confirmText: '确认执行', cancelText: '取消' })
     } catch { return }
   }
   applyingId.value = `${message.id}-${index}`
   try {
     const summary = await executeChange(change)
-    ElMessage.success(summary)
+    MessagePlugin.success(summary)
     message.changes?.splice(index, 1)
     if (!message.changes || message.changes.length === 0) message.changes = null
     message.content += `\n\n${summary}。`
-  } catch (error) { ElMessage.error(error instanceof Error ? error.message : String(error)) }
+  } catch (error) { MessagePlugin.error(error instanceof Error ? error.message : String(error)) }
   finally { applyingId.value = null }
 }
 const discardChange = (message: Message, _change: AgentChange, index: number) => {
@@ -787,7 +789,7 @@ const discardChange = (message: Message, _change: AgentChange, index: number) =>
 }
 const clearChat = async () => {
   try {
-    await ElMessageBox.confirm('将清空当前对话的消息（不影响已保存的业务数据）。', '清空对话', { type: 'warning', confirmButtonText: '清空', cancelButtonText: '取消' })
+    await confirmDialog({ body: '将清空当前对话的消息（不影响已保存的业务数据）。', header: '清空对话', confirmText: '清空', cancelText: '取消' })
   } catch { return }
   messages.value = []
   agentApi.clearConversation(activeSessionId.value).catch(() => { /* 清空云端失败忽略 */ })
@@ -807,7 +809,7 @@ const loadKnowledge = async () => {
     const result = await agentApi.getKnowledge()
     knowledgeItems.value = result.items ?? []
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    MessagePlugin.error(error instanceof Error ? error.message : String(error))
   }
 }
 const addKnowledge = async () => {
@@ -816,23 +818,23 @@ const addKnowledge = async () => {
   knowledgeSaving.value = true
   try {
     const result = await agentApi.addKnowledge(entry)
-    ElMessage.success(`已添加到知识库（共 ${result.count ?? knowledgeItems.value.length + 1} 条），之后每次回答都会参考`)
+    MessagePlugin.success(`已添加到知识库（共 ${result.count ?? knowledgeItems.value.length + 1} 条），之后每次回答都会参考`)
     knowledgeInput.value = ''
     await loadKnowledge()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    MessagePlugin.error(error instanceof Error ? error.message : String(error))
   } finally { knowledgeSaving.value = false }
 }
 const removeKnowledge = async (index: number) => {
   try {
-    await ElMessageBox.confirm('删除这条知识条目？删除后 AI 将不再参考它。', '删除知识条目', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await confirmDialog({ body: '删除这条知识条目？删除后 AI 将不再参考它。', header: '删除知识条目', confirmText: '删除', cancelText: '取消' })
   } catch { return }
   try {
     await agentApi.removeKnowledge(index)
-    ElMessage.success('已删除')
+    MessagePlugin.success('已删除')
     await loadKnowledge()
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error))
+    MessagePlugin.error(error instanceof Error ? error.message : String(error))
   }
 }
 const loadConfig = async () => {
@@ -883,7 +885,7 @@ onUnmounted(() => { if (unlistenStream) { unlistenStream(); unlistenStream = nul
 </script>
 
 <style scoped>
-.agent-page { height:100%; overflow:hidden; padding:4px 4px 24px; box-sizing:border-box; display:flex; flex-direction:column; }
+.agent-page { height:100%; overflow:hidden; padding:4px 4px 0; box-sizing:border-box; display:flex; flex-direction:column; flex:1; min-height:0; }
 .agent-header { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; margin-bottom:16px; flex-shrink:0; }
 .eyebrow { color:var(--primary); font-size:11px; font-weight:700; letter-spacing:2px; margin-bottom:6px; }
 h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-primary); font-size:26px; }
@@ -892,7 +894,7 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .agent-grid { display:grid; grid-template-columns:minmax(0, 1fr); gap:18px; flex:1; min-height:0; }
 .agent-grid.has-sidebar { grid-template-columns:220px minmax(0, 1fr); }
 .session-sidebar { height:100%; min-height:0; display:flex; flex-direction:column; }
-.session-sidebar :deep(.el-card__body) { display:flex; flex-direction:column; min-height:0; flex:1; padding:14px; }
+.session-sidebar :deep(.t-card__body) { display:flex; flex-direction:column; min-height:0; flex:1; padding:14px; }
 .session-toolbar { margin-bottom:10px; }
 .new-session-btn { width:100%; }
 .session-list { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:4px; }
@@ -903,7 +905,7 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .session-del { flex-shrink:0; }
 .session-empty { color:var(--text-muted); font-size:12px; text-align:center; padding:14px 0; }
 .session-hint { margin-top:8px; color:var(--text-muted); font-size:11px; text-align:center; }
-.compare-dialog :deep(.el-dialog__body) { max-height:60vh; overflow-y:auto; }
+.compare-dialog :deep(.t-dialog__body) { max-height:60vh; overflow-y:auto; }
 .compare-loading { color:var(--text-secondary); padding:20px 0; text-align:center; }
 .compare-empty { color:var(--text-muted); padding:20px 0; text-align:center; }
 .compare-table { border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
@@ -920,7 +922,9 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .compare-mod-field b.new { color:var(--success); font-weight:500; }
 .chat-card { height:100%; min-height:0; }
 .chat-card { display:flex; flex-direction:column; }
-.chat-card :deep(.el-card__body) { display:flex; flex-direction:column; min-height:0; flex:1; padding:0; }
+/* TDesign t-card 内部有 .t-loading__parent wrapper 层，必须也设为 flex 才能传递高度 */
+.chat-card :deep(.t-loading__parent),
+.chat-card :deep(.t-card__body) { display:flex; flex-direction:column; min-height:0; flex:1; padding:0; }
 .card-header { display:flex; justify-content:space-between; align-items:center; font-weight:650; color:var(--text-primary); }
 .card-header span { display:flex; align-items:center; gap:8px; }
 .card-header-actions { display:flex; align-items:center; gap:10px; }
@@ -956,14 +960,14 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .reasoning-block { margin-bottom:10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-muted); padding:8px 12px; }
 .reasoning-live { margin-bottom:10px; border:1px solid var(--border); border-radius:8px; background:var(--surface-muted); padding:8px 12px; }
 .reasoning-live-title { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); margin-bottom:6px; }
-.reasoning-live-title .el-icon { color:var(--primary); }
+.reasoning-live-title .t-icon { color:var(--primary); }
 .stream-text { white-space:pre-wrap; word-break:break-word; }
 .stream-text::after { content: '▍'; color:var(--primary); animation:blink 1s step-start infinite; }
 @keyframes blink { 50% { opacity:0; } }
 .message-actions { margin-top:8px; display:flex; justify-content:flex-end; }
-.message-actions :deep(.el-button) { font-size:12px; }
+.message-actions :deep(.t-button) { font-size:12px; }
 .reasoning-block summary { cursor:pointer; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); user-select:none; }
-.reasoning-block summary .el-icon { color:var(--primary); }
+.reasoning-block summary .t-icon { color:var(--primary); }
 .reasoning-text { margin-top:8px; font-size:12px; line-height:1.7; color:var(--text-secondary); white-space:pre-wrap; max-height:200px; overflow:auto; }
 .composer { padding:14px 18px 18px; border-top:1px solid var(--border); background:var(--surface-muted); }
 .composer-footer { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:10px; color:var(--text-muted); font-size:12px; }

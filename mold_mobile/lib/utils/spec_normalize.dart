@@ -41,11 +41,10 @@ class ParsedSpec {
   });
 }
 
-final _numRe = RegExp(r'\d+(?:\.\d+)?');
-final _signedNumRe = RegExp(r'[+-]?\d+(?:\.\d+)?');
-final _sepRe = RegExp(r'[±~×*xX+/\-−‐]');
-const _bodySource = '[+-]?\\d+(?:\\.\\d+)?(?:\\s*[±~×*xX+/\\-−‐]\\s*[+-]?\\d+(?:\\.\\d+)?)*';
-final _prefixRe = RegExp(r'^(?:[Φφ∅]|(?:[A-Za-z]{1,3}\s*[=：:]\s*)|(?:介|垫)\s*)+');
+const _bodySource =
+    '[+-]?\\d+(?:\\.\\d+)?(?:\\s*[±~×*xX+/\\-−‐]\\s*[+-]?\\d+(?:\\.\\d+)?)*';
+final _prefixRe =
+    RegExp(r'^(?:[Φφ∅]|(?:[A-Za-z]{1,3}\s*[=：:]\s*)|(?:介|垫)\s*)+');
 
 /// 格式化数字：消除浮点误差、去多余尾零。
 String fmtNumber(double value, {int maxDecimals = 3}) {
@@ -95,8 +94,7 @@ _SplitParts _splitParts(String preprocessed) {
     rest = rest.substring(prefixMatch.group(0)!.length).trim();
   }
 
-  final bodyMatch =
-      RegExp('^($_bodySource)').firstMatch(rest);
+  final bodyMatch = RegExp('^($_bodySource)').firstMatch(rest);
   if (bodyMatch == null || bodyMatch.group(1)!.isEmpty) {
     return _SplitParts(prefix, '', '', true);
   }
@@ -144,8 +142,10 @@ String _buildDisplay(ParsedSpec parsed) {
   if (parsed.kind == SpecKind.code || parsed.kind == SpecKind.text) {
     return parsed.display;
   }
-  final prefix = (parsed.prefix?.isNotEmpty ?? false) ? '${parsed.prefix} ' : '';
-  final suffix = (parsed.suffix?.isNotEmpty ?? false) ? ' ${parsed.suffix}' : '';
+  final prefix =
+      (parsed.prefix?.isNotEmpty ?? false) ? '${parsed.prefix} ' : '';
+  final suffix =
+      (parsed.suffix?.isNotEmpty ?? false) ? ' ${parsed.suffix}' : '';
   String body;
   switch (parsed.kind) {
     case SpecKind.pair:
@@ -154,23 +154,24 @@ String _buildDisplay(ParsedSpec parsed) {
     case SpecKind.range:
       body = '${fmtNumber(parsed.from!)} ~ ${fmtNumber(parsed.to!)}';
       break;
-    case SpecKind.tolerance: {
-      final nominal = fmtNumber(parsed.nominal!);
-      final upper = parsed.upper!;
-      final lower = parsed.lower!;
-      if (upper == 0 && lower == 0) {
-        body = nominal;
-      } else if (upper == 0) {
-        body = '$nominal ${signText(lower)}';
-      } else if (lower == 0) {
-        body = '$nominal ${signText(upper)}';
-      } else if (upper.abs() == lower.abs()) {
-        body = '$nominal ± ${fmtNumber(upper.abs())}';
-      } else {
-        body = '$nominal ${signText(upper)} / ${signText(lower)}';
+    case SpecKind.tolerance:
+      {
+        final nominal = fmtNumber(parsed.nominal!);
+        final upper = parsed.upper!;
+        final lower = parsed.lower!;
+        if (upper == 0 && lower == 0) {
+          body = nominal;
+        } else if (upper == 0) {
+          body = '$nominal ${signText(lower)}';
+        } else if (lower == 0) {
+          body = '$nominal ${signText(upper)}';
+        } else if (upper.abs() == lower.abs()) {
+          body = '$nominal ± ${fmtNumber(upper.abs())}';
+        } else {
+          body = '$nominal ${signText(upper)} / ${signText(lower)}';
+        }
+        break;
       }
-      break;
-    }
     case SpecKind.plain:
       body = fmtNumber(parsed.value!);
       break;
@@ -201,23 +202,24 @@ String _buildKey(ParsedSpec parsed) {
     case SpecKind.range:
       body = '${fmtNumber(parsed.from!)}~${fmtNumber(parsed.to!)}';
       break;
-    case SpecKind.tolerance: {
-      final nominal = fmtNumber(parsed.nominal!);
-      final upper = parsed.upper!;
-      final lower = parsed.lower!;
-      if (upper == 0 && lower == 0) {
-        body = nominal;
-      } else if (upper == 0) {
-        body = '$nominal${signText(lower)}';
-      } else if (lower == 0) {
-        body = '$nominal${signText(upper)}';
-      } else if (upper.abs() == lower.abs()) {
-        body = '$nominal±${fmtNumber(upper.abs())}';
-      } else {
-        body = '$nominal${signText(upper)}/${signText(lower)}';
+    case SpecKind.tolerance:
+      {
+        final nominal = fmtNumber(parsed.nominal!);
+        final upper = parsed.upper!;
+        final lower = parsed.lower!;
+        if (upper == 0 && lower == 0) {
+          body = nominal;
+        } else if (upper == 0) {
+          body = '$nominal${signText(lower)}';
+        } else if (lower == 0) {
+          body = '$nominal${signText(upper)}';
+        } else if (upper.abs() == lower.abs()) {
+          body = '$nominal±${fmtNumber(upper.abs())}';
+        } else {
+          body = '$nominal${signText(upper)}/${signText(lower)}';
+        }
+        break;
       }
-      break;
-    }
     case SpecKind.plain:
       body = fmtNumber(parsed.value!);
       break;
@@ -273,24 +275,73 @@ ParsedSpec parseSpecText(String? raw) {
     final second = tokens[1].num;
     if (op == '×') {
       parsed = ParsedSpec(
-          kind: SpecKind.pair, a: first, b: second, display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix);
+          kind: SpecKind.pair,
+          a: first,
+          b: second,
+          display: preprocessed,
+          key: preprocessed,
+          prefix: parsed.prefix,
+          suffix: parsed.suffix);
     } else if (op == '~') {
       parsed = ParsedSpec(
-        kind: SpecKind.range, from: first, to: second, display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix,
-        warning: first > second ? '范围起点 ${fmtNumber(first)} 大于终点 ${fmtNumber(second)}' : null,
+        kind: SpecKind.range,
+        from: first,
+        to: second,
+        display: preprocessed,
+        key: preprocessed,
+        prefix: parsed.prefix,
+        suffix: parsed.suffix,
+        warning: first > second
+            ? '范围起点 ${fmtNumber(first)} 大于终点 ${fmtNumber(second)}'
+            : null,
       );
     } else if (op == '±') {
       parsed = ParsedSpec(
-          kind: SpecKind.tolerance, nominal: first, upper: second.abs(), lower: -second.abs(), display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix);
+          kind: SpecKind.tolerance,
+          nominal: first,
+          upper: second.abs(),
+          lower: -second.abs(),
+          display: preprocessed,
+          key: preprocessed,
+          prefix: parsed.prefix,
+          suffix: parsed.suffix);
     } else if (op == '/') {
-      parsed = ParsedSpec(kind: SpecKind.text, display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix);
+      parsed = ParsedSpec(
+          kind: SpecKind.text,
+          display: preprocessed,
+          key: preprocessed,
+          prefix: parsed.prefix,
+          suffix: parsed.suffix);
     } else if (op == '+' || op == '-') {
       if (second > first) {
-        parsed = ParsedSpec(kind: SpecKind.range, from: first, to: second, display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix);
+        parsed = ParsedSpec(
+            kind: SpecKind.range,
+            from: first,
+            to: second,
+            display: preprocessed,
+            key: preprocessed,
+            prefix: parsed.prefix,
+            suffix: parsed.suffix);
       } else if (op == '-') {
-        parsed = ParsedSpec(kind: SpecKind.tolerance, nominal: first, upper: 0, lower: -second.abs(), display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix);
+        parsed = ParsedSpec(
+            kind: SpecKind.tolerance,
+            nominal: first,
+            upper: 0,
+            lower: -second.abs(),
+            display: preprocessed,
+            key: preprocessed,
+            prefix: parsed.prefix,
+            suffix: parsed.suffix);
       } else {
-        parsed = ParsedSpec(kind: SpecKind.tolerance, nominal: first, upper: second.abs(), lower: 0, display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix);
+        parsed = ParsedSpec(
+            kind: SpecKind.tolerance,
+            nominal: first,
+            upper: second.abs(),
+            lower: 0,
+            display: preprocessed,
+            key: preprocessed,
+            prefix: parsed.prefix,
+            suffix: parsed.suffix);
       }
     }
   } else if (tokens.length == 3) {
@@ -303,7 +354,10 @@ ParsedSpec parseSpecText(String? raw) {
         nominal: t0.num,
         upper: t1.op == '-' ? -t1.num.abs() : t1.num.abs(),
         lower: t2.num,
-        display: preprocessed, key: preprocessed, prefix: parsed.prefix, suffix: parsed.suffix,
+        display: preprocessed,
+        key: preprocessed,
+        prefix: parsed.prefix,
+        suffix: parsed.suffix,
       );
     }
   }
@@ -314,10 +368,16 @@ ParsedSpec parseSpecText(String? raw) {
     final lowerLimit = parsed.nominal! + parsed.lower!;
     if (upperLimit < lowerLimit) {
       parsed = ParsedSpec(
-        kind: parsed.kind, display: parsed.display, key: parsed.key,
-        prefix: parsed.prefix, suffix: parsed.suffix, nominal: parsed.nominal,
-        upper: parsed.upper, lower: parsed.lower,
-        warning: '公差带无效：上极限 ${fmtNumber(upperLimit)} 小于下极限 ${fmtNumber(lowerLimit)}',
+        kind: parsed.kind,
+        display: parsed.display,
+        key: parsed.key,
+        prefix: parsed.prefix,
+        suffix: parsed.suffix,
+        nominal: parsed.nominal,
+        upper: parsed.upper,
+        lower: parsed.lower,
+        warning:
+            '公差带无效：上极限 ${fmtNumber(upperLimit)} 小于下极限 ${fmtNumber(lowerLimit)}',
       );
     }
   }
@@ -326,17 +386,30 @@ ParsedSpec parseSpecText(String? raw) {
   if (parsed.kind == SpecKind.text &&
       RegExp(r'[A-Za-z#]|[\u4e00-\u9fff]').hasMatch(preprocessed)) {
     parsed = ParsedSpec(
-      kind: SpecKind.code, display: parsed.display, key: parsed.key,
-      prefix: parsed.prefix, suffix: parsed.suffix,
+      kind: SpecKind.code,
+      display: parsed.display,
+      key: parsed.key,
+      prefix: parsed.prefix,
+      suffix: parsed.suffix,
     );
   }
 
   final display = _buildDisplay(parsed);
   final key = _buildKey(parsed);
   return ParsedSpec(
-    kind: parsed.kind, display: display, key: key,
-    prefix: parsed.prefix, suffix: parsed.suffix, warning: parsed.warning,
-    a: parsed.a, b: parsed.b, from: parsed.from, to: parsed.to,
-    nominal: parsed.nominal, upper: parsed.upper, lower: parsed.lower, value: parsed.value,
+    kind: parsed.kind,
+    display: display,
+    key: key,
+    prefix: parsed.prefix,
+    suffix: parsed.suffix,
+    warning: parsed.warning,
+    a: parsed.a,
+    b: parsed.b,
+    from: parsed.from,
+    to: parsed.to,
+    nominal: parsed.nominal,
+    upper: parsed.upper,
+    lower: parsed.lower,
+    value: parsed.value,
   );
 }

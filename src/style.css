@@ -17,3 +17,133 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* 全局修复：t-button 内图标与文字垂直对齐（覆盖 TDesign 默认 inline 布局） */
+.t-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+/* 图标在 .t-button__text 内部时（默认插槽用法），确保内容居中 */
+.t-button .t-button__text {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px;
+}
+/* 按钮内图标：防止收缩，保持 flex 居中（不叠加额外位移） */
+.t-button .t-icon,
+.t-button__text .t-icon {
+  flex-shrink: 0 !important;
+}
+
+/* 操作列横排由 ConfigurableTable 组件内部 cell 函数处理（inline-flex 包装），无需外部 CSS */
+
+/* TDesign 1.x 的 t-tag 主题仅 default/primary/warning/danger/success，没有 info。
+   误用 theme="info" 时 CSS 无 .t-tag--info 规则，且 .t-tag 基础文字色是白色
+   (--td-text-color-anti)，导致白字+透明背景完全不可见。这里补充 info 配色，
+   沿用品牌蓝辅助色，自动适配深浅模式与 hue 主题。 */
+.t-tag--info {
+  background-color: var(--td-brand-color);
+  color: var(--td-text-color-anti);
+}
+.t-tag--info.t-tag--light {
+  background-color: var(--td-brand-color-light);
+  color: var(--td-brand-color);
+}
+.t-tag--info.t-tag--outline {
+  background-color: transparent;
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
+}
+.t-tag--info.t-tag--light-outline {
+  background-color: var(--td-brand-color-light);
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
+}
+
+/* 全屏容器：各业务页 page-container 的 is-fullscreen 共用样式（.stock-center 死代码已移除）。
+   背景用 var(--bg) 与 App.vue 全局块保持一致，避免级联冲突且暗色模式正确。 */
+.page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: var(--bg); padding: 0; overflow: auto; }
+.page-container.is-fullscreen .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.page-container.is-fullscreen .t-card__header { display: none; }
+.page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
+.page-container.is-fullscreen .t-table__body { overflow: auto !important; }
+
+/* 螺丝规格编辑弹窗：TDesign Dialog 默认 teleport 到 body，scoped style 无法命中内部元素，
+   因此必须放在全局。居中放置 + 最大高度限制 + body 滚动，footer 固定。 */
+.screw-spec-dialog .t-dialog {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 90vh !important;
+  /* 响应式宽度上限，避免大屏或栅格断点切换时弹窗被拉得过宽 */
+  width: min(92vw, 960px) !important;
+}
+/* 弹窗外层包裹层(.t-dialog__wrap)与居中定位层(.t-dialog__position)默认 overflow:auto 且带
+   上下 padding，会因多出几像素而整体上下滚动。改由外层 flex 居中、内层去掉 padding 并禁止
+   外层滚动，只让内部 .t-dialog__body 滚动即可。 */
+.screw-spec-dialog .t-dialog__wrap {
+  overflow: hidden !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+}
+.screw-spec-dialog .t-dialog__position {
+  overflow: visible !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+.screw-spec-dialog .t-dialog__body {
+  /* 纵向内容超出时滚动；横向裁掉 TDesign t-row gutter 负边距(±8px)带来的溢出，避免底部水平滚动条 */
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+}
+/* t-row 默认带 margin-left/right: -8px 的 gutter 负边距，会把内容往两侧撑出 8px 触发水平溢出。
+   在弹窗内抵消该负边距，使栅格对齐内容区且不再产生横向滚动。 */
+.screw-spec-dialog .t-row {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+.screw-spec-dialog .t-dialog__footer { flex-shrink: 0 !important; }
+.screw-spec-dialog .t-form-item { margin-bottom: 0 !important; }
+.screw-spec-dialog .t-form__label { line-height: 32px !important; }
+/* vertical 布局下清除 TDesign 仍按默认 labelWidth 注入的 .t-form__controls 左外边距与
+   固定宽度（width: calc(100% - 100px)），否则控件会被挤出 100px 而塌缩；清除后控件撑满整列 */
+.screw-spec-dialog .t-form__controls { margin-left: 0 !important; width: 100% !important; }
+/* 单行输入/下拉撑满列宽并限制最大宽度，避免中宽屏（多列）时控件被拉得过宽；
+   窄屏单列时取消最大宽度限制，让控件撑满整列 */
+.screw-spec-dialog .t-input,
+.screw-spec-dialog .t-select {
+  width: 100%;
+  max-width: 280px;
+}
+.screw-spec-dialog .t-textarea { width: 100%; }
+@media (max-width: 767px) {
+  .screw-spec-dialog .t-input,
+  .screw-spec-dialog .t-select {
+    max-width: none;
+  }
+}
+
+/* PageManagement 配置表格列名列：中文标签 + 英文 id 上下排版，加大上下间距让两者更清晰
+   （.column-name 元素通过 render 函数渲染在子组件 ConfigurableTable 中，scoped 样式不生效，须放全局） */
+.column-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.column-name strong {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.column-name small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  font-weight: 400;
+}

@@ -1,16 +1,17 @@
 <template>
   <div class="global-search">
-    <el-input
+    <t-input
       v-if="!collapsed"
       v-model="keyword"
       placeholder="搜索... (Ctrl+K)"
-      prefix-icon="Search"
       clearable
-      @click="openSearch"
       readonly
-      tabindex="-1"
       class="search-input"
-    />
+      tabindex="-1"
+      @click="openSearch"
+    >
+      <template #prefix-icon><t-icon name="search" /></template>
+    </t-input>
     <button
       v-else
       type="button"
@@ -19,85 +20,88 @@
       aria-label="搜索"
       @click="openSearch"
     >
-      <el-icon><Search /></el-icon>
+      <t-icon name="search" size="18px" />
     </button>
-    <el-dialog
-      v-model="visible"
-      width="600px"
-      :show-close="false"
+    <t-dialog
+      v-model:visible="visible"
+      width="min(92vw, 600px)"
+      :close-btn="false"
       class="search-dialog"
       @close="onDialogClose"
     >
-      <el-input
+      <t-input
         ref="searchInputRef"
         v-model="keyword"
         placeholder="输入关键词搜索螺丝规格、冲头、牙板..."
-        prefix-icon="Search"
         clearable
         size="large"
-        @input="onSearch"
+        class="search-input-large"
+        @change="onSearch"
         @keydown="onInputKeydown"
-      />
-      <div class="search-results" v-loading="loading">
-        <!-- 搜索历史（输入为空时显示） -->
-        <template v-if="!keyword && !loading">
-          <div v-if="searchHistory.length" class="search-history">
-            <div class="history-header">
-              <span class="history-title">最近搜索</span>
-              <button class="history-clear" @click="clearHistory">清除</button>
-            </div>
-            <div class="history-tags">
-              <span
-                v-for="h in searchHistory"
-                :key="h"
-                class="history-tag"
-                @click="keyword = h; onSearch()"
-              >{{ h }}</span>
-            </div>
-          </div>
-          <div v-else class="search-empty">
-            输入关键词开始搜索
-          </div>
-        </template>
-        <!-- 搜索结果 -->
-        <template v-else-if="groups.length === 0 && !loading && keyword">
-          <div class="search-empty">未找到匹配结果</div>
-        </template>
-        <template v-else>
-          <template v-for="(group, gi) in groups" :key="group.label">
-            <div class="result-group">
-              <div class="group-label">{{ group.label }}</div>
-              <div
-                v-for="(item, ii) in group.items"
-                :key="item.id"
-                class="result-item"
-                :class="{ 'result-item--active': flatIndex(gi, ii) === activeIndex }"
-                role="button"
-                tabindex="0"
-                @click="goTo(item)"
-                @mouseenter="activeIndex = flatIndex(gi, ii)"
-                @keydown.enter="goTo(item)"
-                @keydown.space.prevent="goTo(item)"
-              >
-                <el-icon class="result-icon" :style="{ color: group.color }"><component :is="group.icon" /></el-icon>
-                <div class="result-info">
-                  <div class="result-name">{{ item.name }}</div>
-                  <div class="result-desc">{{ item.desc }}</div>
-                </div>
-                <el-icon class="result-arrow"><ArrowRight /></el-icon>
+      >
+        <template #prefix-icon><t-icon name="search" /></template>
+      </t-input>
+      <div class="search-results">
+        <t-loading :loading="loading" :show-overlay="false" size="small">
+          <!-- 搜索历史（输入为空时显示） -->
+          <template v-if="!keyword && !loading">
+            <div v-if="searchHistory.length" class="search-history">
+              <div class="history-header">
+                <span class="history-title">最近搜索</span>
+                <button class="history-clear" @click="clearHistory">清除</button>
+              </div>
+              <div class="history-tags">
+                <span
+                  v-for="h in searchHistory"
+                  :key="h"
+                  class="history-tag"
+                  @click="keyword = h; onSearch()"
+                >{{ h }}</span>
               </div>
             </div>
+            <div v-else class="search-empty">
+              输入关键词开始搜索
+            </div>
           </template>
-        </template>
+          <!-- 搜索结果 -->
+          <template v-else-if="groups.length === 0 && !loading && keyword">
+            <div class="search-empty">未找到匹配结果</div>
+          </template>
+          <template v-else>
+            <template v-for="(group, gi) in groups" :key="group.label">
+              <div class="result-group">
+                <div class="group-label">{{ group.label }}</div>
+                <div
+                  v-for="(item, ii) in group.items"
+                  :key="item.id"
+                  class="result-item"
+                  :class="{ 'result-item--active': flatIndex(gi, ii) === activeIndex }"
+                  role="button"
+                  tabindex="0"
+                  @click="goTo(item)"
+                  @mouseenter="activeIndex = flatIndex(gi, ii)"
+                  @keydown.enter="goTo(item)"
+                  @keydown.space.prevent="goTo(item)"
+                >
+                  <t-icon class="result-icon" :name="group.icon" :style="{ color: group.color }" />
+                  <div class="result-info">
+                    <div class="result-name">{{ item.name }}</div>
+                    <div class="result-desc">{{ item.desc }}</div>
+                  </div>
+                  <t-icon class="result-arrow" name="arrow-right" />
+                </div>
+              </div>
+            </template>
+          </template>
+        </t-loading>
       </div>
-    </el-dialog>
+    </t-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, nextTick, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, Document, SetUp, Grid, Connection, Box, Scissor, Top } from '@element-plus/icons-vue'
 import {
   screwSpecApi, punchApi, dieApi, beltApi, mainMoldApi, scissorApi, upperPunchApi
 } from '../api'
@@ -189,7 +193,7 @@ interface SearchResult {
 interface SearchGroup {
   label: string
   color: string
-  icon: any
+  icon: string
   items: SearchResult[]
 }
 
@@ -226,7 +230,7 @@ async function doSearch() {
       result.push({
         label: `螺丝规格 (${screwMatches.length})`,
         color: '#409eff',
-        icon: Document,
+        icon: 'document-update',
         items: screwMatches.slice(0, MAX_PER_GROUP).map((s: any) => ({
           id: s.id, name: s.name,
           desc: [s.wireMaterial, s.externalId, s.customer, s.headType, s.punch && `冲头:${s.punch}`, s.die && `牙板:${s.die}`].filter(Boolean).join(' · '),
@@ -241,7 +245,7 @@ async function doSearch() {
       result.push({
         label: `冲头 (${punchMatches.length})`,
         color: '#e6a23c',
-        icon: SetUp,
+        icon: 'tools',
         items: punchMatches.slice(0, MAX_PER_GROUP).map((p: any) => ({
           id: p.id, name: p.name,
           desc: [p.spec, p.material].filter(Boolean).join(' · '),
@@ -256,7 +260,7 @@ async function doSearch() {
       result.push({
         label: `牙板 (${dieMatches.length})`,
         color: '#67c23a',
-        icon: Grid,
+        icon: 'grid-view',
         items: dieMatches.slice(0, MAX_PER_GROUP).map((d: any) => ({
           id: d.id, name: d.name,
           desc: [d.machineType, d.wireDiameter && `线径${d.wireDiameter}`].filter(Boolean).join(' · '),
@@ -271,7 +275,7 @@ async function doSearch() {
       result.push({
         label: `皮带 (${beltMatches.length})`,
         color: '#909399',
-        icon: Connection,
+        icon: 'link',
         items: beltMatches.slice(0, MAX_PER_GROUP).map((b: any) => ({
           id: b.id, name: b.name,
           desc: b.machine || '',
@@ -286,7 +290,7 @@ async function doSearch() {
       result.push({
         label: `主模具 (${moldMatches.length})`,
         color: '#f56c6c',
-        icon: Box,
+        icon: 'view-module',
         items: moldMatches.slice(0, MAX_PER_GROUP).map((m: any) => ({
           id: m.id, name: m.name,
           desc: [m.holeDiameter, m.wireMaterial].filter(Boolean).join(' · '),
@@ -301,7 +305,7 @@ async function doSearch() {
       result.push({
         label: `剪刀 (${scissorMatches.length})`,
         color: '#909399',
-        icon: Scissor,
+        icon: 'cut',
         items: scissorMatches.slice(0, MAX_PER_GROUP).map((s: any) => ({
           id: s.id, name: s.name,
           desc: [s.diameter, s.wireMaterial].filter(Boolean).join(' · '),
@@ -316,7 +320,7 @@ async function doSearch() {
       result.push({
         label: `上冲 (${upperMatches.length})`,
         color: '#e6a23c',
-        icon: Top,
+        icon: 'arrow-up',
         items: upperMatches.slice(0, MAX_PER_GROUP).map((u: any) => ({
           id: u.id, name: u.name,
           desc: [u.diameter, u.wireMaterial].filter(Boolean).join(' · '),
@@ -356,7 +360,8 @@ function flatIndex(gi: number | string, ii: number | string): number {
 /** 总结果数 */
 const totalResults = computed(() => groups.value.reduce((sum, g) => sum + g.items.length, 0))
 
-function onInputKeydown(e: KeyboardEvent) {
+function onInputKeydown(_value: string, context: { e: KeyboardEvent }) {
+  const e = context.e
   if (totalResults.value === 0) return
   if (e.key === 'ArrowDown') {
     e.preventDefault()
@@ -404,7 +409,7 @@ function openSearch() {
   loadHistory()
   nextTick(() => {
     setTimeout(() => {
-      searchInputRef.value?.focus()
+      ;(searchInputRef.value as any)?.focus?.()
     }, 100)
   })
 }
@@ -436,25 +441,25 @@ defineExpose({ invalidateSearchCache })
 .search-input {
   cursor: pointer;
 }
-.search-input :deep(.el-input__wrapper) {
+.search-input :deep(.t-input) {
   background: color-mix(in srgb, var(--card-bg) 72%, transparent);
   border-radius: 6px;
 }
 .search-icon-btn {
   width: 100%;
-  height: 40px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--sidebar-text);
   background: transparent;
   cursor: pointer;
   transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
 }
-.search-icon-btn .el-icon {
-  font-size: 18px;
+.search-icon-btn .t-icon {
+  font-size: 20px;
 }
 .search-icon-btn:hover {
   color: var(--primary-light);
@@ -464,10 +469,10 @@ defineExpose({ invalidateSearchCache })
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-.search-dialog :deep(.el-dialog__header) {
+.search-dialog :deep(.t-dialog__header) {
   display: none;
 }
-.search-dialog :deep(.el-dialog__body) {
+.search-dialog :deep(.t-dialog__body) {
   padding: 16px;
 }
 .search-results {
