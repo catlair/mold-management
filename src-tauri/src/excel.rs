@@ -2,7 +2,6 @@ use crate::db;
 use crate::log;
 use rusqlite::Connection;
 use calamine::{open_workbook_auto, Data, Reader};
-use chrono::Local;
 use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Image, Workbook};
 use serde::Serialize;
 use std::collections::HashMap;

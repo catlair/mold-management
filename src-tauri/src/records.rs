@@ -1,0 +1,356 @@
+//! 业务数据 CRUD、操作日志、附件与系统设置命令。
+use serde_json::{json, Value};
+use tauri::State;
+
+use crate::app_config::{self, AppState};
+use crate::{attachments, db, excel, log};
+
+#[tauri::command]
+pub(crate) fn get_all_records(state: State<AppState>, sheet_name: String) -> Result<Vec<Value>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let items = excel::get_all(&path, &sheet_name)?;
+    Ok(items
+        .into_iter()
+        .map(|m| serde_json::to_value(m).unwrap_or(json!({})))
+        .collect())
+}
+
+
+#[tauri::command]
+pub(crate) fn get_record(
+    state: State<AppState>,
+    sheet_name: String,
+    id: String,
+) -> Result<Option<Value>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let item = excel::get_by_id(&path, &sheet_name, &id)?;
+    Ok(item.map(|m| serde_json::to_value(m).unwrap_or(json!({}))))
+}
+
+
+#[tauri::command]
+pub(crate) fn add_record(state: State<AppState>, sheet_name: String, item: Value) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    // 将所有值转为字符串，数组用逗号连接
+    let map: std::collections::HashMap<String, String> = item
+        .as_object()
+        .map(|obj| {
+            obj.iter()
+                .map(|(k, v)| {
+                    let val = match v {
+                        Value::String(s) => s.clone(),
+                        Value::Number(n) => n.to_string(),
+                        Value::Bool(b) => b.to_string(),
+                        Value::Null => String::new(),
+                        Value::Array(arr) => arr
+                            .iter()
+                            .filter_map(|item| match item {
+                                Value::String(s) => Some(s.clone()),
+                                Value::Number(n) => Some(n.to_string()),
+                                Value::Bool(b) => Some(b.to_string()),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join(","),
+                        _ => v.to_string(),
+                    };
+                    (k.clone(), val)
+                })
+                .collect()
+        })
+        .ok_or("无效的数据格式")?;
+    let result = excel::add_row(&path, &sheet_name, &map)?;
+    Ok(serde_json::to_value(result).unwrap_or(json!({})))
+}
+
+
+#[tauri::command]
+pub(crate) fn update_record(
+    state: State<AppState>,
+    sheet_name: String,
+    id: String,
+    data: Value,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    // 将所有值转为字符串，数组用逗号连接
+    let map: std::collections::HashMap<String, String> = data
+        .as_object()
+        .map(|obj| {
+            obj.iter()
+                .map(|(k, v)| {
+                    let val = match v {
+                        Value::String(s) => s.clone(),
+                        Value::Number(n) => n.to_string(),
+                        Value::Bool(b) => b.to_string(),
+                        Value::Null => String::new(),
+                        Value::Array(arr) => arr
+                            .iter()
+                            .filter_map(|item| match item {
+                                Value::String(s) => Some(s.clone()),
+                                Value::Number(n) => Some(n.to_string()),
+                                Value::Bool(b) => Some(b.to_string()),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join(","),
+                        _ => v.to_string(),
+                    };
+                    (k.clone(), val)
+                })
+                .collect()
+        })
+        .ok_or("无效的数据格式")?;
+    let result = excel::update_row(&path, &sheet_name, &id, &map)?;
+    Ok(serde_json::to_value(result).unwrap_or(json!({})))
+}
+
+
+#[tauri::command]
+pub(crate) fn delete_record(state: State<AppState>, sheet_name: String, id: String) -> Result<bool, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let deleted = excel::delete_row(&path, &sheet_name, &id)?;
+    if deleted && sheet_name == "螺丝规格表" {
+        attachments::delete_for_screw(&path, &id)?;
+    }
+    Ok(deleted)
+}
+
+
+#[tauri::command]
+pub(crate) fn get_operation_logs(state: State<AppState>, limit: i64, offset: i64) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let conn = db::connect(&path)?;
+    log::ensure_table(&conn)?;
+
+    // 优先读云端（跨端统一视图）；云端不可用时回退本地日志（离线兜底）。
+    let client = state.supabase_client.clone();
+    if client.is_configured() {
+        if let Ok(items) = client.select_operation_logs(limit.max(1).min(1000), offset.max(0)) {
+            let total = items
+                .as_array()
+                .map(|arr| arr.len() as i64)
+                .unwrap_or(0);
+            return Ok(json!({ "total": total, "items": items, "source": "cloud" }));
+        }
+    }
+    let total = log::count_logs(&conn)?;
+    let items = log::get_logs(&conn, limit.max(1).min(1000), offset.max(0))?;
+    Ok(json!({ "total": total, "items": items, "source": "local" }))
+}
+
+
+#[tauri::command]
+pub(crate) fn clear_operation_logs(state: State<AppState>) -> Result<bool, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let conn = db::connect(&path)?;
+    log::clear_logs(&conn)?;
+    // 同步清空云端日志（尽力而为）。
+    if let Err(error) = state.supabase_client.clear_operation_logs() {
+        eprintln!("清空云端操作日志失败: {}", error);
+    }
+    Ok(true)
+}
+
+
+#[tauri::command]
+pub(crate) fn log_operation(
+    state: State<AppState>,
+    table_name: String,
+    operation: String,
+    record_id: String,
+    summary: String,
+) -> Result<(), String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let conn = db::connect(&path)?;
+    log::log_operation(&conn, &table_name, &operation, &record_id, &summary)?;
+    Ok(())
+}
+
+
+#[tauri::command]
+pub(crate) fn list_screw_attachments(state: State<AppState>, screw_spec_id: String) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let items = attachments::list(&path, &screw_spec_id)?;
+    serde_json::to_value(items).map_err(|e| e.to_string())
+}
+
+
+#[tauri::command]
+pub(crate) fn get_screw_attachment_counts(state: State<AppState>) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let counts = attachments::counts(&path)?;
+    serde_json::to_value(counts).map_err(|e| e.to_string())
+}
+
+
+#[tauri::command]
+pub(crate) fn import_screw_attachment(
+    state: State<AppState>,
+    screw_spec_id: String,
+    source_path: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let item = attachments::import(&path, &screw_spec_id, &source_path)?;
+    serde_json::to_value(item).map_err(|e| e.to_string())
+}
+
+
+#[tauri::command]
+pub(crate) fn read_screw_attachment(state: State<AppState>, attachment_id: String) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    attachments::read_content(&path, &attachment_id)
+}
+
+
+#[tauri::command]
+pub(crate) fn update_screw_attachment(
+    state: State<AppState>,
+    attachment_id: String,
+    display_name: Option<String>,
+    annotations: Option<Vec<Value>>,
+    sort_order: Option<usize>,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let item = attachments::update(&path, &attachment_id, display_name, annotations, sort_order)?;
+    serde_json::to_value(item).map_err(|e| e.to_string())
+}
+
+
+#[tauri::command]
+pub(crate) fn delete_screw_attachment(state: State<AppState>, attachment_id: String) -> Result<bool, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    attachments::delete(&path, &attachment_id)
+}
+
+
+#[tauri::command]
+pub(crate) fn calculate_stock(state: State<AppState>, stock_type: String) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    if stock_type == "all" {
+        let types = ["punch", "die", "belt", "mainMold", "scissor", "upperPunch"];
+        let mut results = serde_json::Map::new();
+        for t in types {
+            let data = excel::calculate_stock(&path, t)?;
+            results.insert(
+                t.to_string(),
+                serde_json::to_value(data).unwrap_or(json!([])),
+            );
+        }
+        Ok(Value::Object(results))
+    } else {
+        let data = excel::calculate_stock(&path, &stock_type)?;
+        Ok(serde_json::to_value(data).unwrap_or(json!([])))
+    }
+}
+
+
+#[tauri::command]
+pub(crate) fn get_allow_delete(state: State<AppState>) -> Result<bool, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(config.allow_delete)
+}
+
+
+#[tauri::command]
+pub(crate) fn set_allow_delete(state: State<AppState>, allow: bool) -> Result<Value, String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let previous = config.allow_delete;
+    config.allow_delete = allow;
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?;
+    if let Err(error) = app_config::save_config(&config_path, &config) {
+        config.allow_delete = previous;
+        return Err(error);
+    }
+    Ok(json!({ "success": true }))
+}
+
+
+#[tauri::command]
+pub(crate) fn get_die_machine_types(state: State<AppState>) -> Result<Vec<String>, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(config.die_machine_types.clone())
+}
+
+
+#[tauri::command]
+pub(crate) fn set_die_machine_types(
+    state: State<AppState>,
+    machine_types: Vec<String>,
+) -> Result<Value, String> {
+    let mut normalized = Vec::new();
+    for machine_type in machine_types {
+        let value = machine_type.trim();
+        if value.is_empty() {
+            continue;
+        }
+        if value.chars().count() > 40 {
+            return Err(format!("机型「{}」长度不能超过 40 个字符", value));
+        }
+        if !normalized
+            .iter()
+            .any(|item: &String| item.eq_ignore_ascii_case(value))
+        {
+            normalized.push(value.to_string());
+        }
+    }
+    if normalized.is_empty() {
+        return Err("牙板机型列表至少保留一个选项".to_string());
+    }
+    if normalized.len() > 100 {
+        return Err("牙板机型列表最多允许 100 个选项".to_string());
+    }
+
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let previous = config.die_machine_types.clone();
+    config.die_machine_types = normalized.clone();
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?;
+    if let Err(error) = app_config::save_config(&config_path, &config) {
+        config.die_machine_types = previous;
+        return Err(error);
+    }
+    Ok(json!({ "success": true, "machineTypes": normalized }))
+}
+
+
+#[tauri::command]
+pub(crate) fn get_punch_specs(state: State<AppState>) -> Result<Vec<String>, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(config.punch_specs.clone())
+}
+
+
+#[tauri::command]
+pub(crate) fn set_punch_specs(state: State<AppState>, specs: Vec<String>) -> Result<Value, String> {
+    let mut normalized = Vec::new();
+    for spec in specs {
+        let value = spec.trim();
+        if value.is_empty() {
+            continue;
+        }
+        if value.chars().count() > 40 {
+            return Err(format!("规格「{}」长度不能超过 40 个字符", value));
+        }
+        if !normalized
+            .iter()
+            .any(|item: &String| item.eq_ignore_ascii_case(value))
+        {
+            normalized.push(value.to_string());
+        }
+    }
+    if normalized.is_empty() {
+        return Err("冲头规格列表至少保留一个选项".to_string());
+    }
+    if normalized.len() > 100 {
+        return Err("冲头规格列表最多允许 100 个选项".to_string());
+    }
+
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let previous = config.punch_specs.clone();
+    config.punch_specs = normalized.clone();
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?;
+    if let Err(error) = app_config::save_config(&config_path, &config) {
+        config.punch_specs = previous;
+        return Err(error);
+    }
+    Ok(json!({ "success": true, "specs": normalized }))
+}

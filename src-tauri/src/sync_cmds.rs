@@ -1,0 +1,590 @@
+//! WebDAV / Supabase 云同步与 outbox 相关 Tauri 命令。
+use chrono::Local;
+use serde_json::{json, Value};
+use std::path::Path;
+use tauri::{Emitter, Manager, State};
+
+use crate::app_config::{self, AppState, Config, AgentProfile};
+use crate::{backup_mgr, data_package, db, excel, outbox, secret_store, supabase, webdav_sync};
+
+#[tauri::command]
+pub(crate) fn get_webdav_config(state: State<AppState>) -> Result<Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let credentials = app_config::resolved_webdav_credentials(&config).ok();
+    let username_masked = credentials
+        .as_ref()
+        .map(|value| app_config::mask_username(&value.username))
+        .unwrap_or_default();
+    let url = if config.webdav.url.is_empty() {
+        credentials
+            .as_ref()
+            .map(|value| value.url.clone())
+            .unwrap_or_default()
+    } else {
+        config.webdav.url.clone()
+    };
+    let remote_path = if config.webdav.remote_path.is_empty() {
+        credentials
+            .as_ref()
+            .map(|value| value.remote_path.clone())
+            .unwrap_or_else(webdav_sync::default_remote_path)
+    } else {
+        config.webdav.remote_path.clone()
+    };
+    let native_credentials_configured = secret_store::exists(secret_store::WEBDAV_CREDENTIALS)
+        || (cfg!(windows)
+            && !config.webdav.username_encrypted.is_empty()
+            && !config.webdav.password_encrypted.is_empty());
+    Ok(json!({
+        "url": url,
+        "remotePath": remote_path,
+        "usernameMasked": username_masked,
+        "credentialsConfigured": credentials.is_some(),
+        "credentialStore": secret_store::platform_store_name(),
+        "usingDevelopmentConfig": !native_credentials_configured && credentials.is_some(),
+        "autoUploadOnStart": config.webdav.auto_upload_on_start,
+        "autoUploadOnExit": config.webdav.auto_upload_on_exit,
+        "lastEtag": config.webdav.last_etag,
+        "lastUploadedAt": config.webdav.last_uploaded_at,
+        "lastDownloadedAt": config.webdav.last_downloaded_at,
+    }))
+}
+
+
+#[tauri::command]
+pub(crate) fn set_webdav_config(
+    state: State<AppState>,
+    url: String,
+    remote_path: String,
+    username: Option<String>,
+    password: Option<String>,
+    auto_upload_on_start: bool,
+    auto_upload_on_exit: bool,
+) -> Result<Value, String> {
+    webdav_sync::validate_settings(&url, &remote_path)?;
+    let _operation = state
+        .webdav_operation
+        .lock()
+        .map_err(|e| format!("WebDAV 同步操作锁定失败: {}", e))?;
+    let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let username = username
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let password = password.filter(|value| !value.is_empty());
+    if username.is_some() != password.is_some() {
+        return Err("更新 WebDAV 凭据时必须同时填写账户和应用密码".to_string());
+    }
+    if let (Some(username), Some(password)) = (username, password) {
+        let stored = serde_json::to_string(&json!({ "username": username, "password": password }))
+            .map_err(|e| format!("生成 WebDAV 凭据失败: {}", e))?;
+        secret_store::set(secret_store::WEBDAV_CREDENTIALS, &stored)?;
+        next.webdav.username_encrypted.clear();
+        next.webdav.password_encrypted.clear();
+        next.webdav.last_etag = None;
+    } else if !secret_store::exists(secret_store::WEBDAV_CREDENTIALS)
+        && (next.webdav.username_encrypted.is_empty() || next.webdav.password_encrypted.is_empty())
+        && webdav_sync::development_credentials().is_none()
+    {
+        return Err("首次配置 WebDAV 时必须填写账户和应用密码".to_string());
+    }
+    let normalized_url = url.trim().to_string();
+    let normalized_remote_path = remote_path.trim().trim_start_matches('/').to_string();
+    if next.webdav.url != normalized_url || next.webdav.remote_path != normalized_remote_path {
+        next.webdav.last_etag = None;
+    }
+    next.webdav.url = normalized_url;
+    next.webdav.remote_path = normalized_remote_path;
+    next.webdav.auto_upload_on_start = auto_upload_on_start;
+    next.webdav.auto_upload_on_exit = auto_upload_on_exit;
+    app_config::persist_config(&state, next)?;
+    Ok(json!({ "success": true }))
+}
+
+
+#[tauri::command]
+pub(crate) async fn test_webdav_connection(state: State<'_, AppState>) -> Result<Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let credentials = app_config::resolved_webdav_credentials(&config)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        serde_json::to_value(webdav_sync::test_connection(&credentials)?)
+            .map_err(|e| format!("序列化 WebDAV 状态失败: {}", e))
+    })
+    .await
+    .map_err(|e| format!("执行 WebDAV 连接测试失败: {}", e))?
+}
+
+
+#[tauri::command]
+pub(crate) async fn get_webdav_status(state: State<'_, AppState>) -> Result<Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let credentials = app_config::resolved_webdav_credentials(&config)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        serde_json::to_value(webdav_sync::remote_status(&credentials)?)
+            .map_err(|e| format!("序列化 WebDAV 状态失败: {}", e))
+    })
+    .await
+    .map_err(|e| format!("查询 WebDAV 远端状态失败: {}", e))?
+}
+
+
+pub(crate) fn upload_webdav_snapshot(app_state: &AppState, force_overwrite: bool) -> Result<Value, String> {
+    let _operation = app_state
+        .webdav_operation
+        .lock()
+        .map_err(|e| format!("WebDAV 同步操作锁定失败: {}", e))?;
+    let file_path = app_state
+        .file_path
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    let config = app_state.config.lock().map_err(|e| e.to_string())?.clone();
+    let credentials = app_config::resolved_webdav_credentials(&config)?;
+    // 注意：AI 配置档案不含 API Key（Key 存于系统凭据库，按 profile.id 读取），可安全随 config 同步；
+    // API Key 永不进入 WebDAV 远端，各电脑需自行配置各自 Key。
+    let agent_profiles: Vec<Value> = config
+        .agent
+        .profiles
+        .iter()
+        .map(|profile| serde_json::to_value(profile).unwrap_or(Value::Null))
+        .collect();
+    let config_component = serde_json::to_vec_pretty(&json!({
+        "format": "mold-management-portable-config",
+        "version": 2,
+        "allowDelete": config.allow_delete,
+        "dieMachineTypes": config.die_machine_types,
+        "punchSpecs": config.punch_specs,
+        // v2：AI 跨会话记忆（最近 30 条问答摘要），随 WebDAV 同步实现"一台电脑学会、多台电脑都会"
+        "agentMemory": config.agent_memory,
+        // v2：AI 服务配置档案（不含 API Key），跨电脑保持一致的服务商/模型/端点选择
+        "agentConfig": {
+            "profiles": agent_profiles,
+            "active": config.agent.active,
+        },
+        // v2：AI 知识库条目（主人确认沉淀的业务知识），跨电脑生效
+        "agentKnowledge": config.agent_knowledge,
+    }))
+    .map_err(|e| format!("生成 WebDAV 配置组件失败: {}", e))?;
+    let document_content_id = db::content_sha256(&file_path)?;
+    let document_component = data_package::export_document_snapshot(&file_path)?;
+    let attachments_component = data_package::export_attachments_package(&file_path)?;
+    let result = webdav_sync::upload(
+        &credentials,
+        vec![
+            webdav_sync::UploadComponent {
+                kind: webdav_sync::RemoteComponent::Config,
+                data: config_component,
+                content_id: None,
+            },
+            webdav_sync::UploadComponent {
+                kind: webdav_sync::RemoteComponent::Document,
+                data: document_component,
+                content_id: Some(document_content_id),
+            },
+            webdav_sync::UploadComponent {
+                kind: webdav_sync::RemoteComponent::Attachments,
+                data: attachments_component,
+                content_id: None,
+            },
+        ],
+        config.webdav.last_etag.as_deref(),
+        force_overwrite,
+    )?;
+    let mut next = config;
+    next.webdav.last_etag = Some(
+        result
+            .etag
+            .clone()
+            .unwrap_or_else(|| "__NO_ETAG__".to_string()),
+    );
+    next.webdav.last_uploaded_at = Some(result.uploaded_at.clone());
+    app_config::persist_config(app_state, next)?;
+    serde_json::to_value(result).map_err(|e| format!("序列化 WebDAV 上传结果失败: {}", e))
+}
+
+
+#[tauri::command]
+pub(crate) async fn upload_webdav_now(app: tauri::AppHandle, force_overwrite: bool) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        upload_webdav_snapshot(&state, force_overwrite)
+    })
+    .await
+    .map_err(|e| format!("执行 WebDAV 上传失败: {}", e))?
+}
+
+
+#[tauri::command]
+pub(crate) async fn download_webdav_now(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let _operation = state
+            .webdav_operation
+            .lock()
+            .map_err(|e| format!("WebDAV 同步操作锁定失败: {}", e))?;
+        let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+        let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+        let credentials = app_config::resolved_webdav_credentials(&config)?;
+        let downloaded = webdav_sync::download(&credentials)?;
+        let backup_dir = backup_mgr::get_backup_dir_for_file(&file_path, &config);
+        backup_mgr::do_backup(&file_path, &backup_dir, "WebDAV 恢复前备份")?;
+        let import_result = data_package::import_split_package(
+            &file_path,
+            &downloaded.document,
+            &downloaded.attachments,
+        )?;
+        backup_mgr::cleanup_old_backups(&backup_dir, config.backup_count)?;
+        let portable_config: Value = serde_json::from_slice(&downloaded.config)
+            .map_err(|e| format!("解析 WebDAV 配置组件失败: {}", e))?;
+        let is_v1 = portable_config.get("format").and_then(Value::as_str)
+            == Some("mold-management-portable-config");
+        if !is_v1
+            || portable_config
+                .get("version")
+                .and_then(Value::as_u64)
+                .map(|v| v != 1 && v != 2)
+                .unwrap_or(false)
+        {
+            return Err("WebDAV 配置组件格式无效".to_string());
+        }
+        let mut next = config;
+        if let Some(value) = portable_config.get("allowDelete").and_then(Value::as_bool) {
+            next.allow_delete = value;
+        }
+        if let Some(values) = portable_config
+            .get("dieMachineTypes")
+            .and_then(Value::as_array)
+        {
+            next.die_machine_types = values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+        }
+        if let Some(values) = portable_config.get("punchSpecs").and_then(Value::as_array) {
+            next.punch_specs = values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+        }
+        // v2：合并还原 AI 跨会话记忆（远端为空时保留本机记忆，避免新部署电脑覆盖远端空白）。
+        if let Some(memory) = portable_config
+            .get("agentMemory")
+            .and_then(Value::as_array)
+            .filter(|arr| !arr.is_empty())
+        {
+            let remote: Vec<String> = memory
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+            // 合并去重：保留远端全部 + 本机独有的（按内容去重），上限 30 条（与 append_agent_memory 一致）。
+            let mut merged = remote.clone();
+            for item in &next.agent_memory {
+                if !merged.contains(item) {
+                    merged.push(item.clone());
+                }
+            }
+            if merged.len() > 30 {
+                merged = merged.split_off(merged.len() - 30);
+            }
+            next.agent_memory = merged;
+        }
+        // v2：合并还原 AI 服务配置档案（不含 API Key；Key 存系统凭据库，需各电脑自行配置）。
+        if let Some(agent_config) = portable_config.get("agentConfig") {
+            if let Some(profiles) = agent_config.get("profiles").and_then(Value::as_array) {
+                let remote_profiles: Vec<AgentProfile> = profiles
+                    .iter()
+                    .filter_map(|value| serde_json::from_value::<AgentProfile>(value.clone()).ok())
+                    .collect();
+                if !remote_profiles.is_empty() {
+                    // 以远端档案为准，保留本机档案作为补充（按 id 去重），避免覆盖本机独有配置。
+                    let mut merged_profiles: Vec<AgentProfile> = remote_profiles.clone();
+                    for profile in &next.agent.profiles {
+                        if !merged_profiles.iter().any(|p| p.id == profile.id) {
+                            merged_profiles.push(profile.clone());
+                        }
+                    }
+                    next.agent.profiles = merged_profiles;
+                }
+            }
+            if let Some(active) = agent_config.get("active").and_then(Value::as_str) {
+                if !active.is_empty()
+                    && next.agent.profiles.iter().any(|p| p.id == active)
+                {
+                    next.agent.active = active.to_string();
+                }
+            }
+        }
+        // v2：合并还原 AI 知识库条目（远端为空时保留本机）。
+        if let Some(knowledge) = portable_config
+            .get("agentKnowledge")
+            .and_then(Value::as_array)
+            .filter(|arr| !arr.is_empty())
+        {
+            let remote: Vec<String> = knowledge
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect();
+            let mut merged = remote.clone();
+            for item in &next.agent_knowledge {
+                if !merged.contains(item) {
+                    merged.push(item.clone());
+                }
+            }
+            next.agent_knowledge = merged;
+        }
+        next.webdav.last_etag = Some(
+            downloaded
+                .etag
+                .clone()
+                .unwrap_or_else(|| "__NO_ETAG__".to_string()),
+        );
+        next.webdav.last_downloaded_at = Some(Local::now().to_rfc3339());
+        app_config::persist_config(&state, next)?;
+        Ok(json!({
+            "success": true,
+            "etag": downloaded.etag,
+            "sha256": downloaded.sha256,
+            "checksumVerified": true,
+            "importResult": import_result,
+        }))
+    })
+    .await
+    .map_err(|e| format!("执行 WebDAV 下载恢复失败: {}", e))?
+}
+
+
+#[tauri::command]
+pub(crate) fn get_supabase_config(state: State<AppState>) -> Result<Value, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    Ok(json!({
+        "url": config.supabase.url,
+        "configured": config.supabase.is_configured(),
+    }))
+}
+
+
+#[tauri::command]
+pub(crate) fn set_supabase_config(
+    state: State<AppState>,
+    url: String,
+    service_key: String,
+) -> Result<Value, String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    config.supabase = supabase::SupabaseConfig {
+        url: url.trim().to_string(),
+        service_key: service_key.trim().to_string(),
+    };
+    let supabase_cfg = config.supabase.clone();
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?.clone();
+    app_config::save_config(&config_path, &config)?;
+    // 更新运行中的客户端配置（全局单例 + AppState 实例）
+    supabase::update_global_config(supabase_cfg.clone());
+    state.supabase_client.update_config(supabase_cfg);
+    Ok(json!({ "success": true }))
+}
+
+
+#[tauri::command]
+pub(crate) async fn test_supabase_connection(state: State<'_, AppState>) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let count = client.test_connection()?;
+        Ok::<Value, String>(json!({ "success": true, "screwCount": count }))
+    })
+    .await
+    .map_err(|e| format!("执行 Supabase 连接测试失败: {}", e))?
+}
+
+
+/// 从云端拉取全部业务表并替换本地（云端为真源）。返回拉取到的行数统计。
+pub(crate) fn pull_supabase_to_local(
+    client: &supabase::SupabaseClient,
+    file_path: &str,
+    config: &Config,
+) -> Result<Value, String> {
+    let all = excel::SHEETS
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>();
+    let mut result = json!({ "success": true, "tables": {}, "total": 0 });
+    let mut total = 0u64;
+    let mut obj = serde_json::Map::new();
+    // 双保险：云端整表替换本地前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
+    if Path::new(file_path).exists() {
+        let backup_dir = backup_mgr::get_backup_dir_for_file(file_path, config);
+        let _ = backup_mgr::do_backup(file_path, &backup_dir, "云端同步前备份");
+    }
+    for sheet_name in &all {
+        let rows = client.pull_table(sheet_name, None)?;
+        // 云端为真源：整表替换本地
+        let mut conn = db::connect(file_path)?;
+        db::replace_all(&mut conn, sheet_name, &rows)?;
+        total += rows.len() as u64;
+        obj.insert(sheet_name.to_string(), json!(rows.len()));
+    }
+    result["tables"] = Value::Object(obj);
+    result["total"] = json!(total);
+    Ok(result)
+}
+
+
+/// 从云端拉取全部业务表并合并到本地 SQLite（云端为真源）。
+#[tauri::command]
+pub(crate) async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        pull_supabase_to_local(&client, &file_path, &config)
+    })
+    .await
+    .map_err(|e| format!("执行 Supabase 拉取失败: {}", e))?
+}
+
+
+/// 增量同步：从云端拉取各表自上次水位以来变更的行，合并到本地。
+/// - 无水位（首次）→ 全量拉取 + 逐表记录水位
+/// - 有水位 → 每表按自己的 `updated_at > 水位` 拉取并 upsert
+/// - 旧版全局 `last_sync_at` 仅作为升级后的首次迁移起点
+/// 删除很少见：不做删除对账，云端已删的行由「手动拉取云端到本地」全量同步清理。
+pub(crate) fn sync_from_cloud(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
+    let conn = db::connect(file_path)?;
+    let legacy_watermark = db::meta_get(&conn, "last_sync_at")?;
+    drop(conn);
+    let all = excel::SHEETS
+        .iter()
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>();
+    let mut total = 0u64;
+    let mut obj = serde_json::Map::new();
+    let mut incremental = legacy_watermark.is_some();
+
+    for sheet_name in &all {
+        let watermark_key = format!("last_sync_at:{}", sheet_name);
+        let conn = db::connect(file_path)?;
+        let table_watermark =
+            db::meta_get(&conn, &watermark_key)?.or_else(|| legacy_watermark.clone());
+        drop(conn);
+        incremental |= table_watermark.is_some();
+
+        let rows = client.pull_table(sheet_name, table_watermark.as_deref())?;
+        total += rows.len() as u64;
+        obj.insert(sheet_name.to_string(), json!(rows.len()));
+        if !rows.is_empty() {
+            let mut conn = db::connect(file_path)?;
+            db::upsert_rows(&mut conn, sheet_name, &rows)?;
+        }
+
+        // 本表成功写入本地后再推进自己的水位，避免其他表的较新时间戳
+        // 越过本表尚未拉取的更新。
+        let mut next_watermark = table_watermark;
+        for row in &rows {
+            if let Some(ts) = row.get("updated_at") {
+                if next_watermark
+                    .as_deref()
+                    .map_or(true, |cur| ts.as_str() > cur)
+                {
+                    next_watermark = Some(ts.clone());
+                }
+            }
+        }
+        let next_watermark =
+            next_watermark.unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string());
+        let conn = db::connect(file_path)?;
+        db::meta_set(&conn, &watermark_key, &next_watermark)?;
+    }
+
+    // 全部表均已建立独立水位，移除旧版全局值，完成一次性迁移。
+    let conn = db::connect(file_path)?;
+    db::meta_remove(&conn, "last_sync_at")?;
+
+    let mut result = json!({ "success": true, "total": total, "incremental": incremental });
+    result["tables"] = Value::Object(obj);
+    Ok(result)
+}
+
+
+/// 启动时自动从云端拉取最新数据（桌面端为主端，上云即实时同步）。
+/// 安全策略：先重放本地待推送队列（outbox），仅当本地改动已全部上云
+/// （pending == 0）才拉取合并；否则本地有未同步的改动，跳过拉取防覆盖丢失。
+///
+/// 同步期间通过 `sync-status` 事件向前端广播状态，使界面显示「正在从云端同步」提示，
+/// 避免用户误以为需要手动点击同步（与移动端登录后自动加载提示一致）。
+/// 事件载荷：{"status":"syncing"|"done"|"skipped"|"error", "message": "…"}
+pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
+    let Some(client) = supabase::global() else {
+        return;
+    };
+    if !client.is_configured() {
+        return;
+    }
+    // 通知前端：启动自动同步开始。
+    let _ = app.emit(
+        "sync-status",
+        json!({ "status": "syncing", "message": "正在从云端同步数据…" }),
+    );
+    // 先补推本地未上云的改动。
+    let skip = match outbox::retry_all(file_path) {
+        Ok((_, remain)) if remain > 0 => {
+            eprintln!("启动自动同步跳过：仍有 {} 条本地改动未推送云端，防止拉取覆盖丢失。", remain);
+            Some(format!("本地有 {} 条改动未推送，已跳过拉取以防覆盖", remain))
+        }
+        Ok(_) => None,
+        Err(error) => {
+            eprintln!("启动自动同步失败（outbox 重放错误）: {}", error);
+            Some(format!("本地改动重放失败：{}", error))
+        }
+    };
+    if let Some(msg) = skip {
+        let _ = app.emit(
+            "sync-status",
+            json!({ "status": "skipped", "message": msg }),
+        );
+        return;
+    }
+    // 本地改动已全部上云，从云端增量拉取最新数据合并到本地。
+    let done = match sync_from_cloud(&client, file_path) {
+        Ok(result) => {
+            eprintln!(
+                "启动自动同步完成：共 {} 行，增量模式 {}",
+                result["total"],
+                result["incremental"]
+            );
+            format!(
+                "已从云端同步 {} 行数据",
+                result["total"].as_u64().unwrap_or(0)
+            )
+        }
+        Err(error) => {
+            eprintln!("启动自动同步拉取失败（云端不可用），保留本地数据: {}", error);
+            format!("云端拉取失败，保留本地数据：{}", error)
+        }
+    };
+    // 通知前端：同步结束（前端据此隐藏提示）。
+    let _ = app.emit(
+        "sync-status",
+        json!({ "status": "done", "message": done }),
+    );
+}
+
+
+/// 重放本地待推送队列（outbox）：上次云端推送失败的变更在此补推。
+#[tauri::command]
+pub(crate) fn retry_sync_outbox(state: State<AppState>) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let (sent, remain) = outbox::retry_all(&file_path)?;
+    Ok(json!({ "success": true, "sent": sent, "remain": remain }))
+}
+
+
+/// 查询待推送队列状态（供界面提示「有 N 条变更待同步」）。
+#[tauri::command]
+pub(crate) fn get_sync_outbox_status(state: State<AppState>) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    let conn = db::connect(&file_path)?;
+    let pending = outbox::pending_count(&conn);
+    Ok(json!({ "success": true, "pending": pending }))
+}
