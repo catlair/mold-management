@@ -10,6 +10,7 @@
         theme="light"
         class="app-menu"
         :width="[180, 56]"
+        expand-mutex
       >
         <template #logo>
         </template>
@@ -18,7 +19,7 @@
           螺丝规格
         </t-menu-item>
         <t-menu-item value="/punch" to="/punch">
-          <template #icon><t-icon name="tools" /></template>
+          <template #icon><t-icon name="pin" /></template>
           冲头管理
         </t-menu-item>
         <t-menu-item value="/die" to="/die">
@@ -56,14 +57,17 @@
             操作日志
           </t-menu-item>
         </t-submenu>
-        <t-menu-item value="/box-label" to="/box-label">
-          <template #icon><t-icon name="ticket" /></template>
-          包装箱标识
-        </t-menu-item>
-        <t-menu-item value="/agent" to="/agent">
-          <template #icon><t-icon name="chat" /></template>
-          AI 助手
-        </t-menu-item>
+        <t-submenu value="tools" title="工具箱">
+          <template #icon><t-icon name="tools" /></template>
+          <t-menu-item value="/box-label" to="/box-label">
+            <template #icon><t-icon name="ticket" /></template>
+            包装箱标识
+          </t-menu-item>
+          <t-menu-item value="/agent" to="/agent">
+            <template #icon><t-icon name="chat" /></template>
+            AI 助手
+          </t-menu-item>
+        </t-submenu>
       </t-menu>
       <ThemeToggle :collapsed="isCollapse" />
       <button

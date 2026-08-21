@@ -232,17 +232,18 @@ const { enabled: columnHighlightEnabled } = useColumnHighlight()
 let lastColIdx: number | null = null
 function onWrapMouseMove(e: MouseEvent) {
   if (!columnHighlightEnabled.value) return
-  const target = (e.target as HTMLElement).closest?.('.t-table__td, .t-table__th') as HTMLTableCellElement | null
+  // TDesign 表格用原生 <table>/<tbody>/<tr>/<td>/<th>，无 .t-table__tr 自定义类
+  const target = (e.target as HTMLElement).closest?.('td, th') as HTMLTableCellElement | null
   const idx = target ? target.cellIndex : null
   if (idx === lastColIdx) return
   lastColIdx = idx
   const root = wrapRef.value
   root?.querySelectorAll<HTMLElement>('.dt-col-hl').forEach(el => el.classList.remove('dt-col-hl'))
   if (idx == null || !root) return
-  root.querySelectorAll<HTMLTableCellElement>('.t-table__tr > .t-table__td').forEach(t => {
+  root.querySelectorAll<HTMLTableCellElement>('tr > td').forEach(t => {
     if (t.cellIndex === idx) t.classList.add('dt-col-hl')
   })
-  root.querySelectorAll<HTMLTableCellElement>('.t-table__tr > .t-table__th').forEach(t => {
+  root.querySelectorAll<HTMLTableCellElement>('tr > th').forEach(t => {
     if (t.cellIndex === idx) t.classList.add('dt-col-hl')
   })
 }
@@ -354,6 +355,26 @@ onUnmounted(() => { observer?.disconnect() })
   color: var(--text-primary);
   font-weight: 600;
   font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+/* TDesign 默认表格无边框，迁移后用户期望看到横竖分隔线（EP 风格），覆盖加：横线 border-bottom、竖线 border-right + collapse */
+.dt-wrap :deep(.t-table__content > table) {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+.dt-wrap :deep(.t-table__body td),
+.dt-wrap :deep(.t-table__header th) {
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+/* 最后一列无右竖线（贴边） */
+.dt-wrap :deep(.t-table__body td:last-child),
+.dt-wrap :deep(.t-table__header th:last-child) {
+  border-right: 0;
+}
+/* 表头与首行无上边框（避免与卡片边框冲突） */
+.dt-wrap :deep(.t-table__header th) {
+  border-top: 0;
 }
 .dt-wrap::-webkit-scrollbar {
   width: 12px;
@@ -394,7 +415,7 @@ onUnmounted(() => { observer?.disconnect() })
   transition: background-color 0.14s ease;
 }
 
-.dt-wrap :deep(.t-table__td) {
+.dt-wrap :deep(.t-table__body td) {
   padding-top: 10px;
   padding-bottom: 10px;
   white-space: normal;

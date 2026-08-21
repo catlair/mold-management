@@ -705,13 +705,16 @@ function openPage() {
 
 .title-block > div,
 .column-name {
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: 4px;
 }
 
 .title-block strong {
   color: var(--text-primary);
   font-size: 16px;
+  line-height: 1.3;
 }
 
 .title-block span,
