@@ -667,7 +667,8 @@ function openPage() {
 
 .card-header {
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px 20px;
+  flex-wrap: wrap;
 }
 
 .header-actions,
@@ -690,6 +691,8 @@ function openPage() {
 
 .title-block {
   gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .title-block > .t-icon {
