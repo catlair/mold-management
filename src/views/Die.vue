@@ -698,18 +698,6 @@ async function handleDeleteLink(row: any) {
 </script>
 
 <style scoped>
-.stock-center {
-  display: flex;
-  justify-content: center;
-}
-.stock-center :deep(.t-table) {
-  width: auto !important;
-}
-.page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: #fff; padding: 0; overflow: auto; }
-.page-container.is-fullscreen .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
-.page-container.is-fullscreen .t-card__header { display: none; }
-.page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
-.page-container.is-fullscreen .t-table__body { overflow: auto !important; }
 
 .header-right { align-items: center;
   display: flex;

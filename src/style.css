@@ -37,3 +37,11 @@ body,
 }
 
 /* 操作列横排由 ConfigurableTable 组件内部 cell 函数处理（inline-flex 包装），无需外部 CSS */
+
+/* 全屏容器：各业务页 page-container 的 is-fullscreen 共用样式（.stock-center 死代码已移除）。
+   背景用 var(--bg) 与 App.vue 全局块保持一致，避免级联冲突且暗色模式正确。 */
+.page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: var(--bg); padding: 0; overflow: auto; }
+.page-container.is-fullscreen .t-card { height: 100%; display: flex; flex-direction: column; margin: 0; border: none; border-radius: 0; box-shadow: none; }
+.page-container.is-fullscreen .t-card__header { display: none; }
+.page-container.is-fullscreen .t-card__body { flex: 1; overflow: hidden; padding: 12px; }
+.page-container.is-fullscreen .t-table__body { overflow: auto !important; }
