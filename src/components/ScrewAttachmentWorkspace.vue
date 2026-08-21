@@ -10,7 +10,7 @@
         :aria-label="mode === 'edit' ? '附件编辑与标注' : '附件预览'"
       >
         <header class="workspace-header">
-          <div class="workspace-title-mark"><t-icon name="paperclip" /></div>
+          <div class="workspace-title-mark"><t-icon name="file-attachment" /></div>
           <div class="workspace-heading">
             <strong>{{ mode === 'edit' ? '附件编辑与标注' : '附件预览' }}</strong>
             <span>{{ screwName || '螺丝规格' }} · {{ attachments.length }} 个附件</span>

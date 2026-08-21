@@ -3,7 +3,7 @@
     <div class="agent-header">
       <div>
         <div class="eyebrow">SYSTEM AGENT</div>
-        <h1><t-icon name="magic" /> AI 助手</h1>
+        <h1><t-icon name="chat-filled" /> AI 助手</h1>
         <p>用自然语言查找模具、库存与出入库记录；涉及系统变更时，先预览，再由你确认执行。</p>
       </div>
       <div class="agent-header-actions">
@@ -49,7 +49,7 @@
         </template>
         <div ref="messagesRef" class="messages">
           <div v-if="messages.length === 0" class="empty-chat">
-            <t-icon name="magic" :size="42" />
+            <t-icon name="chat-filled" :size="42" />
             <strong>从一个问题开始</strong>
             <span>例如：找出库存低于安全库存的冲头</span>
             <div class="suggestions">
@@ -57,10 +57,10 @@
             </div>
           </div>
           <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role">
-            <div class="message-avatar"><t-icon :name="message.role === 'user' ? 'user' : 'magic'" /></div>
+            <div class="message-avatar"><t-icon :name="message.role === 'user' ? 'user' : 'chat-filled'" /></div>
             <div class="message-bubble">
               <details v-if="message.reasoning" class="reasoning-block">
-                <summary><t-icon name="magic" /> 思考过程</summary>
+                <summary><t-icon name="chat-filled" /> 思考过程</summary>
                 <div class="reasoning-text">{{ message.reasoning }}</div>
               </details>
               <div class="message-text" v-html="renderMarkdown(message.content)"></div>
@@ -88,10 +88,10 @@
             </div>
           </div>
           <div v-if="loading" class="message-row assistant">
-            <div class="message-avatar"><t-icon name="magic" /></div>
+            <div class="message-avatar"><t-icon name="chat-filled" /></div>
             <div class="message-bubble">
               <div v-if="streamReasoning" class="reasoning-live">
-                <div class="reasoning-live-title"><t-icon name="magic" /> 思考过程</div>
+                <div class="reasoning-live-title"><t-icon name="chat-filled" /> 思考过程</div>
                 <div class="reasoning-text">{{ streamReasoning }}</div>
               </div>
               <div v-if="streamText" class="stream-text" v-html="renderMarkdown(streamText)"></div>

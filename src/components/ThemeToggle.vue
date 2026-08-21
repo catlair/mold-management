@@ -124,7 +124,7 @@ const modeOptions: { value: ThemeMode; label: string; icon: string }[] = [
 ]
 
 const currentLabel = computed(() => modeOptions.find((m) => m.value === themeMode.value)?.label ?? '')
-const currentIcon = computed(() => modeOptions.find((m) => m.value === themeMode.value)?.icon ?? 'computer')
+const currentIcon = computed(() => modeOptions.find((m) => m.value === themeMode.value)?.icon ?? 'desktop')
 
 /** t-popup attach 节点：渲染到 body，避开侧边栏 overflow 裁剪 */
 function attachToBody(): HTMLElement {

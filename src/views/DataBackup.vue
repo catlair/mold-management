@@ -312,7 +312,7 @@
     <t-card class="settings-card backup-records-card">
       <template #header>
         <div class="card-header">
-          <t-icon name="document" />
+          <t-icon name="document-update" />
           <span>备份记录</span>
           <t-button size="small" variant="outline" class="refresh-button" @click="loadBackups">刷新</t-button>
         </div>

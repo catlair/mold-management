@@ -69,7 +69,7 @@
         <ConfigurableTable title="附件" width="100" align="center">
           <template #default="{ row }">
             <t-button class="attachment-count-button" size="small" :theme="row._attachmentCount ? 'primary' : 'default'" variant="text" @click="openAttachmentPreview(row)">
-              <template #icon><t-icon name="paperclip" /></template>
+              <template #icon><t-icon name="file-attachment" /></template>
               {{ row._attachmentCount || 0 }}
             </t-button>
           </template>
@@ -205,7 +205,7 @@
             <t-form-item label="附件">
               <div class="form-attachment-panel">
                 <div>
-                  <span class="form-attachment-icon"><t-icon name="paperclip" /></span>
+                  <span class="form-attachment-icon"><t-icon name="file-attachment" /></span>
                   <div>
                     <strong>{{ isEdit ? `${editingAttachmentCount} 个附件` : '保存后可添加附件' }}</strong>
                     <span>支持多张图片与 PDF，可添加图形标注</span>
@@ -247,7 +247,7 @@
         </div>
       </template>
       <div v-if="punchDialogItems.length === 0" class="related-dialog-empty">
-        <div class="empty-icon"><t-icon name="box" /></div>
+        <div class="empty-icon"><t-icon name="file-add" /></div>
         <div class="empty-title">暂无关联冲头</div>
         <div>该螺丝规格尚未关联任何冲头，可到冲头管理页面添加</div>
       </div>
@@ -272,7 +272,7 @@
         <ConfigurableTable title="外显" width="60" align="center">
           <template #default="{ row: item }">
             <t-link :theme="matchPunchNames(item.name, punchDialogPrimary) ? 'default' : 'warning'" @click="setPunchPrimary(item)">
-              <t-icon name="view" />
+              <t-icon name="browse" />
             </t-link>
           </template>
         </ConfigurableTable>
@@ -302,7 +302,7 @@
         </div>
       </template>
       <div v-if="dieDialogItems.length === 0" class="related-dialog-empty">
-        <div class="empty-icon"><t-icon name="box" /></div>
+        <div class="empty-icon"><t-icon name="file-add" /></div>
         <div class="empty-title">暂无关联牙板</div>
         <div>该螺丝规格尚未关联任何牙板，可到牙板管理页面添加</div>
       </div>
@@ -325,7 +325,7 @@
         <ConfigurableTable title="外显" width="60" align="center">
           <template #default="{ row: item }">
             <t-link :theme="dieDisplayValue(item) === dieDialogPrimary ? 'default' : 'warning'" @click="setDiePrimary(item)">
-              <t-icon name="view" />
+              <t-icon name="browse" />
             </t-link>
           </template>
         </ConfigurableTable>

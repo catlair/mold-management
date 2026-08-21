@@ -29,7 +29,7 @@
 
     <div class="canvas-viewport" :class="{ 'is-drawing': !readonly }">
       <div v-if="loading" class="canvas-state"><t-icon class="is-loading" name="loading" /><span>正在加载附件</span></div>
-      <div v-else-if="error" class="canvas-state is-error"><t-icon name="warning" /><span>{{ error }}</span></div>
+      <div v-else-if="error" class="canvas-state is-error"><t-icon name="error-circle-filled" /><span>{{ error }}</span></div>
       <div v-show="!error" class="canvas-stage" :style="stageStyle" :aria-busy="loading">
         <canvas ref="contentCanvasRef" class="content-canvas" />
         <canvas

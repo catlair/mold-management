@@ -41,7 +41,7 @@
       >
         <template #empty>
           <div class="dt-empty" aria-live="polite">
-            <t-icon name="file-off" class="dt-empty-icon" size="30px" />
+            <t-icon name="file-blocked" class="dt-empty-icon" size="30px" />
             <span>{{ loading ? '正在加载数据' : (searchKeyword ? '无匹配结果' : '暂无数据') }}</span>
           </div>
         </template>
