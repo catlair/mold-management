@@ -7,9 +7,9 @@
         <p>用自然语言查找模具、库存与出入库记录；涉及系统变更时，先预览，再由你确认执行。</p>
       </div>
       <div class="agent-header-actions">
-        <t-button plain :disabled="loading" @click="uploadExcel"><t-icon name="upload" /> 上传 Excel 分析</t-button>
-        <t-button plain @click="openKnowledge"><t-icon name="folder" /> 知识库</t-button>
-        <t-button plain @click="configVisible = true"><t-icon name="setting" /> API 配置</t-button>
+        <t-button variant="outline" :disabled="loading" @click="uploadExcel"><t-icon name="upload" /> 上传 Excel 分析</t-button>
+        <t-button variant="outline" @click="openKnowledge"><t-icon name="folder" /> 知识库</t-button>
+        <t-button variant="outline" @click="configVisible = true"><t-icon name="setting" /> API 配置</t-button>
       </div>
     </div>
 
@@ -53,7 +53,7 @@
             <strong>从一个问题开始</strong>
             <span>例如：找出库存低于安全库存的冲头</span>
             <div class="suggestions">
-              <t-button v-for="item in suggestions" :key="item" size="small" plain @click="askSuggestion(item)">{{ item }}</t-button>
+              <t-button v-for="item in suggestions" :key="item" size="small" variant="outline" @click="askSuggestion(item)">{{ item }}</t-button>
             </div>
           </div>
           <div v-for="message in messages" :key="message.id" class="message-row" :class="message.role">
@@ -118,13 +118,13 @@
             {{ p.kind === 'builtin' ? builtinLabel(p.provider) : (p.format === 'cc' ? 'Anthropic 格式' : 'OpenAI 格式') }} · {{ p.model || '默认模型' }} · {{ profileKeyText(p) }}
           </div>
           <div class="profile-actions">
-            <t-button size="small" theme="primary" plain :disabled="p.id === active" @click="activateProfile(p.id)">启用</t-button>
+            <t-button size="small" theme="primary" variant="outline" :disabled="p.id === active" @click="activateProfile(p.id)">启用</t-button>
             <t-button size="small" @click="openEdit(p)">编辑</t-button>
-            <t-button size="small" theme="danger" plain :disabled="profiles.length <= 1" @click="removeProfile(p.id)">删除</t-button>
+            <t-button size="small" theme="danger" variant="outline" :disabled="profiles.length <= 1" @click="removeProfile(p.id)">删除</t-button>
           </div>
         </div>
         <div v-if="profiles.length === 0" class="profile-empty">尚未添加任何 AI 配置，点击下方按钮添加。</div>
-        <t-button theme="primary" plain class="add-profile-btn" @click="openAdd"><t-icon name="add" /> 添加配置</t-button>
+        <t-button theme="primary" variant="outline" class="add-profile-btn" @click="openAdd"><t-icon name="add" /> 添加配置</t-button>
       </div>
 
       <template #footer><t-button @click="configVisible = false">关闭</t-button></template>
