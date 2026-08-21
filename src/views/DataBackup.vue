@@ -68,7 +68,7 @@
       <div class="path-config">
         <div class="current-path">
           <span class="label">当前数据文件：</span>
-          <t-tag theme="info" class="path-tag" :title="dataPath || '加载中...'">
+          <t-tag theme="info" variant="light" class="path-tag" :title="dataPath || '加载中...'">
             <span class="path-text">{{ dataPath || '加载中...' }}</span>
           </t-tag>
         </div>
@@ -282,13 +282,14 @@
             <div class="backup-path-row">
               <t-tag
                 theme="info"
+                variant="light"
                 class="path-tag"
                 :title="backupConfig.effectiveBackupDir || '加载中...'"
               >
                 <span class="path-text">{{ backupConfig.effectiveBackupDir || '加载中...' }}</span>
               </t-tag>
               <t-button size="small" @click="handleSelectBackupDir">更改</t-button>
-              <t-button size="small" theme="info" @click="resetBackupDir">恢复默认</t-button>
+              <t-button size="small" theme="default" @click="resetBackupDir">恢复默认</t-button>
             </div>
           </t-form-item>
           <t-form-item label="备份策略">

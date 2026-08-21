@@ -38,6 +38,29 @@ body,
 
 /* 操作列横排由 ConfigurableTable 组件内部 cell 函数处理（inline-flex 包装），无需外部 CSS */
 
+/* TDesign 1.x 的 t-tag 主题仅 default/primary/warning/danger/success，没有 info。
+   误用 theme="info" 时 CSS 无 .t-tag--info 规则，且 .t-tag 基础文字色是白色
+   (--td-text-color-anti)，导致白字+透明背景完全不可见。这里补充 info 配色，
+   沿用品牌蓝辅助色，自动适配深浅模式与 hue 主题。 */
+.t-tag--info {
+  background-color: var(--td-brand-color);
+  color: var(--td-text-color-anti);
+}
+.t-tag--info.t-tag--light {
+  background-color: var(--td-brand-color-light);
+  color: var(--td-brand-color);
+}
+.t-tag--info.t-tag--outline {
+  background-color: transparent;
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
+}
+.t-tag--info.t-tag--light-outline {
+  background-color: var(--td-brand-color-light);
+  border-color: var(--td-brand-color);
+  color: var(--td-brand-color);
+}
+
 /* 全屏容器：各业务页 page-container 的 is-fullscreen 共用样式（.stock-center 死代码已移除）。
    背景用 var(--bg) 与 App.vue 全局块保持一致，避免级联冲突且暗色模式正确。 */
 .page-container.is-fullscreen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2000; background: var(--bg); padding: 0; overflow: auto; }
@@ -54,6 +77,21 @@ body,
   max-height: 90vh !important;
   /* 响应式宽度上限，避免大屏或栅格断点切换时弹窗被拉得过宽 */
   width: min(92vw, 960px) !important;
+}
+/* 弹窗外层包裹层(.t-dialog__wrap)与居中定位层(.t-dialog__position)默认 overflow:auto 且带
+   上下 padding，会因多出几像素而整体上下滚动。改由外层 flex 居中、内层去掉 padding 并禁止
+   外层滚动，只让内部 .t-dialog__body 滚动即可。 */
+.screw-spec-dialog .t-dialog__wrap {
+  overflow: hidden !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+}
+.screw-spec-dialog .t-dialog__position {
+  overflow: visible !important;
+  padding: 0 !important;
+  margin: 0 !important;
 }
 .screw-spec-dialog .t-dialog__body {
   /* 纵向内容超出时滚动；横向裁掉 TDesign t-row gutter 负边距(±8px)带来的溢出，避免底部水平滚动条 */
