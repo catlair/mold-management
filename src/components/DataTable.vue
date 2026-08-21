@@ -426,6 +426,11 @@ onUnmounted(() => { observer?.disconnect() })
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
+  text-align: center;
+}
+/* 表头也居中（除非列配置了 align 内联样式覆盖） */
+.dt-wrap :deep(.t-table__header th) {
+  text-align: center;
 }
 
 /* ── 行悬停高亮：带蓝调浅灰，与斑马纹、列高亮三者可分辨 ──
