@@ -56,9 +56,17 @@ body,
   width: min(92vw, 960px) !important;
 }
 .screw-spec-dialog .t-dialog__body {
-  overflow: auto !important;
+  /* 纵向内容超出时滚动；横向裁掉 TDesign t-row gutter 负边距(±8px)带来的溢出，避免底部水平滚动条 */
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
+}
+/* t-row 默认带 margin-left/right: -8px 的 gutter 负边距，会把内容往两侧撑出 8px 触发水平溢出。
+   在弹窗内抵消该负边距，使栅格对齐内容区且不再产生横向滚动。 */
+.screw-spec-dialog .t-row {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
 }
 .screw-spec-dialog .t-dialog__footer { flex-shrink: 0 !important; }
 .screw-spec-dialog .t-form-item { margin-bottom: 0 !important; }
