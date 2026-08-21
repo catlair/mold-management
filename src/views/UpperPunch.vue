@@ -3,10 +3,15 @@
     <t-card>
       <template #header>
         <div class="card-header">
-          <t-icon name="arrow-up" />
-          <span>上冲管理</span>
+          <div class="card-header-left">
+            <t-icon name="arrow-up" />
+            <span>上冲管理</span>
+          </div>
           <div class="header-right">
-              <t-button @click="askAgent">问 AI</t-button>
+            <t-button variant="outline" @click="askAgent">
+              <template #icon><t-icon name="chat" /></template>
+              问 AI
+            </t-button>
             <t-button theme="primary" @click="handleAdd">
               <template #icon><t-icon name="add" /></template>
               添加上冲
@@ -35,10 +40,10 @@
               </template>
             </ConfigurableTable>
             <ConfigurableTable field="remark" title="备注" min-width="120" />
-            <ConfigurableTable title="操作" :width="allowDelete ? 160 : 90" class-name="operation-column" header-class-name="operation-column">
+            <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
               <template #default="{ row }">
-                <t-button size="small" variant="text" theme="primary" @click="handleEdit(row)">编辑</t-button>
-                <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
+                <t-button size="small" variant="outline" theme="primary" @click="handleEdit(row)">编辑</t-button>
+                <t-button size="small" variant="outline" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
               </template>
             </ConfigurableTable>
           </DataTable>
@@ -127,7 +132,7 @@
               </ConfigurableTable>
               <ConfigurableTable field="wireMaterial" title="线材规格" width="30%" min-width="220" sortable />
               <ConfigurableTable field="remark" title="备注" width="27%" min-width="200" />
-              <ConfigurableTable title="操作" width="15%" min-width="120" class-name="operation-column" header-class-name="operation-column">
+              <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
                 <template #default="{ row }">
                   <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteLink(row)">删除</t-button>
                 </template>
@@ -538,5 +543,9 @@ async function handleDeleteLink(row: any) {
   gap: 8px;
   margin-left: auto;
 }
+
+.card-header { display: flex; align-items: center; width: 100%; gap: 16px; }
+.card-header-left { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--td-text-color-primary, #1a1a1a); white-space: nowrap; flex-shrink: 0; }
+.card-header-left .t-icon { font-size: 20px; color: var(--td-brand-color, #0052d9); }
 .header-search-input { width: 240px; }
 </style>

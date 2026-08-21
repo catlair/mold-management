@@ -47,7 +47,7 @@
 
         <div v-if="hasExternalIdColumn" class="option-row">
           <span class="option-label">外部ID简写</span>
-          <t-switch v-model="draft.shortenExternalId" :label="['简写', '完整']" />
+          <t-switch v-model="draft.shortenExternalId" :label="['简写', '完整']" style="width: fit-content;" />
           <span class="option-hint">按客户去掉外部ID的公共前缀/后缀，保留可区分部分</span>
         </div>
 

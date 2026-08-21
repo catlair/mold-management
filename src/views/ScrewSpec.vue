@@ -3,12 +3,17 @@
     <t-card>
       <template #header>
         <div class="card-header">
-          <t-icon name="document" />
-          <span>螺丝规格管理</span>
+          <div class="card-header-left">
+            <t-icon name="setting" />
+            <span>螺丝规格管理</span>
+          </div>
           <div class="header-right">
-              <t-button @click="askAgent">问 AI</t-button>
+            <t-button variant="outline" @click="askAgent">
+              <template #icon><t-icon name="chat" /></template>
+              问 AI
+            </t-button>
             <t-button @click="openPrint">
-              <template #icon><t-icon name="printer" /></template>
+              <template #icon><t-icon name="print" /></template>
               打印
             </t-button>
             <t-button theme="primary" @click="handleAdd">
@@ -69,10 +74,10 @@
             </t-button>
           </template>
         </ConfigurableTable>
-        <ConfigurableTable title="操作" :width="allowDelete ? 160 : 90" class-name="operation-column" header-class-name="operation-column">
+        <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
           <template #default="{ row }">
-            <t-button size="small" @click="handleEdit(row)">编辑</t-button>
-            <t-button size="small" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
+            <t-button variant="outline" theme="primary" size="small" @click="handleEdit(row)">编辑</t-button>
+            <t-button variant="outline" theme="danger" size="small" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
           </template>
         </ConfigurableTable>
       </DataTable>
@@ -954,6 +959,11 @@ async function handleSubmit() {
 .reuse-count { float: right; margin-left: 16px; color: var(--text-muted); font-size: 12px; }
 .header-right { display: flex; gap: 8px; margin-left: auto; align-items: center; }
 .header-search-input { width: 240px; }
+
+/* 卡片头部工具栏 */
+.card-header { display: flex; align-items: center; width: 100%; gap: 16px; }
+.card-header-left { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--td-text-color-primary, #1a1a1a); white-space: nowrap; flex-shrink: 0; }
+.card-header-left .t-icon { font-size: 20px; color: var(--td-brand-color, #0052d9); }
 .attachment-count-button { min-width: 46px; font-weight: 600; }
 .form-attachment-panel { width: 100%; min-height: 72px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-muted); }
 .form-attachment-panel > div { min-width: 0; display: flex; align-items: center; gap: 11px; }

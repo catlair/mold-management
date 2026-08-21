@@ -17,3 +17,23 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* 全局修复：t-button 内图标与文字垂直对齐（覆盖 TDesign 默认 inline 布局） */
+.t-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+/* 图标在 .t-button__text 内部时（默认插槽用法），确保内容居中 */
+.t-button .t-button__text {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px;
+}
+/* 按钮内图标：防止收缩，保持 flex 居中（不叠加额外位移） */
+.t-button .t-icon,
+.t-button__text .t-icon {
+  flex-shrink: 0 !important;
+}
+
+/* 操作列横排由 ConfigurableTable 组件内部 cell 函数处理（inline-flex 包装），无需外部 CSS */

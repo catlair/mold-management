@@ -341,12 +341,13 @@ onUnmounted(() => { observer?.disconnect() })
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .dt-wrap :deep(.t-table__content > table) {
-  /* table-layout: fixed 让各列宽度严格取设定的 width（不被超长内容撑爆）；
-     width: auto 使表格宽度 = 各列设定宽度之和，从而在 .t-table__content 内横向溢出
-     → TDesign 生成固定列并 sticky。注意 .t-table__content 才是横向滚动容器
-     （见 TDesign index.css:734 overflow:auto），所以 dt-wrap 不能横向滚动。 */
+  /* table-layout: fixed 让各列宽度严格取设定的 width（不被超长内容撑爆）。
+     width: 100% + min-width: max-content：列少时表格填满容器（消除右侧空白），
+     列多时至少撑到内容宽度 → 在 .t-table__content 内横向溢出 → TDesign 生成固定列并 sticky。
+     注意 .t-table__content 才是横向滚动容器（TDesign index.css:734 overflow:auto），dt-wrap 不能横向滚动。 */
   table-layout: fixed;
-  width: auto;
+  width: 100%;
+  min-width: max-content;
 }
 .dt-wrap :deep(.t-table__header th) {
   background: var(--surface-muted);

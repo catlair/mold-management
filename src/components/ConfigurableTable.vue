@@ -139,13 +139,17 @@ function buildColumn(): RegisteredColumn | null {
   // 单元格渲染：把 #default 插槽包装成 cell 函数。
   // TDesign TNode 签名是 (h, props)，cell 第一个参数是 h（render 函数），第二个才是行参数。
   if (slots.default) {
-    column.cell = (_h: any, params: any) => {
+    column.cell = (h: any, params: any) => {
       const vnodes = slots.default!({
         row: params?.row,
         rowIndex: params?.rowIndex,
         colIndex: params?.colIndex,
         col: params?.col,
       } as any)
+      // 操作列：将按钮包进 inline-flex 容器实现横排
+      if (classNameStr.includes('operation-column')) {
+        return h('div', { style: 'display:inline-flex;align-items:center;gap:6px' }, vnodes)
+      }
       return vnodes
     }
   }

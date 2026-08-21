@@ -136,6 +136,7 @@
                   v-if="definition.editor === 'boolean'"
                   v-model="systemValues[definition.id]"
                   :disabled="savingSettings[definition.id] || importing"
+                  style="justify-self: start;"
                 />
                 <t-input-number
                   v-else-if="definition.editor === 'number'"

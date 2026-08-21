@@ -447,19 +447,19 @@ defineExpose({ invalidateSearchCache })
 }
 .search-icon-btn {
   width: 100%;
-  height: 40px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--sidebar-text);
   background: transparent;
   cursor: pointer;
   transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
 }
 .search-icon-btn .t-icon {
-  font-size: 18px;
+  font-size: 20px;
 }
 .search-icon-btn:hover {
   color: var(--primary-light);

@@ -1,28 +1,33 @@
 <template>
-  <div class="theme-toggle-wrap">
-    <button
-      id="theme-toggle-trigger"
-      class="theme-toggle"
-      type="button"
-      :aria-label="`当前主题：${currentLabel}`"
-      :title="`主题：${currentLabel}`"
-      :aria-expanded="visible"
-      aria-haspopup="menu"
-      @click.stop="visible = !visible"
-    >
-      <t-icon :name="currentIcon" size="18px" />
-      <span v-if="!collapsed" class="theme-label">{{ currentLabel }}</span>
-      <t-icon v-if="!collapsed" name="chevron-up" class="theme-arrow" size="12px" />
-    </button>
-
+  <div class="theme-toggle-wrap" :class="{ 'is-collapsed': collapsed }">
     <t-popup
       v-model:visible="visible"
-      trigger="mousedown"
-      placement="top-start"
+      placement="top"
       :attach="attachToBody"
+      :offset="[0, 0]"
+      :show-arrow="true"
+      trigger="manual"
     >
+      <!-- 默认 slot = 触发器（必须放在 t-popup 内部，否则 Popper 无法获取触发器位置） -->
+      <button
+        id="theme-toggle-trigger"
+        class="theme-toggle"
+        type="button"
+        :aria-label="`当前主题：${currentLabel}`"
+        :title="`主题：${currentLabel}`"
+        :aria-expanded="visible"
+        aria-haspopup="menu"
+        @mouseenter="onEnter"
+        @mouseleave="onLeave"
+        @click.stop="toggle"
+      >
+        <t-icon :name="currentIcon" size="18px" />
+        <span v-if="!collapsed" class="theme-label">{{ currentLabel }}</span>
+        <t-icon v-if="!collapsed" name="chevron-up" class="theme-arrow" size="12px" />
+      </button>
+
       <template #content>
-        <div class="theme-popup" @click.stop>
+        <div class="theme-popup" @click.stop @mouseenter="onEnter" @mouseleave="onLeave">
           <ul class="theme-popup-list" role="menu">
             <li
               v-for="opt in modeOptions"
@@ -76,11 +81,46 @@ withDefaults(defineProps<{
 const { themeMode, hue, isDark, setTheme, setHue, hueOptions } = useTheme()
 
 const visible = ref(false)
+const pinned = ref(false)
+const hovered = ref(false)
+let hideTimer: number | null = null
+
+function clearHideTimer() {
+  if (hideTimer !== null) {
+    clearTimeout(hideTimer)
+    hideTimer = null
+  }
+}
+
+function sync() {
+  visible.value = pinned.value || hovered.value
+}
+
+function onEnter() {
+  clearHideTimer()
+  hovered.value = true
+  sync()
+}
+
+function onLeave() {
+  hovered.value = false
+  clearHideTimer()
+  // 悬停意图缓冲：移开时不立即关闭，给鼠标穿过间隙进入面板留时间，避免闪烁
+  hideTimer = window.setTimeout(() => {
+    hideTimer = null
+    sync()
+  }, 150)
+}
+
+function toggle() {
+  pinned.value = !pinned.value
+  sync()
+}
 
 const modeOptions: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'light', label: '浅色', icon: 'sunny' },
   { value: 'dark', label: '深色', icon: 'moon' },
-  { value: 'system', label: '跟随系统', icon: 'computer' },
+  { value: 'system', label: '跟随系统', icon: 'system-2' },
 ]
 
 const currentLabel = computed(() => modeOptions.find((m) => m.value === themeMode.value)?.label ?? '')
@@ -93,7 +133,9 @@ function attachToBody(): HTMLElement {
 
 function pickMode(mode: ThemeMode) {
   setTheme(mode)
-  visible.value = false
+  clearHideTimer()
+  pinned.value = false
+  sync()
 }
 
 function onDocPointerDown(ev: PointerEvent) {
@@ -101,7 +143,10 @@ function onDocPointerDown(ev: PointerEvent) {
   if (!t) return
   if (t.closest('#theme-toggle-trigger')) return
   if (t.closest('.theme-popup')) return
-  visible.value = false
+  clearHideTimer()
+  pinned.value = false
+  hovered.value = false
+  sync()
 }
 
 onMounted(() => {
@@ -110,6 +155,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearHideTimer()
   document.removeEventListener('pointerdown', onDocPointerDown, true)
 })
 </script>
@@ -117,6 +163,21 @@ onBeforeUnmount(() => {
 <style scoped>
 .theme-toggle-wrap {
   padding: 0 8px 8px;
+}
+
+/* 折叠态：紧凑图标按钮风格 */
+.theme-toggle-wrap.is-collapsed {
+  padding: 0 5px 4px;
+}
+
+.theme-toggle-wrap.is-collapsed .theme-toggle {
+  min-height: 36px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.theme-toggle-wrap.is-collapsed .theme-toggle .t-icon {
+  font-size: 20px;
 }
 
 .theme-toggle {

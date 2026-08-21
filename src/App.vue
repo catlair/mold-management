@@ -1,8 +1,9 @@
 <template>
   <t-layout class="app-container">
-    <t-aside :width="isCollapse ? '56px' : '180px'" class="app-aside">
+    <t-aside :width="isCollapse ? '56px' : '180px'" class="app-aside" :class="{ 'is-collapsed': isCollapse }">
       <div class="logo" :class="{ 'logo-collapse': isCollapse }">
         <img v-if="!isCollapse" src="./assets/logo.png" alt="" class="logo-icon" />
+        <t-icon v-else name="setting" size="22px" class="logo-collapsed-icon" />
         <span v-show="!isCollapse" class="logo-text">螺丝管理</span>
       </div>
       <div class="search-wrapper" :class="{ 'search-collapsed': isCollapse }">
@@ -16,7 +17,6 @@
         :width="[180, 56]"
       >
         <template #logo>
-          <div class="menu-group-title t-menu-placeholder">数据管理</div>
         </template>
         <t-menu-item value="/screw-spec" to="/screw-spec">
           <template #icon><t-icon name="document-update" /></template>
@@ -46,15 +46,21 @@
           <template #icon><t-icon name="arrow-up" /></template>
           上冲管理
         </t-menu-item>
-        <div class="menu-group-title t-menu-placeholder">系统功能</div>
-        <t-menu-item value="/configuration-management" to="/configuration-management">
+        <t-submenu value="system" title="系统管理">
           <template #icon><t-icon name="setting" /></template>
-          配置管理
-        </t-menu-item>
-        <t-menu-item value="/operation-log" to="/operation-log">
-          <template #icon><t-icon name="view-list" /></template>
-          操作日志
-        </t-menu-item>
+          <t-menu-item value="/configuration-management" to="/configuration-management">
+            <template #icon><t-icon name="control-platform" /></template>
+            配置管理
+          </t-menu-item>
+          <t-menu-item value="/settings" to="/settings">
+            <template #icon><t-icon name="cloud" /></template>
+            数据与备份
+          </t-menu-item>
+          <t-menu-item value="/operation-log" to="/operation-log">
+            <template #icon><t-icon name="history" /></template>
+            操作日志
+          </t-menu-item>
+        </t-submenu>
         <t-menu-item value="/box-label" to="/box-label">
           <template #icon><t-icon name="ticket" /></template>
           包装箱标识
@@ -62,10 +68,6 @@
         <t-menu-item value="/agent" to="/agent">
           <template #icon><t-icon name="chat" /></template>
           AI 助手
-        </t-menu-item>
-        <t-menu-item value="/settings" to="/settings">
-          <template #icon><t-icon name="cloud" /></template>
-          数据与备份
         </t-menu-item>
       </t-menu>
       <div class="side-foot">
@@ -385,6 +387,11 @@ body {
   justify-content: center;
 }
 
+.logo-collapsed-icon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
 .logo-icon {
   width: 32px !important;
   height: 32px !important;
@@ -408,7 +415,7 @@ body {
 }
 
 .search-wrapper.search-collapsed {
-  padding: 0 8px 8px;
+  padding: 0 6px 6px;
 }
 
 .app-menu {
@@ -431,14 +438,26 @@ body {
   text-align: center;
 }
 
-.app-menu.t-is-collapsed {
-  padding: 8px 4px;
+/* 二级菜单项保持与一级菜单图标对齐，缩进适度 */
+.app-menu .t-submenu .t-menu__item {
+  padding-left: 16px;
 }
 
-/* 折叠态图标居中 */
+/* ── 折叠态优化：紧凑、居中、统一节奏 ── */
+.app-menu.t-is-collapsed {
+  padding: 4px 0;
+}
+
 .app-menu.t-is-collapsed .t-menu__item {
   justify-content: center;
   padding: 0;
+  margin: 1px 5px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.app-menu.t-is-collapsed .t-menu__item .t-icon {
+  font-size: 20px;
 }
 
 .app-menu .t-menu__item:hover {
@@ -457,11 +476,22 @@ body {
 }
 
 .menu-group-title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   color: var(--text-muted);
   letter-spacing: 1.5px;
   font-weight: 600;
-  padding: 12px 16px 4px;
+  line-height: 16px;
+  padding: 2px 16px 0;
+}
+
+/* 折叠态分组标题更紧凑 */
+.app-menu.t-is-collapsed .menu-group-title {
+  padding: 2px 0 0;
+  text-align: center;
 }
 
 .t-menu-placeholder {
@@ -501,17 +531,19 @@ body {
 
 .collapse-btn {
   width: 100%;
-  height: 40px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  border-radius: 8px;
   color: var(--sidebar-text);
   background: transparent;
   border: 0;
   border-top: 1px solid var(--border);
-  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  font-size: 14px;
   flex-shrink: 0;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }
 
 .collapse-btn:hover {

@@ -896,7 +896,7 @@ onUnmounted(() => { if (unlistenStream) { unlistenStream(); unlistenStream = nul
 </script>
 
 <style scoped>
-.agent-page { height:100%; overflow:hidden; padding:4px 4px 24px; box-sizing:border-box; display:flex; flex-direction:column; }
+.agent-page { height:100%; overflow:hidden; padding:4px 4px 0; box-sizing:border-box; display:flex; flex-direction:column; flex:1; min-height:0; }
 .agent-header { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; margin-bottom:16px; flex-shrink:0; }
 .eyebrow { color:var(--primary); font-size:11px; font-weight:700; letter-spacing:2px; margin-bottom:6px; }
 h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-primary); font-size:26px; }
@@ -933,6 +933,8 @@ h1 { display:flex; align-items:center; gap:10px; margin:0; color:var(--text-prim
 .compare-mod-field b.new { color:var(--success); font-weight:500; }
 .chat-card { height:100%; min-height:0; }
 .chat-card { display:flex; flex-direction:column; }
+/* TDesign t-card 内部有 .t-loading__parent wrapper 层，必须也设为 flex 才能传递高度 */
+.chat-card :deep(.t-loading__parent),
 .chat-card :deep(.t-card__body) { display:flex; flex-direction:column; min-height:0; flex:1; padding:0; }
 .card-header { display:flex; justify-content:space-between; align-items:center; font-weight:650; color:var(--text-primary); }
 .card-header span { display:flex; align-items:center; gap:8px; }
