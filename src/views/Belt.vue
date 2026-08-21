@@ -129,7 +129,7 @@
           <t-input-number v-model="form.safetyStock" :min="0" />
         </t-form-item>
         <t-form-item label="备注">
-          <t-input v-model="form.remark" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" />
+          <t-textarea v-model="form.remark" placeholder="选填" :autosize="{ minRows: 2, maxRows: 4 }" />
         </t-form-item>
       </t-form>
       <template #footer>

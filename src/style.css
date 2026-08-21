@@ -52,7 +52,8 @@ body,
   display: flex !important;
   flex-direction: column !important;
   max-height: 90vh !important;
-  width: 100% !important;
+  /* 响应式宽度上限，避免大屏或栅格断点切换时弹窗被拉得过宽 */
+  width: min(92vw, 960px) !important;
 }
 .screw-spec-dialog .t-dialog__body {
   overflow: auto !important;
@@ -62,3 +63,20 @@ body,
 .screw-spec-dialog .t-dialog__footer { flex-shrink: 0 !important; }
 .screw-spec-dialog .t-form-item { margin-bottom: 0 !important; }
 .screw-spec-dialog .t-form__label { line-height: 32px !important; }
+/* vertical 布局下清除 TDesign 仍按默认 labelWidth 注入的 .t-form__controls 左外边距与
+   固定宽度（width: calc(100% - 100px)），否则控件会被挤出 100px 而塌缩；清除后控件撑满整列 */
+.screw-spec-dialog .t-form__controls { margin-left: 0 !important; width: 100% !important; }
+/* 单行输入/下拉撑满列宽并限制最大宽度，避免中宽屏（多列）时控件被拉得过宽；
+   窄屏单列时取消最大宽度限制，让控件撑满整列 */
+.screw-spec-dialog .t-input,
+.screw-spec-dialog .t-select {
+  width: 100%;
+  max-width: 280px;
+}
+.screw-spec-dialog .t-textarea { width: 100%; }
+@media (max-width: 767px) {
+  .screw-spec-dialog .t-input,
+  .screw-spec-dialog .t-select {
+    max-width: none;
+  }
+}
