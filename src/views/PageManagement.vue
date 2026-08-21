@@ -669,6 +669,7 @@ function openPage() {
   justify-content: space-between;
   gap: 16px 20px;
   flex-wrap: wrap;
+  width: 100%;
 }
 
 .header-actions,
@@ -690,6 +691,8 @@ function openPage() {
 }
 
 .title-block {
+  display: flex;
+  align-items: center;
   gap: 12px;
   flex: 1 1 auto;
   min-width: 0;
