@@ -10,6 +10,7 @@
         theme="light"
         class="app-menu"
         :width="[180, 56]"
+        expand-mutex
       >
         <template #logo>
         </template>
