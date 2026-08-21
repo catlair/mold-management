@@ -2,7 +2,7 @@
   <t-dialog
     :visible="modelValue"
     :header="mode === 'print' ? '打印设置' : '导出 PDF 设置'"
-    width="760px"
+    width="min(92vw, 760px)"
     class="print-settings-dialog"
     @update:visible="emit('update:modelValue', $event)"
     @closed="resetDraft"

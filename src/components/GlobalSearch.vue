@@ -24,7 +24,7 @@
     </button>
     <t-dialog
       v-model:visible="visible"
-      width="600px"
+      width="min(92vw, 600px)"
       :close-btn="false"
       class="search-dialog"
       @close="onDialogClose"

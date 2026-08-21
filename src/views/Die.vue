@@ -165,7 +165,7 @@
     </t-card>
 
     <!-- 添加/编辑对话框 -->
-    <t-dialog v-model:visible="dialogVisible" :header="isEdit ? '编辑牙板' : '添加牙板'" width="500px">
+    <t-dialog v-model:visible="dialogVisible" :header="isEdit ? '编辑牙板' : '添加牙板'" width="min(92vw, 500px)">
       <t-form ref="formRef" :data="form" :rules="formRules" :label-width="80" :label-align="'right'">
         <t-form-item label="名称" name="name">
           <t-input v-model="form.name" />
@@ -214,7 +214,7 @@
     </t-dialog>
 
     <!-- 入库对话框 -->
-    <t-dialog v-model:visible="showOrderDialog" header="新增入库" width="500px">
+    <t-dialog v-model:visible="showOrderDialog" header="新增入库" width="min(92vw, 500px)">
       <t-form ref="orderFormRef" :data="orderForm" :rules="orderFormRules" :label-width="80" :label-align="'right'">
         <t-form-item label="牙板" name="dieId">
           <t-select v-model="orderForm.dieId" placeholder="请选择牙板" filterable>
@@ -238,7 +238,7 @@
     </t-dialog>
 
     <!-- 领用对话框 -->
-    <t-dialog v-model:visible="showUseDialog" header="新增领用" width="500px">
+    <t-dialog v-model:visible="showUseDialog" header="新增领用" width="min(92vw, 500px)">
       <t-form ref="useFormRef" :data="useForm" :rules="useFormRules" :label-width="80" :label-align="'right'">
         <t-form-item label="牙板" name="dieId">
           <t-select v-model="useForm.dieId" placeholder="请选择牙板" filterable>
@@ -265,7 +265,7 @@
     </t-dialog>
 
     <!-- 关联对话框 -->
-    <t-dialog v-model:visible="showLinkDialog" header="新增螺丝规格关联" width="500px">
+    <t-dialog v-model:visible="showLinkDialog" header="新增螺丝规格关联" width="min(92vw, 500px)">
       <t-form ref="linkFormRef" :data="linkForm" :rules="linkFormRules" :label-width="100" :label-align="'right'">
         <t-form-item label="牙板">
           <t-select v-model="linkForm.dieId" placeholder="请选择牙板" filterable>
