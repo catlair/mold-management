@@ -414,6 +414,11 @@ onUnmounted(() => { observer?.disconnect() })
 .dt-wrap :deep(.t-table__body tr) {
   transition: background-color 0.14s ease;
 }
+/* 斑马纹覆盖：用项目 el 风格更淡的 --table-stripe-bg（替代 TDesign 默认 #f5f6f7）。
+   注意：TDesign 斑马纹类名是 t-table--striped（非 --stripe），且背景作用在 td 上。 */
+.dt-wrap :deep(.t-table--striped tbody tr:nth-child(even) td) {
+  background: var(--table-stripe-bg);
+}
 
 .dt-wrap :deep(.t-table__body td) {
   padding-top: 10px;
@@ -423,11 +428,17 @@ onUnmounted(() => { observer?.disconnect() })
   word-break: break-word;
 }
 
-/* ── 列悬停高亮 ── */
-.dt-wrap :deep(.dt-col-hl) {
+/* ── 行悬停高亮：带蓝调浅灰，与斑马纹、列高亮三者可分辨 ──
+   TDesign 的 hover 背景作用在 td 上（tr:hover 的 background 会被 td 盖住），
+   故对 td 应用。注意：本规则需在列高亮之前定义，列高亮（后写）才优先。 */
+.dt-wrap :deep(tbody tr:hover td) {
+  background: var(--row-hl-bg) !important;
+}
+/* ── 列悬停高亮：.t-table td.dt-col-hl 特异性(0,4,1)高于行悬停(0,3,3)，保证列高亮优先 ── */
+.dt-wrap :deep(.t-table td.dt-col-hl) {
   background: var(--col-hl-bg) !important;
 }
-.dt-wrap :deep(.t-table__th.dt-col-hl) {
+.dt-wrap :deep(.t-table th.dt-col-hl) {
   background: var(--col-hl-header-bg) !important;
 }
 

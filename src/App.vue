@@ -216,9 +216,11 @@ onBeforeUnmount(() => {
   --td-warning-color: #ed7b2f;
   --primary: #315ea8;
   --primary-light: #4774bc;
-  /* 表格列高亮统一色（实色，不随行背景混合） */
-  --col-hl-bg: #e8f0fe;
-  --col-hl-header-bg: #dbe7fd;
+  /* 表格列高亮统一色（浅蓝，与行悬停/斑马纹同色系但更深一档，便于区分） */
+  --col-hl-bg: #e3edfb;
+  --col-hl-header-bg: #d6e4f9;
+  /* 行悬停色：带蓝调的浅灰，比斑马纹(#f5f6f7)深、比列高亮浅，三者可分辨 */
+  --row-hl-bg: #eaf0f7;
   --sidebar-bg: #eef1f5;
   --sidebar-hover: #e1e6ed;
   --sidebar-active: rgba(49, 94, 168, 0.12);
@@ -228,13 +230,13 @@ onBeforeUnmount(() => {
   --card-bg: #ffffff;
   --surface-muted: #f8fafc;
   --surface-hover: #eef3f8;
-  --table-stripe-bg: #fbfcfd;
+  --table-stripe-bg: #fafafa;
   --switch-off-bg: #aab3c0;
   --switch-disabled-bg: #d8dde4;
   --text-primary: #1d2735;
   --text-secondary: #667085;
   --text-muted: #8a94a4;
-  --border: #dfe4ea;
+  --border: #e7eaf0;
   --border-strong: #cdd4dd;
   --focus-ring: #315ea8;
   --scrollbar-track: #edf0f4;
@@ -282,9 +284,10 @@ onBeforeUnmount(() => {
   --td-warning-color: #ed7b2f;
   --primary: #7ca1dc;
   --primary-light: #99b8e6;
-  /* 表格列高亮统一色（暗色主题） */
-  --col-hl-bg: #26344f;
-  --col-hl-header-bg: #2f4065;
+  /* 表格列高亮统一色（暗色主题：比背景亮一档的蓝灰） */
+  --col-hl-bg: #2a3854;
+  --col-hl-header-bg: #31446b;
+  --row-hl-bg: #242d3c;
   --sidebar-bg: #171c24;
   --sidebar-hover: #222a35;
   --sidebar-active: rgba(124, 161, 220, 0.16);
