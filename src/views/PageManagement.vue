@@ -924,12 +924,10 @@ function openPage() {
 }
 
 .column-name {
-  gap: 2px;
-}
-
-.column-name strong {
-  color: var(--text-primary);
-  font-weight: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
 }
 
 @media (max-width: 900px) {

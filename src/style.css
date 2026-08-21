@@ -126,3 +126,24 @@ body,
     max-width: none;
   }
 }
+
+/* PageManagement 配置表格列名列：中文标签 + 英文 id 上下排版，加大上下间距让两者更清晰
+   （.column-name 元素通过 render 函数渲染在子组件 ConfigurableTable 中，scoped 样式不生效，须放全局） */
+.column-name {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.column-name strong {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.column-name small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
