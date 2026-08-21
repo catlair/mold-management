@@ -662,7 +662,7 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
         context
     );
     let client = Client::builder()
-        .timeout(Duration::from_secs(150))
+        .timeout(Duration::from_secs(90))
         .build()
         .map_err(|error| format!("创建 AI API 客户端失败: {}", error))?;
 
@@ -683,8 +683,9 @@ changes 是数组，每个元素是一个需要系统执行的操作（没有操
         }
         "openai" => {
             // GLM 有 thinking/response_format 特殊参数，流式兼容风险大，保持非流式；
-            // 其余 OpenAI 兼容服务（opencode-zen/deepseek/openai/qwen 等）走 SSE 流式。
-            if provider == "glm" {
+            // 免费服务（opencode-zen-free 等）SSE 流式在部分模型上会挂起（连接保持但不发 content），
+            // 也走非流式以提升稳定性；其余 OpenAI 兼容服务（opencode-zen/deepseek/openai/qwen 等）走 SSE 流式。
+            if provider == "glm" || provider == "opencode-zen-free" {
                 let (text, reason) = call_openai(
                     &client,
                     provider,

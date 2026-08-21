@@ -6,7 +6,7 @@
 
 | 端 | 技术 |
 |---|---|
-| PC 桌面端 | Tauri 2（Rust） + Vue 3 + TypeScript + Element Plus + vxe-table |
+| PC 桌面端 | Tauri 2（Rust） + Vue 3 + TypeScript + TDesign（tdesign-vue-next） |
 | 移动端 | Flutter（Dart），Android |
 | 云端 | Supabase（PostgreSQL + PostgREST），本地 SQLite 副本 + 双写 |
 

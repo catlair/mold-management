@@ -781,13 +781,28 @@ export interface AgentExcelCompareTable {
 
 export type AgentExcelCompareResult = AgentExcelCompareTable[]
 
+/** AI 请求超时（毫秒）：防止 Tauri invoke 因后端网络挂起导致前端无限等待（用户看到"正在思考…"永不结束）。
+ * 需大于 Rust 侧 reqwest 总超时（agent.rs 90s），让后端先报出具体错误，前端兜底只在后端完全失联时触发 */
+const AGENT_REQUEST_TIMEOUT_MS = 95_000
+function withAgentTimeout<T>(p: Promise<T>, label = 'AI 请求'): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label}超时（${AGENT_REQUEST_TIMEOUT_MS / 1000}s），请检查网络或「API 配置」后重试`))
+    }, AGENT_REQUEST_TIMEOUT_MS)
+    p.then(v => { clearTimeout(timer); resolve(v) }, e => { clearTimeout(timer); reject(e) })
+  })
+}
+
 export const agentApi = isTauri()
   ? {
       getConfig: () => invoke<AgentConfigView>('get_agent_config'),
       setConfig: (input: { profiles: AgentProfileInput[]; active: string }) =>
         invoke<{ success: boolean }>('set_agent_config', { ...input }),
       chat: (question: string, history: { role: string; content: string }[], pageContext = '') =>
-        invoke<AgentChatResult>('agent_chat', { question, history, pageContext }),
+        withAgentTimeout(
+          invoke<AgentChatResult>('agent_chat', { question, history, pageContext }),
+          'AI 对话',
+        ),
       applyChange: (change: AgentChange) =>
         invoke<{ success: boolean; operation: string; table: string; result: unknown }>('apply_agent_change', { change }),
       applyChanges: (changes: AgentChange[]) =>
@@ -795,7 +810,10 @@ export const agentApi = isTauri()
       compareExcel: (xlsxPath: string) =>
         invoke<AgentExcelCompareResult>('compare_excel', { xlsxPath }),
       analyzeExcel: (xlsxPath: string, history: { role: string; content: string }[], pageContext = '') =>
-        invoke<AgentChatResult>('agent_analyze_excel', { xlsxPath, history, pageContext }),
+        withAgentTimeout(
+          invoke<AgentChatResult>('agent_analyze_excel', { xlsxPath, history, pageContext }),
+          'Excel 分析',
+        ),
       getKnowledge: () => invoke<{ items: string[] }>('get_agent_knowledge'),
       addKnowledge: (entry: string) => invoke<{ success: boolean; count: number }>('add_agent_knowledge', { entry }),
       removeKnowledge: (index: number) => invoke<{ success: boolean; removed: string }>('remove_agent_knowledge', { index }),
