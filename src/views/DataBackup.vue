@@ -14,7 +14,7 @@
             <t-icon name="download" />
             导出完整数据包
           </t-button>
-          <t-button theme="danger" plain @click="handleImportPackage" :loading="packageImporting">
+          <t-button theme="danger" variant="outline" @click="handleImportPackage" :loading="packageImporting">
             <t-icon name="upload" />
             导入完整数据包
           </t-button>
@@ -31,7 +31,7 @@
             :key="group.id"
             size="small"
             theme="primary"
-            plain
+            variant="outline"
             class="export-group-button"
             :loading="exportingGroup === group.id"
             @click="handleExportGroup(group.id)"
@@ -47,7 +47,7 @@
       <div class="action-group secondary-action-group">
         <div class="action-group-title">Excel 导入（可勾选要导入的工作表）</div>
         <div class="action-buttons">
-          <t-button theme="warning" @click="handleImport" :loading="importing">
+          <t-button theme="warning" variant="outline" @click="handleImport" :loading="importing">
             <t-icon name="upload" />
             选择 Excel 并导入
           </t-button>
@@ -73,7 +73,7 @@
           </t-tag>
         </div>
         <div class="path-actions">
-          <t-button theme="primary" @click="handleSelectPath">
+          <t-button theme="primary" variant="outline" @click="handleSelectPath">
             <t-icon name="folder-open" />
             选择文件
           </t-button>
@@ -141,13 +141,13 @@
           <t-icon name="check" />
           保存配置
         </t-button>
-        <t-button :loading="webdavTesting" @click="handleTestWebdav">
+        <t-button variant="outline" :loading="webdavTesting" @click="handleTestWebdav">
           <t-icon name="link" />
           测试连接
         </t-button>
         <t-button
           theme="success"
-          plain
+          variant="outline"
           :loading="webdavUploading"
           :disabled="webdavWriteBusy && !webdavUploading"
           @click="handleWebdavUpload(false)"
@@ -157,7 +157,7 @@
         </t-button>
         <t-button
           theme="warning"
-          plain
+          variant="outline"
           :loading="webdavDownloading"
           :disabled="webdavWriteBusy && !webdavDownloading"
           @click="handleWebdavDownload"
@@ -222,13 +222,13 @@
           <t-icon name="check" />
           保存配置
         </t-button>
-        <t-button :loading="supabaseTesting" @click="handleTestSupabase">
+        <t-button variant="outline" :loading="supabaseTesting" @click="handleTestSupabase">
           <t-icon name="link" />
           测试连接
         </t-button>
         <t-button
           theme="warning"
-          plain
+          variant="outline"
           :loading="supabasePulling"
           @click="handlePullSupabase"
         >
@@ -236,7 +236,7 @@
           拉取云端到本地
         </t-button>
         <t-button
-          plain
+          variant="outline"
           :disabled="supabasePending === 0"
           :loading="supabaseRetrying"
           @click="handleRetrySupabaseOutbox"
@@ -288,8 +288,8 @@
               >
                 <span class="path-text">{{ backupConfig.effectiveBackupDir || '加载中...' }}</span>
               </t-tag>
-              <t-button size="small" @click="handleSelectBackupDir">更改</t-button>
-              <t-button size="small" theme="default" @click="resetBackupDir">恢复默认</t-button>
+              <t-button size="small" variant="outline" @click="handleSelectBackupDir">更改</t-button>
+              <t-button size="small" variant="outline" theme="default" @click="resetBackupDir">恢复默认</t-button>
             </div>
           </t-form-item>
           <t-form-item label="备份策略">
@@ -314,7 +314,7 @@
         <div class="card-header">
           <t-icon name="document" />
           <span>备份记录</span>
-          <t-button size="small" class="refresh-button" @click="loadBackups">刷新</t-button>
+          <t-button size="small" variant="outline" class="refresh-button" @click="loadBackups">刷新</t-button>
         </div>
       </template>
       <div class="backup-table-scroll">
