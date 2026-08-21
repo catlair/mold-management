@@ -338,7 +338,8 @@ mode="print"
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { punchApi, punchOrderApi, punchUseApi, punchLinkApi, screwSpecApi, stockCalcApi, punchSpecApi } from '../api'
@@ -397,26 +398,7 @@ function getCurrentDateTime() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
 }
 
-// 统一的确认对话框封装：点击确认 resolve，点击取消 reject('cancel')，与旧 ElMessageBox.confirm 语义一致
-function confirmDialog(body: string, header = '提示'): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const instance = DialogPlugin.confirm({
-      header,
-      body,
-      theme: 'warning',
-      confirmBtn: '确定',
-      cancelBtn: '取消',
-      onConfirm: () => {
-        instance.destroy()
-        resolve()
-      },
-      onClose: () => {
-        instance.destroy()
-        reject('cancel')
-      },
-    })
-  })
-}
+
 
 const activeTab = ref('info')
 const punchList = ref<any[]>([])
@@ -619,7 +601,7 @@ function handleEdit(row: any) {
 
 async function handleDelete(row: any) {
   try {
-    await confirmDialog('确定删除此冲头？', '提示')
+    await confirmDialog({ body: '确定删除此冲头？' })
     await punchApi.remove(row.id)
     MessagePlugin.success('删除成功')
     loadData()
@@ -709,7 +691,7 @@ async function handleLinkSubmit() {
 
 async function handleDeleteLink(row: any) {
   try {
-    await confirmDialog('确定删除此关联？', '提示')
+    await confirmDialog({ body: '确定删除此关联？' })
     await punchLinkApi.remove(row.id)
     MessagePlugin.success('删除成功')
     loadData()

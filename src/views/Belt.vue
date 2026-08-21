@@ -199,7 +199,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { beltApi, beltOrderApi, beltUseApi, stockCalcApi } from '../api'
@@ -214,26 +215,7 @@ const { allowDelete } = useAllowDelete()
 // 全屏状态由 App 全局提供（isFullscreen 仅用于页面容器样式）
 const { isFullscreen } = inject<any>('fullscreen')!
 
-// 统一的确认对话框封装：点击确认 resolve，点击取消 reject('cancel')
-function confirmDialog(body: string, header = '提示'): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const instance = DialogPlugin.confirm({
-      header,
-      body,
-      theme: 'warning',
-      confirmBtn: '确定',
-      cancelBtn: '取消',
-      onConfirm: () => {
-        instance.destroy()
-        resolve()
-      },
-      onClose: () => {
-        instance.destroy()
-        reject('cancel')
-      },
-    })
-  })
-}
+
 
 function getCurrentDateTime() {
   const d = new Date()
@@ -367,7 +349,7 @@ function handleEdit(row: any) {
 
 async function handleDelete(row: any) {
   try {
-    await confirmDialog('确定删除此皮带？', '提示')
+    await confirmDialog({ body: '确定删除此皮带？' })
     await beltApi.remove(row.id)
     MessagePlugin.success('删除成功')
     loadData()

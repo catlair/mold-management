@@ -287,7 +287,8 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog, alertDialog } from '../utils/dialog'
 import { save, open } from '@tauri-apps/plugin-dialog'
 import {
   dataApi,
@@ -302,48 +303,7 @@ import {
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
-// 确认对话框封装：确认 resolve，取消 reject('cancel')（兼容旧 ElMessageBox.confirm 语义）
-function confirmDialog(options: {
-  body: string
-  header?: string
-  theme?: 'warning' | 'info' | 'danger' | 'success'
-  confirmText?: string
-  cancelText?: string
-}): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const instance = DialogPlugin.confirm({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'warning',
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: options.cancelText || '取消',
-      onConfirm: () => {
-        instance.destroy()
-        resolve()
-      },
-      onClose: () => {
-        instance.destroy()
-        reject('cancel')
-      },
-    })
-  })
-}
 
-// 提示对话框封装：仅有确定按钮（兼容旧 ElMessageBox.alert 语义）
-function alertDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success' }): Promise<void> {
-  return new Promise((resolve) => {
-    const instance = DialogPlugin.alert({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'info',
-      confirmBtn: '确定',
-      onConfirm: () => {
-        instance.destroy()
-        resolve()
-      },
-    })
-  })
-}
 
 const exportGroups = EXPORT_GROUPS
 const exportingGroup = ref('')

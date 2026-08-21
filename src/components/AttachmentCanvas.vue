@@ -48,27 +48,10 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { DialogPlugin, Input as TInput } from 'tdesign-vue-next'
-import { h } from 'vue'
+import { promptDialog } from '../utils/dialog'
 import type { AttachmentAnnotation, AttachmentContent, AnnotationTool } from '../api'
 
-function promptDialog(options: { body: string; header?: string; placeholder?: string; confirmText?: string }): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const inputValue = ref('')
-    const dialog = DialogPlugin({
-      header: options.header || '输入',
-      body: () => h(TInput, {
-        modelValue: inputValue.value,
-        placeholder: options.placeholder || '',
-        onUpdateModelValue: (v: string) => { inputValue.value = v },
-      }),
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: '取消',
-      onConfirm: () => { dialog.destroy(); resolve(inputValue.value) },
-      onClose: (ctx) => { dialog.destroy(); reject(ctx.trigger) },
-    })
-  })
-}
+
 
 const props = withDefaults(defineProps<{
   content: AttachmentContent | null

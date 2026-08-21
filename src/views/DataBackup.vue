@@ -363,7 +363,8 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog, alertDialog } from '../utils/dialog'
 import { save, open } from '@tauri-apps/plugin-dialog'
 import {
   dataApi,
@@ -381,32 +382,7 @@ import {
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
-function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const dialog = DialogPlugin.confirm({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'warning',
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: options.cancelText || '取消',
-      onConfirm: () => { dialog.destroy(); resolve() },
-      onClose: () => { dialog.destroy(); reject(new Error('cancel')) },
-    })
-  })
-}
 
-function alertDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success' }): Promise<void> {
-  return new Promise((resolve) => {
-    const dialog = DialogPlugin.alert({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'info',
-      confirmBtn: '确定',
-      onConfirm: () => { dialog.destroy(); resolve() },
-      onClose: () => { dialog.destroy(); resolve() },
-    })
-  })
-}
 
 const exportGroups = EXPORT_GROUPS
 const exportingGroup = ref('')

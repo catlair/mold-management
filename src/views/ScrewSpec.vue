@@ -366,7 +366,8 @@ mode="print"
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions } from 'tdesign-vue-next'
 import { screwSpecApi, screwAttachmentApi, punchApi, dieApi, punchLinkApi, dieLinkApi, stockCalcApi } from '../api'
@@ -393,19 +394,7 @@ const { allowDelete } = useAllowDelete()
 // 全屏状态由 App 全局提供（isFullscreen 仅用于页面容器样式）
 const { isFullscreen } = inject<any>('fullscreen')!
 
-function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const dialog = DialogPlugin.confirm({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'warning',
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: options.cancelText || '取消',
-      onConfirm: () => { dialog.destroy(); resolve() },
-      onClose: () => { dialog.destroy(); reject(new Error('cancel')) },
-    })
-  })
-}
+
 
 const tableData = ref<any[]>([])
 const tableSearch = ref('')

@@ -261,6 +261,7 @@
 import { computed, h, onMounted, reactive, ref, watch, type VNodeChild } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin, Switch as TSwitch, Tag as TTag, Tooltip as TTooltip } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { readFile, writeFile } from '@tauri-apps/plugin-fs'
 import { isTauriEnvironment } from '../api'
@@ -278,19 +279,7 @@ import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
 import { useColumnHighlight } from '../composables/useColumnHighlight'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
-function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const dialog = DialogPlugin.confirm({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'warning',
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: options.cancelText || '取消',
-      onConfirm: () => { dialog.destroy(); resolve() },
-      onClose: () => { dialog.destroy(); reject('cancel') },
-    })
-  })
-}
+
 
 const router = useRouter()
 const { enabled: columnHighlightEnabled, setEnabled: setColumnHighlightEnabled } = useColumnHighlight()

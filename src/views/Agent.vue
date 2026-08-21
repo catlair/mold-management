@@ -207,7 +207,8 @@
 defineOptions({ name: 'Agent' })
 import { computed, nextTick, onActivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { agentApi, type AgentBuiltinView, type AgentChange, type AgentChatResult, type AgentProfileInput, type AgentProfileView, type ZenModelView } from '../api'
@@ -224,19 +225,7 @@ interface Message {
   attachment?: { kind: 'excel'; path: string; name: string }
 }
 
-function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const dialog = DialogPlugin.confirm({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'warning',
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: options.cancelText || '取消',
-      onConfirm: () => { dialog.destroy(); resolve() },
-      onClose: () => { dialog.destroy(); reject('cancel') },
-    })
-  })
-}
+
 interface ChatSession { id: string; title: string; messages: Message[]; updatedAt: number }
 const suggestions = ['哪些冲头库存低于安全库存？', '列出库存状态为「不足」的模具', '查询名称含 M3 的螺丝规格', '最近有哪些冲头入库？']
 const messages = ref<Message[]>([])

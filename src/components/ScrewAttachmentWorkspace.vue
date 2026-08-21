@@ -116,24 +116,13 @@
 import { computed, inject, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import AttachmentCanvas from './AttachmentCanvas.vue'
 import { isTauriEnvironment, screwAttachmentApi, type AttachmentAnnotation, type AttachmentContent, type ScrewAttachment } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
-function confirmDialog(options: { body: string; header?: string; theme?: 'warning' | 'info' | 'danger' | 'success'; confirmText?: string; cancelText?: string }): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const dialog = DialogPlugin.confirm({
-      header: options.header || '提示',
-      body: options.body,
-      theme: options.theme || 'warning',
-      confirmBtn: options.confirmText || '确定',
-      cancelBtn: options.cancelText || '取消',
-      onConfirm: () => { dialog.destroy(); resolve() },
-      onClose: (ctx) => { dialog.destroy(); reject(ctx.trigger) },
-    })
-  })
-}
+
 
 // 关闭原因：'cancel' 表示点取消按钮（走"放弃"分支），其他表示点 X/蒙层/ESC（走"中止"分支）
 function isCancelClose(reason: unknown): boolean {

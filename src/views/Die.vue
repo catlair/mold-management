@@ -341,7 +341,8 @@ mode="print"
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { dieApi, dieOrderApi, dieUseApi, dieLinkApi, screwSpecApi, stockCalcApi, dieMachineTypeApi } from '../api'
@@ -399,26 +400,7 @@ function getCurrentDateTime() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
 }
 
-// 统一的确认对话框封装：点击确认 resolve，点击取消 reject('cancel')
-function confirmDialog(body: string, header = '提示'): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const instance = DialogPlugin.confirm({
-      header,
-      body,
-      theme: 'warning',
-      confirmBtn: '确定',
-      cancelBtn: '取消',
-      onConfirm: () => {
-        instance.destroy()
-        resolve()
-      },
-      onClose: () => {
-        instance.destroy()
-        reject('cancel')
-      },
-    })
-  })
-}
+
 
 const activeTab = ref('info')
 const dieList = ref<any[]>([])
@@ -614,7 +596,7 @@ function handleEdit(row: any) {
 
 async function handleDelete(row: any) {
   try {
-    await confirmDialog('确定删除此牙板？', '提示')
+    await confirmDialog({ body: '确定删除此牙板？' })
     await dieApi.remove(row.id)
     MessagePlugin.success('删除成功')
     loadData()
@@ -703,7 +685,7 @@ async function handleLinkSubmit() {
 
 async function handleDeleteLink(row: any) {
   try {
-    await confirmDialog('确定删除此关联？', '提示')
+    await confirmDialog({ body: '确定删除此关联？' })
     await dieLinkApi.remove(row.id)
     MessagePlugin.success('删除成功')
     loadData()
