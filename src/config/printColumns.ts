@@ -55,7 +55,8 @@ export function formatCell(row: Record<string, any>, column: PrintColumn): strin
 export const screwSpecPrintColumns: PrintColumn[] = [
   { field: 'name', label: '螺丝名称', shortLabel: '名称', align: 'center', width: '18mm' },
   { field: 'headType', label: '头型', shortLabel: '头型', align: 'center', width: '9mm' },
-  { field: 'punch', label: '冲头', shortLabel: '冲头', align: 'center', width: '13mm', format: row => formatPunchName(row?.punch) },
+  // 打印冲头列 = 简写 + 外显冲头（_punchPrimaryName 为关联表 isPrimary 优先的全称），不含规格。
+  { field: 'punch', label: '冲头', shortLabel: '冲头', align: 'center', width: '13mm', format: row => formatPunchName(row?._punchPrimaryName ?? row?.punch) },
   { field: 'threadType', label: '牙型', shortLabel: '牙型', align: 'center', width: '11mm' },
   { field: 'die', label: '牙板', shortLabel: '牙板', align: 'center', width: '13mm', format: formatScrewDieName },
   { field: 'headSize', label: '头/垫片大小', shortLabel: '头/垫', align: 'center', width: '10mm', tolerance: true },

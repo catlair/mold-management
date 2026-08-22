@@ -110,8 +110,8 @@
             <t-form-item label="冲头" name="punch">
               <t-select v-model="form.punch" placeholder="请选择冲头" filterable creatable multiple :min-collapsed-num="1" style="width: 100%" @change="handleNoneSelection('punch', $event)">
                 <t-option label="无需冲头" :value="NONE_OPTION" />
-                <t-option v-for="item in punchOptions" :key="item.name" :label="item.name" :value="item.name">
-                  <span>{{ item.name }}</span>
+                <t-option v-for="item in punchOptions" :key="item.value" :label="item.label" :value="item.value">
+                  <span>{{ item.label }}</span>
                   <span style="float: right; color: #8492a6; font-size: 12px">{{ item.specs }}</span>
                 </t-option>
               </t-select>
@@ -220,7 +220,7 @@
       </t-form>
       <template #footer>
         <t-button @click="dialogVisible = false">取消</t-button>
-        <t-button theme="primary" @click="handleSubmit">确定</t-button>
+        <t-button theme="primary" :loading="submitting" @click="handleSubmit">确定</t-button>
       </template>
     </t-dialog>
 
@@ -271,7 +271,7 @@
         </ConfigurableTable>
         <ConfigurableTable title="外显" width="60" align="center">
           <template #default="{ row: item }">
-            <t-link :theme="matchPunchNames(item.name, punchDialogPrimary) ? 'default' : 'warning'" @click="setPunchPrimary(item)">
+            <t-link :theme="String(item.id) === punchDialogPrimary ? 'default' : 'warning'" @click="setPunchPrimary(item)">
               <t-icon name="browse" />
             </t-link>
           </template>
@@ -385,7 +385,9 @@ import { usePrint } from '../composables/usePrint'
 import { usePrintSettings } from '../composables/usePrintSettings'
 import { toFullName, matchPunchNames } from '../utils/punchName'
 import { parseSpecText } from '../utils/specNormalize'
+import { sortScrewSpecs } from '../utils/specNameSort'
 import { exactFilter, buildFilters } from '../utils/tableFilters'
+import { useSubmitGuard } from '../composables/useSubmitGuard'
 
 const { allowDelete } = useAllowDelete()
 // 全屏状态由 App 全局提供（isFullscreen 仅用于页面容器样式）
@@ -460,7 +462,7 @@ function openPrint() {
 
 function runPrintAction() {
   const groupMode = getPageSettings('screwSpec').groupMode
-  print('screwSpec', tableData.value, screwSpecPrintColumns, {
+  print('screwSpec', [...tableData.value].sort(sortScrewSpecs), screwSpecPrintColumns, {
     title: '螺丝规格明细表',
     ...(groupMode === 'customer' ? { groupBy: (row: any) => row.customer } : {}),
   })
@@ -473,6 +475,8 @@ onMounted(() => {
 const formRef = ref<FormInstanceFunctions>()
 const formRules = { name: [{ required: true, message: '请输入螺丝名称', trigger: 'blur' }] }
 const NONE_OPTION = '无'
+// 提交防抖 + 加载态：防止网络延迟连点导致多次提交
+const { submitting, run: runSubmit } = useSubmitGuard()
 
 /** 「无」与具体冲头/牙板互斥：最后选中无则只保留无，选择具体项则自动移除无。 */
 function handleNoneSelection(field: 'punch' | 'die', value: unknown) {
@@ -483,23 +487,42 @@ function handleNoneSelection(field: 'punch' | 'die', value: unknown) {
     : values.filter(item => item !== NONE_OPTION)
 }
 
-// 冲头选项：螺丝规格中始终使用信息表的完整名称
-const punchOptions = computed(() => {
-  const names = [...new Set(punchList.value.map(item => item.name).filter(Boolean))]
-  return names.map(name => ({
-    name,
-    fullName: name,
-    label: name,
-    specs: punchList.value.filter(p => p.name === name).map(p => `${p.spec}${p.material ? '(' + p.material + ')' : ''}`).join('、')
-  }))
+// 同名冲头计数：同名且存在多个规格时，选项需按「名称+规格」区分（某些时刻只能用某一种规格）。
+const punchNameCount = computed(() => {
+  const counts: Record<string, number> = {}
+  for (const p of punchList.value) {
+    const name = p.name || ''
+    if (name) counts[name] = (counts[name] || 0) + 1
+  }
+  return counts
 })
 
-function normalizePunchName(name: unknown, infoList: any[]): string {
-  if (name == null || String(name).trim() === '') return ''
-  const text = String(name).trim()
-  const matched = infoList.find((item: any) => item?.name && matchPunchNames(text, item.name))
-  return matched?.name || toFullName(text) || text
+// 冲头选项值：同名冲头（>1 个）用「名称+规格」区分；唯一名用纯名称。
+// 关联表只存冲头 ID，选项 value 与 ID 一一映射，不依赖历史名称。
+function punchOptionValue(name: string, spec: string): string {
+  return (punchNameCount.value[name] || 0) > 1 ? [name, spec].filter(Boolean).join(' ') : name
 }
+
+// 冲头选项：螺丝规格中始终使用信息表的完整名称；同名冲头按规格拆成独立选项。
+const punchOptions = computed(() => {
+  const seen = new Set<string>()
+  const options: { name: string; value: string; label: string; specs: string }[] = []
+  for (const p of punchList.value) {
+    const name = p.name || ''
+    if (!name) continue
+    const value = punchOptionValue(name, p.spec || '')
+    if (seen.has(value)) continue
+    seen.add(value)
+    options.push({
+      name,
+      // value 保持唯一（同名冲头带规格）用于回显/保存；label 始终为纯名称，规格由右侧小字标注。
+      value,
+      label: name,
+      specs: `${p.spec || ''}${p.material ? '(' + p.material + ')' : ''}`,
+    })
+  }
+  return options
+})
 
 // 牙板选项（按名称+机型+线径组合区分）
 const dieOptions = computed(() => {
@@ -592,7 +615,9 @@ function findIdsByNames(names: string[], infoList: any[], isDie = false): string
           seen.add(item.id)
         }
       } else {
-        if (matchPunchNames(n, item.name) && !seen.has(item.id)) {
+        // 冲头：优先精确匹配「名称+规格」（同名不同规格可区分），回退纯名称匹配。
+        const display = [item.name, item.spec].filter(Boolean).join(' ')
+        if ((matchPunchNames(n, display) || matchPunchNames(n, item.name)) && !seen.has(item.id)) {
           ids.push(item.id)
           seen.add(item.id)
         }
@@ -625,19 +650,49 @@ async function loadData() {
     const availableDies = dies || dieList.value
     const punchMap = punchLinks ? resolveLinks('punchId', punchLinks, availablePunches) : {}
     const dieMap = dieLinks ? resolveLinks('dieId', dieLinks, availableDies) : {}
+    // 冲头关联详情（含规格/外显标记）：表格冲头列 = 全称 + 全部 + 规格（唯一真源 = 关联表）。
+    const punchRelMap: Record<string, { id: string; name: string; spec: string; isPrimary: boolean }[]> = {}
+    if (punchLinks) {
+      for (const link of punchLinks) {
+        if (!link.screwSpecId || !link.punchId) continue
+        const info = availablePunches.find((p: any) => p.id === link.punchId)
+        if (!info) continue
+        // 本地 SQLite 的 isPrimary 是 TEXT（"true"/"false"），云端是 boolean。
+        // 必须用字符串精确判断，避免 `!!"false" === true` 把非外显也当成外显。
+        const isPrimary = String(link.isPrimary) === 'true'
+        ;(punchRelMap[link.screwSpecId] ??= []).push({
+          id: String(link.punchId),
+          name: String(info.name ?? ''),
+          spec: String(info.spec ?? ''),
+          isPrimary,
+        })
+      }
+    }
     const availableCounts = counts || {}
 
     if (screws) {
       tableData.value = screws.map((screw: any) => {
         const dieIds = dieMap[screw.id]?.ids || []
         const primaryDie = resolvePrimaryDie(screw.die, dieIds, availableDies)
+        const punchItems = punchRelMap[screw.id] || []
+        const punchPrimary = punchItems.find((it: any) => it.isPrimary) || punchItems[0]
         return {
           ...screw,
-          punch: normalizePunchName(screw.punch, availablePunches),
+          // 表格冲头列 = 全称 + 全部关联冲头 + 规格（真源 = 关联表）；
+          // 主表 punch 列退役，仅保留「无=无需冲头 / 空=未选择」语义。
+          punch: punchItems.length
+            ? punchItems.map((it: any) => [it.name, it.spec].filter(Boolean).join(' ')).join('、')
+            : String(screw.punch ?? '').trim() === '无'
+              ? NONE_OPTION
+              : '',
           // 页面统一显示「牙板名称 + 机型 + 线径」，兼容历史仅存纯名称的主显值。
           die: primaryDie.display,
           _punchIds: punchMap[screw.id]?.ids || [],
-          _punchNames: punchMap[screw.id]?.names || [],
+          // 回显值 = 选项 value（同名冲头带规格，唯一名纯名称），与 punchOptions 一致。
+          _punchNames: [...new Set((punchRelMap[screw.id] || []).map(it => punchOptionValue(it.name, it.spec)))],
+          // 打印/弹窗专用：外显冲头（isPrimary 优先，未设取第一个）。
+          _punchPrimaryName: punchPrimary?.name || '',
+          _punchPrimaryId: punchPrimary?.id || '',
           _dieIds: dieIds,
           _dieNames: dieMap[screw.id]?.names || [],
           // 打印专用：仅保留当前主显牙板的纯名称，不含机型/线径。
@@ -659,7 +714,7 @@ async function loadData() {
 function showPunchDialog(row: any) {
   if (!row?.punch || row.punch === NONE_OPTION) return
   punchDialogRow.value = row
-  punchDialogPrimary.value = normalizePunchName(row.punch, punchList.value)
+  punchDialogPrimary.value = row._punchPrimaryId || ''
   const ids = row._punchIds || []
   const items = ids.map((id: string) => punchList.value.find(p => p.id === id)).filter(Boolean).map((p: any) => ({ ...p }))
   stockCalcApi.calculate('punch').then((sd: any[]) => {
@@ -673,10 +728,10 @@ function showPunchDialog(row: any) {
 }
 
 async function setPunchPrimary(item: any) {
-  if (matchPunchNames(item.name, punchDialogPrimary.value)) return
+  if (String(item.id) === punchDialogPrimary.value) return
   try {
     const row = punchDialogRow.value
-    // 方案A：关联表用 isPrimary 标记外显；同时主表 punch 写该冲头名（兼容旧读取逻辑）。
+    // 真源 = 关联表：isPrimary 标记外显；主表 punch 列退役，不再写入冲头名。
     const allLinks = await punchLinkApi.getAll()
     const rels = allLinks.filter((l: any) => l.screwSpecId === row.id)
     for (const rel of rels) {
@@ -685,7 +740,6 @@ async function setPunchPrimary(item: any) {
         await punchLinkApi.update(rel.id, { isPrimary })
       }
     }
-    await screwSpecApi.update(row.id, { punch: item.name })
     punchDialogVisible.value = false
     loadData()
     MessagePlugin.success('外显冲头已设置')
@@ -870,25 +924,26 @@ function buildDuplicateReport(): string[] {
 
 async function handleSubmit() {
   if (!formRef.value) return
-  const valid = await formRef.value.validate()
-  if (valid !== true) return
-  try {
-    // 重复规格确认：程序只提示，由用户决定是否新增（可强制保存）
-    const duplicateReport = buildDuplicateReport()
-    if (duplicateReport.length) {
-      try {
-        await confirmDialog({
-          body: `检测到与现有记录相同：\n\n${duplicateReport.join('\n')}\n\n` +
-            '如果这是不同客户或不同要求的独立规格，请点「仍要保存」继续；\n' +
-            '如果重复了，请点「返回修改」。',
-          header: '重复规格确认',
-          confirmText: '仍要保存',
-          cancelText: '返回修改',
-        })
-      } catch {
-        return // 用户选择返回修改或直接关闭
+  await runSubmit(async () => {
+    const valid = await formRef.value!.validate()
+    if (valid !== true) return
+    try {
+      // 重复规格确认：程序只提示，由用户决定是否新增（可强制保存）
+      const duplicateReport = buildDuplicateReport()
+      if (duplicateReport.length) {
+        try {
+          await confirmDialog({
+            body: `检测到与现有记录相同：\n\n${duplicateReport.join('\n')}\n\n` +
+              '如果这是不同客户或不同要求的独立规格，请点「仍要保存」继续；\n' +
+              '如果重复了，请点「返回修改」。',
+            header: '重复规格确认',
+            confirmText: '仍要保存',
+            cancelText: '返回修改',
+          })
+        } catch {
+          return // 用户选择返回修改或直接关闭
+        }
       }
-    }
 
       const selectedPunchNames: string[] = Array.isArray(form.value.punch) ? form.value.punch : []
       const selectedDieNames: string[] = Array.isArray(form.value.die) ? form.value.die : []
@@ -906,7 +961,8 @@ async function handleSubmit() {
       )
       const payload = {
         ...businessFields,
-        punch: punchIsNone ? NONE_OPTION : (punchNames[0] || ''),
+        // 主表 punch 列退役：只保留「无=无需冲头 / 空=未选择」，冲头源在关联表。
+        punch: punchIsNone ? NONE_OPTION : '',
         die: dieIsNone ? NONE_OPTION : (dieNames[0] || '')
       }
       let specId: string
@@ -923,9 +979,10 @@ async function handleSubmit() {
       dialogVisible.value = false
       loadData()
       MessagePlugin.success(isEdit.value ? '规格已更新' : '规格已添加')
-  } catch (error) {
-    showDetailedError(isEdit.value ? '更新螺丝规格及关联' : '添加螺丝规格及关联', error)
-  }
+    } catch (error) {
+      showDetailedError(isEdit.value ? '更新螺丝规格及关联' : '添加螺丝规格及关联', error)
+    }
+  })
 }
 </script>
 

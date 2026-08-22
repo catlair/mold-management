@@ -238,7 +238,8 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       'externalId': _texts['externalId']!.text.trim(),
       'name': norm(_nameValue),
       'headType': _headType.trim(),
-      'punch': _punchNames.isEmpty ? '' : _punchNames.join(', '),
+      // 主表 punch 列退役：只保留「无=无需冲头 / 空=未选择」，冲头源在关联表（对齐 PC 端）。
+      'punch': _punchNames.contains('无') ? '无' : '',
       'threadType': _threadType.trim(),
       'die': _dieNames.isEmpty ? '' : _dieNames.join(', '),
       'headSize': norm(_toleranceValues['headSize']!),

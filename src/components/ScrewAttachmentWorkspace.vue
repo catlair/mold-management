@@ -322,11 +322,14 @@ async function exportAnnotatedCopy() {
 }
 
 async function removeCurrent() {
-  if (!currentAttachment.value) return
+  // 确认弹窗期间工作区可能被用户关闭（列表重置为空）：
+  // 必须先捕获目标，确认返回后判空，否则读到 null.id 崩溃
+  const target = currentAttachment.value
+  if (!target) return
   try {
-    await confirmDialog({ body: `确定删除附件“${currentAttachment.value.displayName}”吗？此操作无法撤销。`, header: '删除附件' })
-    const id = currentAttachment.value.id
-    await screwAttachmentApi.remove(id)
+    await confirmDialog({ body: `确定删除附件“${target.displayName}”吗？此操作无法撤销。`, header: '删除附件' })
+    await screwAttachmentApi.remove(target.id)
+    if (!currentAttachment.value) return
     await loadList()
     MessagePlugin.success('附件已删除')
   } catch (error) {

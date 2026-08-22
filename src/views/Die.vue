@@ -233,7 +233,7 @@
       </t-form>
       <template #footer>
         <t-button @click="showOrderDialog = false">取消</t-button>
-        <t-button theme="primary" @click="handleOrderSubmit">确定</t-button>
+        <t-button theme="primary" :loading="orderSubmitting" @click="handleOrderSubmit">确定</t-button>
       </template>
     </t-dialog>
 
@@ -260,7 +260,7 @@
       </t-form>
       <template #footer>
         <t-button @click="showUseDialog = false">取消</t-button>
-        <t-button theme="primary" @click="handleUseSubmit">确定</t-button>
+        <t-button theme="primary" :loading="useSubmitting" @click="handleUseSubmit">确定</t-button>
       </template>
     </t-dialog>
 
@@ -293,7 +293,7 @@
       </t-form>
       <template #footer>
         <t-button @click="showLinkDialog = false">取消</t-button>
-        <t-button theme="primary" @click="handleLinkSubmit">确定</t-button>
+        <t-button theme="primary" :loading="linkSubmitting" @click="handleLinkSubmit">确定</t-button>
       </template>
     </t-dialog>
 
@@ -357,6 +357,7 @@ import PrintArea from '../components/PrintArea.vue'
 import { diePrintColumns } from '../config/printColumns'
 import { usePrint } from '../composables/usePrint'
 import { usePrintSettings } from '../composables/usePrintSettings'
+import { useSubmitGuard } from '../composables/useSubmitGuard'
 import {
   dieUniqueKey,
   duplicateErrorMessage,
@@ -364,6 +365,7 @@ import {
   isDuplicateError,
 } from '../utils/duplicateDetection'
 import { exactFilter, buildFilters } from '../utils/tableFilters'
+import { sortDies } from '../utils/specNameSort'
 
 const { allowDelete } = useAllowDelete()
 // 全屏状态由 App 全局提供（isFullscreen 仅用于页面容器样式）
@@ -392,7 +394,7 @@ function openPrint() {
 }
 
 function runPrintAction() {
-  print('die', dieList.value, diePrintColumns, { title: '牙板信息明细表' })
+  print('die', [...dieList.value].sort(sortDies), diePrintColumns, { title: '牙板信息明细表' })
 }
 
 function getCurrentDateTime() {
@@ -477,6 +479,10 @@ function getScrewSpecName(screwSpecId: string) {
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
+// 入库/领用/关联提交防抖 + 加载态（主表单用上方 submitting）
+const { submitting: orderSubmitting, run: runOrderSubmit } = useSubmitGuard()
+const { submitting: useSubmitting, run: runUseSubmit } = useSubmitGuard()
+const { submitting: linkSubmitting, run: runLinkSubmit } = useSubmitGuard()
 const originalUniqueKey = ref('')
 const form = ref({ id: '', name: '', machineType: '', wireDiameter: '', safetyStock: 0, remark: '' })
 const duplicateMatch = computed(() => {
@@ -640,47 +646,53 @@ async function handleSubmit() {
 
 async function handleOrderSubmit() {
   if (!orderFormRef.value) return
-  const result = await orderFormRef.value.validate()
-  if (result !== true) return
-  try {
-    await dieOrderApi.add(orderForm.value)
-    MessagePlugin.success('入库记录添加成功')
-    showOrderDialog.value = false
-    orderForm.value = { dieId: '', quantity: 1, orderDate: '', remark: '' }
-    loadData()
-  } catch (error) {
-    showDetailedError('添加牙板入库记录', error)
-  }
+  await runOrderSubmit(async () => {
+    const result = await orderFormRef.value!.validate()
+    if (result !== true) return
+    try {
+      await dieOrderApi.add(orderForm.value)
+      MessagePlugin.success('入库记录添加成功')
+      showOrderDialog.value = false
+      orderForm.value = { dieId: '', quantity: 1, orderDate: '', remark: '' }
+      loadData()
+    } catch (error) {
+      showDetailedError('添加牙板入库记录', error)
+    }
+  })
 }
 
 async function handleUseSubmit() {
   if (!useFormRef.value) return
-  const result = await useFormRef.value.validate()
-  if (result !== true) return
-  try {
-    await dieUseApi.add(useForm.value)
-    MessagePlugin.success('领用记录添加成功')
-    showUseDialog.value = false
-    useForm.value = { dieId: '', user: '', quantity: 1, useDate: '', remark: '' }
-    loadData()
-  } catch (error) {
-    showDetailedError('添加牙板领用记录', error)
-  }
+  await runUseSubmit(async () => {
+    const result = await useFormRef.value!.validate()
+    if (result !== true) return
+    try {
+      await dieUseApi.add(useForm.value)
+      MessagePlugin.success('领用记录添加成功')
+      showUseDialog.value = false
+      useForm.value = { dieId: '', user: '', quantity: 1, useDate: '', remark: '' }
+      loadData()
+    } catch (error) {
+      showDetailedError('添加牙板领用记录', error)
+    }
+  })
 }
 
 async function handleLinkSubmit() {
   if (!linkFormRef.value) return
-  const result = await linkFormRef.value.validate()
-  if (result !== true) return
-  try {
-    await dieLinkApi.add(linkForm.value)
-    MessagePlugin.success('关联添加成功')
-    showLinkDialog.value = false
-    linkForm.value = { dieId: '', screwSpecId: '', remark: '' }
-    loadData()
-  } catch (error) {
-    showDetailedError('添加牙板螺丝规格关联', error)
-  }
+  await runLinkSubmit(async () => {
+    const result = await linkFormRef.value!.validate()
+    if (result !== true) return
+    try {
+      await dieLinkApi.add(linkForm.value)
+      MessagePlugin.success('关联添加成功')
+      showLinkDialog.value = false
+      linkForm.value = { dieId: '', screwSpecId: '', remark: '' }
+      loadData()
+    } catch (error) {
+      showDetailedError('添加牙板螺丝规格关联', error)
+    }
+  })
 }
 
 async function handleDeleteLink(row: any) {

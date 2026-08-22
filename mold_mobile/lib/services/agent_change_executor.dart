@@ -314,9 +314,9 @@ class AgentChangeExecutor {
     fields.forEach((k, v) {
       if (k != 'punch' && k != 'die') form[k] = _toText(v);
     });
-    // punch/die 文本保留为名称（逗号连接多个），供螺丝表显示。
-    if (punchNames.isNotEmpty) form['punch'] = punchNames.join('、');
-    if (dieNames.isNotEmpty) form['die'] = dieNames.join('、');
+    // 主表 punch 列退役：只保留「无/空」语义，冲头源在关联表（saveScrewSpec 同步）；
+    // 牙板主表 die 保留第一个名称（对齐 PC 端）。
+    if (dieNames.isNotEmpty) form['die'] = dieNames[0];
 
     await ScrewSpecEntryService.instance
         .saveScrewSpec(form, punchNames: punchNames, dieNames: dieNames);
