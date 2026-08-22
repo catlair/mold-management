@@ -88,7 +88,7 @@
 
 
     <!-- 添加/编辑对话框 -->
-    <t-dialog v-model:visible="dialogVisible" class="screw-spec-dialog" placement="center" :header="isEdit ? '编辑螺丝规格' : '添加螺丝规格'" width="min(92vw, 960px)">
+    <t-dialog attach="body" v-model:visible="dialogVisible" class="screw-spec-dialog" placement="center" :header="isEdit ? '编辑螺丝规格' : '添加螺丝规格'" width="min(92vw, 960px)">
       <t-form ref="formRef" :data="form" :rules="formRules" layout="vertical">
         <t-row :gutter="[16, 16]">
           <t-col :xs="12" :sm="4" :md="4" :lg="3">

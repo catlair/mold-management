@@ -341,7 +341,7 @@
       </div>
     </t-card>
 
-    <t-dialog v-model:visible="importDialogVisible" :header="'选择要导入的工作表'" width="min(92vw, 520px)" :close-on-overlay-click="false">
+    <t-dialog attach="body" v-model:visible="importDialogVisible" :header="'选择要导入的工作表'" width="min(92vw, 520px)" :close-on-overlay-click="false">
       <div class="import-sheet-tip">该 Excel 中包含以下业务表，勾选后将整表替换对应数据（库存汇总为系统计算表，默认不导入）：</div>
       <t-checkbox-group v-model:value="selectedSheets" class="import-sheet-group">
         <t-checkbox v-for="sheet in availableSheets" :key="sheet.name" :value="sheet" class="import-sheet-item">

@@ -94,7 +94,7 @@
     </section>
 
     <!-- 产品模板选择对话框 -->
-    <t-dialog
+    <t-dialog attach="body"
       v-model:visible="presetDialogVisible"
       :header="presetTargetIndex === -1 ? '从模板新增标签' : `为「标签 ${presetTargetIndex + 1}」填充模板`"
       width="min(92vw, 560px)"

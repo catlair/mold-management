@@ -117,7 +117,7 @@
     </t-card>
 
     <!-- 添加/编辑对话框 -->
-    <t-dialog v-model:visible="dialogVisible" :header="isEdit ? '编辑皮带' : '添加皮带'" width="min(92vw, 500px)">
+    <t-dialog attach="body" v-model:visible="dialogVisible" :header="isEdit ? '编辑皮带' : '添加皮带'" width="min(92vw, 500px)">
       <t-form ref="formRef" :data="form" :rules="formRules" :label-width="80" :label-align="'right'">
         <t-form-item label="名称" name="name">
           <t-input v-model="form.name" />
@@ -139,7 +139,7 @@
     </t-dialog>
 
     <!-- 入库对话框 -->
-    <t-dialog v-model:visible="showOrderDialog" header="新增入库" width="min(92vw, 500px)">
+    <t-dialog attach="body" v-model:visible="showOrderDialog" header="新增入库" width="min(92vw, 500px)">
       <t-form ref="orderFormRef" :data="orderForm" :rules="orderFormRules" :label-width="80" :label-align="'right'">
         <t-form-item label="皮带">
           <t-select v-model="orderForm.beltId" placeholder="请选择">
@@ -169,7 +169,7 @@
     </t-dialog>
 
     <!-- 使用对话框 -->
-    <t-dialog v-model:visible="showUseDialog" header="新增使用" width="min(92vw, 500px)">
+    <t-dialog attach="body" v-model:visible="showUseDialog" header="新增使用" width="min(92vw, 500px)">
       <t-form ref="useFormRef" :data="useForm" :rules="useFormRules" :label-width="80" :label-align="'right'">
         <t-form-item label="皮带">
           <t-select v-model="useForm.beltId" placeholder="请选择">

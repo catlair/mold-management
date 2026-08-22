@@ -22,7 +22,7 @@
     >
       <t-icon name="search" size="18px" />
     </button>
-    <t-dialog
+    <t-dialog attach="body"
       v-model:visible="visible"
       width="min(92vw, 600px)"
       :close-btn="false"

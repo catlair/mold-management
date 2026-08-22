@@ -1,5 +1,5 @@
 <template>
-  <t-dialog
+  <t-dialog attach="body"
     :visible="modelValue"
     :width="width"
     class="related-data-dialog"

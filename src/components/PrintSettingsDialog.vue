@@ -1,5 +1,5 @@
 <template>
-  <t-dialog
+  <t-dialog attach="body"
     :visible="modelValue"
     :header="mode === 'print' ? '打印设置' : '导出 PDF 设置'"
     width="min(92vw, 760px)"

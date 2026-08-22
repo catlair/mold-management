@@ -106,7 +106,7 @@
       </t-card>
     </div>
 
-    <t-dialog v-model:visible="configVisible" :header="'AI 服务配置（可添加多份，自主切换）'" width="min(92vw, 720px)" :close-on-overlay-click="false">
+    <t-dialog attach="body" v-model:visible="configVisible" :header="'AI 服务配置（可添加多份，自主切换）'" width="min(92vw, 720px)" :close-on-overlay-click="false">
       <div class="profile-list">
         <div v-for="p in profiles" :key="p.id" class="profile-item" :class="{ 'is-active': p.id === active }">
           <div class="profile-main">
@@ -130,7 +130,7 @@
       <template #footer><t-button @click="configVisible = false">关闭</t-button></template>
     </t-dialog>
 
-    <t-dialog v-model:visible="editVisible" :header="editingId ? '编辑 AI 配置' : '添加 AI 配置'" width="min(92vw, 560px)" :close-on-overlay-click="false">
+    <t-dialog attach="body" v-model:visible="editVisible" :header="editingId ? '编辑 AI 配置' : '添加 AI 配置'" width="min(92vw, 560px)" :close-on-overlay-click="false">
       <t-form label-width="100px" class="config-form">
         <t-form-item label="配置名称"><t-input v-model="editForm.name" maxlength="40" placeholder="如：opencode Zen 主力（可留空自动命名）" /></t-form-item>
         <t-form-item label="配置类型">
@@ -182,7 +182,7 @@
     </t-dialog>
 
     <!-- 知识库弹窗：功能说明保留在源码注释（本段），界面只呈现简洁用户文案，不展示实现细节（同步/跨电脑等内部机制） -->
-    <t-dialog v-model:visible="knowledgeVisible" :header="'AI 知识库'" width="min(92vw, 640px)" :close-on-overlay-click="false">
+    <t-dialog attach="body" v-model:visible="knowledgeVisible" :header="'AI 知识库'" width="min(92vw, 640px)" :close-on-overlay-click="false">
       <div class="knowledge-list">
         <div v-for="(item, index) in knowledgeItems" :key="index" class="knowledge-item">
           <span class="knowledge-idx">{{ index + 1 }}</span>
