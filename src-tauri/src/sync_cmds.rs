@@ -5,7 +5,24 @@ use std::path::Path;
 use tauri::{Emitter, Manager, State};
 
 use crate::app_config::{self, AppState, Config, AgentProfile};
+use crate::attachments;
 use crate::{backup_mgr, data_package, db, excel, outbox, secret_store, supabase, webdav_sync};
+
+/// 拉取云端附件元数据并合并进本地索引（PWA/其他端上传的附件借此出现在本地列表；
+/// 二进制在首次打开时懒下载）。失败只记日志，不影响业务表同步。
+fn sync_attachment_metas(file_path: &str, client: &supabase::SupabaseClient) {
+    match client.pull_attachment_metas() {
+        Ok(metas) => match attachments::merge_cloud_meta(file_path, &metas) {
+            Ok((added, updated)) => {
+                if added + updated > 0 {
+                    eprintln!("[附件] 云端元数据合并：新增 {}，更新 {}", added, updated);
+                }
+            }
+            Err(e) => eprintln!("[附件] 云端元数据合并失败: {}", e),
+        },
+        Err(e) => eprintln!("[附件] 拉取云端元数据失败: {}", e),
+    }
+}
 
 #[tauri::command]
 pub(crate) fn get_webdav_config(state: State<AppState>) -> Result<Value, String> {
@@ -438,6 +455,8 @@ pub(crate) async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Valu
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     let config = state.config.lock().map_err(|e| e.to_string())?.clone();
     let client = state.supabase_client.clone();
+    // 手动拉取也同步附件元数据（业务表结果之外附带）
+    sync_attachment_metas(&file_path, &client);
     tauri::async_runtime::spawn_blocking(move || {
         pull_supabase_to_local(&client, &file_path, &config)
     })
@@ -546,6 +565,8 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
         );
         return;
     }
+    // 附件元数据合并（PWA 等其他端上传的附件）
+    sync_attachment_metas(file_path, &client);
     // 本地改动已全部上云，从云端增量拉取最新数据合并到本地。
     let done = match sync_from_cloud(&client, file_path) {
         Ok(result) => {

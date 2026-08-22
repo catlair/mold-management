@@ -314,6 +314,107 @@ pub fn import(
     Ok(attachment)
 }
 
+/// 云端 attachments_meta 行（camelCase）转本地结构。字段缺失/非法的行跳过（返回 None）。
+fn cloud_meta_to_attachment(meta: &Value) -> Option<ScrewAttachment> {
+    let id = meta.get("id").and_then(Value::as_str)?.trim().to_string();
+    let screw_spec_id = meta
+        .get("screwSpecId")
+        .and_then(Value::as_str)?
+        .trim()
+        .to_string();
+    if id.is_empty() || screw_spec_id.is_empty() {
+        return None;
+    }
+    let relative_path = meta
+        .get("relativePath")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    // 云端 relativePath 缺失时按两端统一的 Storage 路径规则推导（{螺丝ID}/{附件ID}）
+    let relative_path = if relative_path.is_empty() {
+        format!("{}/{}", screw_spec_id, id)
+    } else {
+        relative_path
+    };
+    Some(ScrewAttachment {
+        id,
+        screw_spec_id,
+        display_name: meta.get("displayName").and_then(Value::as_str).unwrap_or_default().to_string(),
+        file_name: meta.get("fileName").and_then(Value::as_str).unwrap_or_default().to_string(),
+        mime_type: meta.get("mimeType").and_then(Value::as_str).unwrap_or_default().to_string(),
+        size: meta.get("size").and_then(Value::as_u64).unwrap_or(0),
+        relative_path,
+        annotations: meta.get("annotations").and_then(Value::as_array).cloned().unwrap_or_default(),
+        sort_order: meta.get("sortOrder").and_then(Value::as_u64).unwrap_or(0) as usize,
+        created_at: meta.get("createdAt").and_then(Value::as_str).unwrap_or_default().to_string(),
+        updated_at: meta.get("updatedAt").and_then(Value::as_str).unwrap_or_default().to_string(),
+    })
+}
+
+/// 把云端附件元数据合并进本地 index.json。
+/// 合并规则（避免时间戳信任问题——云端行的 updated_at 列在 PC upsert 路径下不自动刷新）：
+///   * 本地不存在的 id → 新增（PWA/其他端上传的附件，本地无文件，打开时懒下载）；
+///   * 本地存在且**本地文件在盘** → 保留本地（本地是该附件的持有者，本地编辑本就会推云端）；
+///   * 本地存在但文件缺失 → 采纳云端元数据（可能在别端被更新过，且本地已无实体）。
+/// 不做删除传播（PWA 端删除暂不同步移除本地条目）。
+pub fn merge_cloud_meta(data_file_path: &str, metas: &[Value]) -> Result<(usize, usize), String> {
+    let root = attachment_root(data_file_path)?;
+    validate_root(&root)?;
+    let mut index = load_index(&root)?;
+    let mut added = 0usize;
+    let mut updated = 0usize;
+    for meta in metas {
+        let Some(att) = cloud_meta_to_attachment(meta) else { continue };
+        let existing = index.iter().position(|item| item.id == att.id);
+        match existing {
+            None => {
+                index.push(att);
+                added += 1;
+            }
+            Some(pos) => {
+                let local_has_file = resolve_stored_path(&root, &index[pos].relative_path).is_ok();
+                if !local_has_file {
+                    index[pos] = att;
+                    updated += 1;
+                }
+            }
+        }
+    }
+    if added + updated > 0 {
+        save_index(&root, &index)?;
+    }
+    Ok((added, updated))
+}
+
+/// 本地文件缺失时从云端 Storage 下载并落盘（懒下载：附件首次打开时才拉二进制）。
+fn download_to_local(root: &Path, attachment: &ScrewAttachment) -> Result<(), String> {
+    let Some(client) = crate::supabase::global() else {
+        return Err("云端未配置，无法下载附件".into());
+    };
+    if !client.is_configured() {
+        return Err("云端未配置，无法下载附件".into());
+    }
+    let bytes = client
+        .download_attachment(&attachment.screw_spec_id, &attachment.id)
+        .map_err(|e| format!("从云端下载附件失败: {e}"))?;
+    let path = root.join(&attachment.relative_path);
+    // 安全校验：落盘路径必须仍在附件根目录内（relative_path 来自云端数据）
+    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建附件目录失败: {e}"))?;
+    }
+    let canonical_parent = path
+        .parent()
+        .and_then(|p| p.canonicalize().ok())
+        .ok_or_else(|| "附件路径无效".to_string())?;
+    if !canonical_parent.starts_with(&canonical_root) {
+        return Err("附件路径无效".to_string());
+    }
+    fs::write(&path, &bytes).map_err(|e| format!("保存附件失败: {e}"))?;
+    Ok(())
+}
+
 pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
     let root = attachment_root(data_file_path)?;
     let index = load_index(&root)?;
@@ -321,7 +422,12 @@ pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, 
         .into_iter()
         .find(|item| item.id == attachment_id)
         .ok_or_else(|| "附件记录不存在".to_string())?;
-    let path = resolve_stored_path(&root, &attachment.relative_path)?;
+    let path = resolve_stored_path(&root, &attachment.relative_path)
+        .or_else(|_| {
+            // 本地文件缺失：云端同步来的条目首次打开，懒下载后重试
+            download_to_local(&root, &attachment)?;
+            resolve_stored_path(&root, &attachment.relative_path)
+        })?;
     let bytes = fs::read(path).map_err(|e| format!("读取附件失败: {e}"))?;
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(json!({ "attachment": attachment, "data": data }))

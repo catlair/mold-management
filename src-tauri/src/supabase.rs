@@ -1028,6 +1028,32 @@ impl SupabaseClient {
         Ok(())
     }
 
+    /// 拉取云端附件元数据全量（attachments_meta）。PWA/其他端上传的附件靠此同步到本地索引。
+    pub fn pull_attachment_metas(&self) -> Result<Vec<Value>, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(Vec::new());
+        }
+        let url = format!(
+            "{}?select=*&order=updated_at.desc&limit=5000",
+            self.endpoint("attachments_meta")
+        );
+        let resp = self
+            .inner
+            .client
+            .get(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("拉取附件元数据失败: {}", e))?;
+        if !self.ok(&resp) {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("拉取附件元数据失败: HTTP {} {}", status, text));
+        }
+        let text = resp.text().unwrap_or_default();
+        serde_json::from_str::<Vec<Value>>(&text).map_err(|e| format!("解析附件元数据失败: {}", e))
+    }
+
     /// 推送附件元数据到 attachments_meta（upsert）。
     pub fn push_attachment_meta(
         &self,
