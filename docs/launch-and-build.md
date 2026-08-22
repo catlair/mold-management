@@ -1,6 +1,6 @@
 # 启动与构建指南
 
-> 2026-08-22 整理。覆盖三种场景：**日常运行（开发模式）**、**本地编译验证**、**打出用户安装包**。
+> 2026-08-22 整理。覆盖场景：**PC 日常运行 / 网页模拟 / 编译验证 / 安装包 / 安卓 APK / PWA**。
 > 密钥相关背景见 `docs/architecture-and-backup.md` 与 `.codebuddy/memory/2026-08-22.md`（Supabase 鉴权迁移）。
 
 ---
@@ -23,6 +23,7 @@
 | `SUPABASE_AUTH_EMAIL` / `SUPABASE_AUTH_PASSWORD` | 桌面端固定账号（GoTrue password grant 登录，凭据只进内存不入 config.json） | 与 publishable key 配套 |
 | `SUPABASE_SECRET_KEY` | service key（旁路 RLS）。仅在 publishable 缺失时回退使用 | 兼容保留 |
 | `SUPABASE_ACCESS_TOKEN` | Supabase 管理 API token（跑 SQL/策略用，与应用运行无关） | 运维用 |
+| `AGENT_ENDPOINT` / `AGENT_MODEL` / `AGENT_API_KEY` | **移动端/PWA** 的 AI 助手直连配置（`--dart-define` 注入，PC 端不用它，PC 走自己的多 profile 配置） | 移动端 AI 可选 |
 | `WEBDAV_URL/USERNAME/PASSWORD/REMOTE_PATH` | 坚果云异地备份（也可在应用设置页配置，存系统 keyring） | 可选 |
 
 > **换 key 后注意**：`build.rs` 已声明 `rerun-if-env-changed`，修改 `.dev` 后重新编译即自动生效（旧构建曾有不生效的坑，已修复）。
@@ -63,6 +64,26 @@ npm run tauri dev
 
 - 仅前端（浏览器预览，无 Tauri 后端，走 mock 数据）：`npm run dev`
 - 前端类型检查：`npx vue-tsc --noEmit -p tsconfig.app.json`
+
+---
+
+## 1.5 PC 版网页模拟（浏览器预览）
+
+不起 Tauri/Rust，纯浏览器跑 PC 前端，用于**调 UI / 自测样式 / 给人演示**：
+
+```powershell
+npm run dev          # vite 起在 http://127.0.0.1:5174
+```
+
+原理：`src/api/index.ts` 用 `isTauriEnvironment()`（检测 `__TAURI_INTERNALS__`）判断环境——
+浏览器里没有该标记时，数据 API 自动切换到**内置 mock**（每类表生成 `MOCK冲头-*` 等假数据，增删改只改内存）。
+
+**能用的**：页面布局、表格（列配置/偏好/高亮）、主题与色调切换、深色样式调试、打印排版预览。
+**不能用的**（依赖 Tauri 后端/系统）：真实数据、AI 助手、Excel 导入导出、附件 PDF 标注、备份/WebDAV/Supabase 设置。
+
+> 注意：此模式改代码热更新秒级生效，调完样式再进第 1 节的完整模式验证数据链路。
+
+---
 
 ---
 
@@ -117,7 +138,69 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 
 ---
 
-## 4. 常见问题速查
+## 4. 安卓版（Flutter APK，`mold_mobile/`）
+
+移动端是独立 Flutter 工程（当前 `pubspec.yaml` 版本 0.1.9+4），与 PC 端共用 Supabase 真源，表名/序列映射在 `lib/services/supabase_client.dart`（改动需与 `supabase.rs`、`schema.sql` 三处同步，详见 architecture-and-backup.md §2.1）。
+
+### 开发调试
+
+```powershell
+cd mold_mobile
+flutter run                     # 需要已连接的真机或 Android 模拟器（flutter devices 查看）
+```
+
+云端配置开发期同样用 `--dart-define` 注入，参数与 `build_apk.ps1` 一致（URL / SUPABASE_KEY / APP_VERSION / AGENT_*）。
+
+### 打 APK 包
+
+```powershell
+cd mold_mobile
+powershell -ExecutionPolicy Bypass -File build_apk.ps1            # 默认 arm64（主流安卓机）
+powershell -ExecutionPolicy Bypass -File build_apk.ps1 -Target fat  # 含多架构的胖包
+```
+
+脚本自动从根目录 `.dev` 注入：`SUPABASE_URL` + `SUPABASE_SECRET_KEY`（移动端目前仍是 secret key 模式，
+迁移 authenticated 方案在遗留清单里），可选注入 `AGENT_ENDPOINT/MODEL/API_KEY`，并附加 `APP_VERSION=<版本>-<git短哈希>`。
+
+- 产物：`mold_mobile/build/app/outputs/flutter-apk/app-release.apk`
+- 发布惯例：复制为 `dist-apk/mold-management-arm64.apk`，用 `gh release create vX.Y.Z dist-apk/mold-management-arm64.apk` 发 GitHub Release（见 architecture-and-backup.md）
+- 注意脚本里 Flutter SDK 路径写死为 `C:\Users\Administrator\flutter-sdk3`，换机器要改
+
+---
+
+## 5. PWA 版（Flutter Web + Cloudflare Workers）
+
+PWA 与安卓同源（`mold_mobile`），构建为 Flutter Web 后由 Cloudflare Worker 托管，访问地址 **https://cy.thefish.icu**。
+鉴权模型与 PC 新模式一致：**publishable key + Supabase Auth 固定账号登录**（`authenticated` 角色，受 RLS 约束，
+策略见 `supabase/rls_security.sql`）。
+
+### 构建 + 部署
+
+```powershell
+cd mold_mobile
+powershell -ExecutionPolicy Bypass -File build_pwa.ps1 -Release   # 产物 mold_mobile/build/web
+npx wrangler deploy                                               # 发布主站 worker → cy.thefish.icu
+```
+
+`build_pwa.ps1` 做的事（都有注释，改前先读）：
+1. 从 `.dev` 注入 `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY`（anon key，即使进 JS bundle 也无超级权限）+ `APP_VERSION`；
+2. 离线补丁：复制 Flutter SDK 的 CanvasKit 到本地并改 `flutter_bootstrap.js` 用本地路径（内网白屏修复）；
+3. 缓存破冰：入口 JS 加 `?v=<时间戳>`，并把同值写入 `worker.js` 的 `CACHE_BUST`（旧缓存用户 302 强制拉新）；
+4. 清理 `.br/.gz` 预压缩变体（CF Automatic Compression 会剥 Content-Encoding，自行协商反而白屏——别恢复，除非关掉 zone 压缩）。
+
+### 本地调试 / 其他 worker
+
+- 本地起 PWA：`cd mold_mobile && npx wrangler dev`（历史日志见 wrangler-dev*.log）
+- AI 助手代理 worker：`mold_mobile/cf/llm_proxy/`（`mold-llm-proxy`，独立 `wrangler deploy`），PWA 的 AGENT_ENDPOINT 可指向它
+- 主站配置：`mold_mobile/wrangler.toml`（静态资源指向 `./build/web`，SPA 回退，自定义域 cy.thefish.icu）
+
+### PWA 改动后的自检顺序
+
+1. `build_pwa.ps1 -Release` 重新构建（注意 canvasKit/缓存补丁是否正常打上）；
+2. `wrangler deploy` 后用无痕窗口打开 cy.thefish.icu（避开旧 Service Worker 缓存）；
+3. 登录 → 各业务表有数据 → 「关于」页构建指纹（版本+git 哈希）为最新。
+
+## 6. 常见问题速查
 
 | 症状 | 原因 | 处理 |
 |---|---|---|
@@ -126,3 +209,7 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 | 换了 `.dev` key 但行为没变 | 旧构建缓存 | 正常情况 build.rs 会自动重编；若没触发，`cargo clean -p mold-management` 后重编 |
 | 启动后云端拉取为 0 行 | 增量水位已最新 | 正常；要看全量可看日志「增量模式」标记 |
 | 端口 5174 占用 | 残留 vite | 找到 PID 后确认是本项目的 node 再杀 |
+
+---
+| PWA 更新后还是旧版 | Service Worker 缓存 | 无痕窗口验证；确认 build_pwa.ps1 的时间戳补丁已打 |
+| APK/PWA 打开后云端无数据 | `.dev` 缺对应 key / 登录失败 | 检查构建日志注入行；PWA 确认用的是 publishable key |
