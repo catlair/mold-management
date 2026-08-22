@@ -103,7 +103,7 @@
 import { ref, nextTick, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  screwSpecApi, punchApi, dieApi, beltApi, mainMoldApi, scissorApi, upperPunchApi
+  screwSpecApi, punchApi, dieApi, beltApi, mainMoldApi, scissorApi, upperPunchApi, punchLinkApi, dieLinkApi
 } from '../api'
 import { settleNamedRequests, showBatchErrors } from '../utils/errorFeedback'
 
@@ -140,6 +140,8 @@ async function loadAllData(): Promise<{ data: any[][]; failures: any[] }> {
     { label: '主模具', request: mainMoldApi.getAll() },
     { label: '剪刀', request: scissorApi.getAll() },
     { label: '上冲', request: upperPunchApi.getAll() },
+    { label: '冲头关联', request: punchLinkApi.getAll() },
+    { label: '牙板关联', request: dieLinkApi.getAll() },
   ])
   const data = values.map(v => Array.isArray(v) ? v : [])
   dataCache = { data, timestamp: Date.now() }
@@ -215,27 +217,51 @@ async function doSearch() {
   loading.value = true
   try {
     const { data, failures } = await loadAllData()
-    const [screws, punches, dies, belts, molds, scissors, upperPunches] = data
+    const [screws, punches, dies, belts, molds, scissors, upperPunches, punchRels, dieRels] = data
 
     const result: SearchGroup[] = []
 
-    // 螺丝规格 —— 搜索全部文本字段
+    // 螺丝规格 → 关联冲头/牙板名称（主表 punch/die 退役后为空，按关联表补充搜索维度）
+    const punchNamesBySpecId: Record<string, string[]> = {}
+    for (const rel of punchRels) {
+      if (!rel?.screwSpecId || !rel?.punchId) continue
+      const p = punches.find((x: any) => x.id === rel.punchId)
+      if (p?.name) (punchNamesBySpecId[rel.screwSpecId] ??= []).push(p.name)
+    }
+    const dieNamesBySpecId: Record<string, string[]> = {}
+    for (const rel of dieRels) {
+      if (!rel?.screwSpecId || !rel?.dieId) continue
+      const d = dies.find((x: any) => x.id === rel.dieId)
+      if (d?.name) (dieNamesBySpecId[rel.screwSpecId] ??= []).push(d.name)
+    }
+
+    // 螺丝规格 —— 搜索全部文本字段 + 关联冲头/牙板名
     const screwMatches = screws.filter((s: any) => matchFields(kw, [
-      s.name, s.headType, s.threadType, s.punch, s.die,
+      s.name, s.headType, s.threadType,
       s.wireMaterial, s.externalId, s.customer, s.remark,
       s.headSize, s.headHeight, s.length, s.threadDiameter,
       s.shankLength, s.plating,
+      ...(punchNamesBySpecId[s.id] || []),
+      ...(dieNamesBySpecId[s.id] || []),
     ]))
     if (screwMatches.length) {
       result.push({
         label: `螺丝规格 (${screwMatches.length})`,
         color: '#409eff',
         icon: 'document-update',
-        items: screwMatches.slice(0, MAX_PER_GROUP).map((s: any) => ({
-          id: s.id, name: s.name,
-          desc: [s.wireMaterial, s.externalId, s.customer, s.headType, s.punch && `冲头:${s.punch}`, s.die && `牙板:${s.die}`].filter(Boolean).join(' · '),
-          route: '/screw-spec'
-        }))
+        items: screwMatches.slice(0, MAX_PER_GROUP).map((s: any) => {
+          const punches = punchNamesBySpecId[s.id] || []
+          const dies = dieNamesBySpecId[s.id] || []
+          return {
+            id: s.id, name: s.name,
+            desc: [
+              s.wireMaterial, s.externalId, s.customer, s.headType,
+              punches.length && `冲头:${punches.join('、')}`,
+              dies.length && `牙板:${dies.join('、')}`,
+            ].filter(Boolean).join(' · '),
+            route: '/screw-spec'
+          }
+        })
       })
     }
 
@@ -337,7 +363,9 @@ async function doSearch() {
 }
 
 function normalize(s: string): string {
-  return s.toLowerCase().replace(/\s*[xX×]\s*/g, 'x')
+  // 乘号（x X × *）归一为 x，并去掉其周围空格（与 DataTable 搜索一致），
+  // 否则「4.2×13」搜不到「4.2 × 13」。
+  return s.toLowerCase().replace(/\s*[xX×*]\s*/g, 'x')
 }
 
 function matchFields(kw: string, fields: any[]): boolean {

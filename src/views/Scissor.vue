@@ -26,7 +26,7 @@
 
       <t-tabs v-model="activeTab">
         <t-tab-panel value="info" label="剪刀信息">
-           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="scissor.info" :data="scissorList" :loading="loading">
+           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="scissor.info" :data="scissorList" :loading="loading" :highlight-id="highlightId">
             <ConfigurableTable field="name" title="名称" width="160" sortable />
             <ConfigurableTable field="diameter" title="口径" width="100" sortable />
             <ConfigurableTable field="wireMaterial" title="对应线材" width="120" sortable />
@@ -292,7 +292,7 @@ const router = useRouter()
 const askAgent = () => {
   router.push({ path: '/agent', query: { from: '剪刀管理', table: '剪刀信息表', filter: tableSearch.value, tab: activeTab.value } })
 }
-useHighlight(scissorList)
+const { highlightId } = useHighlight(scissorList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])
 const linkList = ref<any[]>([])

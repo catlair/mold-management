@@ -26,7 +26,7 @@
 
       <t-tabs v-model="activeTab">
         <t-tab-panel value="info" label="主模具信息">
-           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="main-mold.info" :data="mainMoldList" :loading="loading">
+           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="main-mold.info" :data="mainMoldList" :loading="loading" :highlight-id="highlightId">
             <ConfigurableTable field="name" title="名称" width="160" sortable />
             <ConfigurableTable field="holeDiameter" title="孔径" width="100" sortable />
             <ConfigurableTable field="wireMaterial" title="对应线材" width="120" sortable />
@@ -292,7 +292,7 @@ const router = useRouter()
 const askAgent = () => {
   router.push({ path: '/agent', query: { from: '主模具管理', table: '主模具信息表', filter: tableSearch.value, tab: activeTab.value } })
 }
-useHighlight(mainMoldList)
+const { highlightId } = useHighlight(mainMoldList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])
 const linkList = ref<any[]>([])

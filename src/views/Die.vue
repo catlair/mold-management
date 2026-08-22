@@ -30,7 +30,7 @@
 
       <t-tabs v-model="activeTab">
         <t-tab-panel value="info" label="牙板信息">
-           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="die.info" :data="dieList" :loading="loading">
+           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="die.info" :data="dieList" :loading="loading" :highlight-id="highlightId">
             <ConfigurableTable field="name" title="名称" width="160" sortable>
               <template #default="{ row }">
                 <t-link theme="primary" hover="color" @click="showLinkedScrews(row)">{{ row.name }}</t-link>
@@ -412,7 +412,7 @@ const router = useRouter()
 const askAgent = () => {
   router.push({ path: '/agent', query: { from: '牙板管理', table: '牙板信息表', filter: tableSearch.value, tab: activeTab.value } })
 }
-useHighlight(dieList)
+const { highlightId } = useHighlight(dieList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])
 const linkList = ref<any[]>([])

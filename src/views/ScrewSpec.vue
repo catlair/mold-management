@@ -28,7 +28,7 @@
         </div>
       </template>
 
-        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading">
+        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId">
         <ConfigurableTable field="name" title="螺丝名称" width="160" sortable />
         <ConfigurableTable field="headType" title="头型" width="120" sortable :filters="headTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
@@ -402,7 +402,7 @@ const router = useRouter()
 const askAgent = () => {
   router.push({ path: '/agent', query: { from: '螺丝规格管理', table: '螺丝规格表', filter: tableSearch.value } })
 }
-useHighlight(tableData)
+const { highlightId } = useHighlight(tableData)
 const punchList = ref<any[]>([])
 const dieList = ref<any[]>([])
 const dialogVisible = ref(false)

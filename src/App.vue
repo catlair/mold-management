@@ -815,9 +815,12 @@ body {
   background: var(--scrollbar-thumb-hover);
 }
 
-/* 搜索跳转高亮动画 */
-.highlight-flash {
-  animation: flash-highlight 2s ease;
+/* 搜索跳转高亮动画：仅临时 class .highlight-flash 承担（2 秒后移除，只播一次），
+   作用于 td（tr 背景被单元格背景盖住不可见）；.row-highlight 只是目标行标记、不带动画，
+   避免表格重渲染（如 wrapHeight 抖动）时动画反复重播导致一直闪。 */
+.highlight-flash,
+.highlight-flash td {
+  animation: flash-highlight 3s ease 1;
 }
 @keyframes flash-highlight {
   0%, 100% { background: inherit; }
