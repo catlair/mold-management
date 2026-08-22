@@ -1,6 +1,7 @@
 <template>
   <t-table
     ref="tableRef"
+    class="ctt-table"
     :data="displayData"
     :columns="resolvedColumns"
     :row-key="'id'"
@@ -177,3 +178,21 @@ function onColumnResizeChange(context: { columnsWidth: Record<string, number> })
 
 defineExpose({ tableRef, resolvedColumns })
 </script>
+<style scoped>
+/* 表头/内容统一居中（与 DataTable 的 dt-wrap 规则一致；本组件常脱离 dt-wrap 单独使用，
+   如各页面「入库/领用记录」tab 的记录表，需自带居中规则）。
+   可排序列表头内容是 flex（TDesign 默认 space-around/space-between），text-align 无效，需同时 flex 居中。 */
+.ctt-table :deep(.t-table__header th) {
+  text-align: center;
+}
+.ctt-table :deep(.t-table__header .t-table__cell--sortable),
+.ctt-table :deep(.t-table__header .t-table__cell--filterable) {
+  justify-content: center;
+}
+.ctt-table :deep(.t-table__header .t-table__cell--sortable .t-table__cell--title) {
+  justify-content: center;
+}
+.ctt-table :deep(.t-table__body td) {
+  text-align: center;
+}
+</style>

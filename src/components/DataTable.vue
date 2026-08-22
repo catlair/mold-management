@@ -432,6 +432,15 @@ onUnmounted(() => { observer?.disconnect() })
 .dt-wrap :deep(.t-table__header th) {
   text-align: center;
 }
+/* 可排序/筛选表头内容是 flex（TDesign 默认 space-around/space-between），
+   text-align 对其无效，需 flex 居中，否则排序箭头把标题挤偏 */
+.dt-wrap :deep(.t-table__header .t-table__cell--sortable),
+.dt-wrap :deep(.t-table__header .t-table__cell--filterable) {
+  justify-content: center;
+}
+.dt-wrap :deep(.t-table__header .t-table__cell--sortable .t-table__cell--title) {
+  justify-content: center;
+}
 
 /* ── 行悬停高亮：带蓝调浅灰，与斑马纹、列高亮三者可分辨 ──
    TDesign 的 hover 背景作用在 td 上（tr:hover 的 background 会被 td 盖住），
