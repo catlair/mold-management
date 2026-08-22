@@ -792,6 +792,58 @@ fn field<'a>(record: &'a HashMap<String, String>, key: &str) -> &'a str {
     record.get(key).map(String::as_str).unwrap_or("")
 }
 
+/// 全写 → 简写：JMR M30 → 30R, JMR M30 特 → 30R特, JMP M40-5 → 40P-5,
+/// JMT M60 D=14.5 → 60T D=14.5。无法识别的名称返回原样（与前端 punchName.ts toShortCode 对齐）。
+/// 头型字母跟随输入大小写（字母本身有业务含义）。
+fn to_short_code(full_name: &str) -> String {
+    let raw = full_name.trim();
+    let chars: Vec<char> = raw.chars().collect();
+    if chars.len() < 2 {
+        return raw.to_string();
+    }
+    // 定位「头型字母 M 数字」：前 2 个字符必须是 "JM"(大小写均可)，
+    // 第 3 个字符是头型字母，其后为空格 + M + 数字。
+    if chars.len() < 4 || !matches!(chars[0], 'J' | 'j') || !matches!(chars[1], 'M' | 'm') {
+        return raw.to_string();
+    }
+    let letter = chars[2];
+    if !matches!(letter, 'P' | 'B' | 'T' | 'F' | 'X' | 'R' | 'p' | 'b' | 't' | 'f' | 'x' | 'r') {
+        return raw.to_string();
+    }
+    // chars[3] 应为空格（或直接 M），其后 M + 数字
+    let mut idx = 3usize;
+    if idx < chars.len() && chars[idx].is_whitespace() {
+        idx += 1;
+    }
+    if idx >= chars.len() || !matches!(chars[idx], 'M' | 'm') {
+        return raw.to_string();
+    }
+    idx += 1;
+    if idx >= chars.len() || !chars[idx].is_ascii_digit() {
+        return raw.to_string();
+    }
+    let num_start = idx;
+    while idx < chars.len() && chars[idx].is_ascii_digit() {
+        idx += 1;
+    }
+    let num: String = chars[num_start..idx].iter().collect();
+    let tail: String = chars[idx..].iter().collect();
+    let tail_trimmed = tail.trim();
+    let head = format!("{}{}", num, letter.to_uppercase());
+    if tail_trimmed.is_empty() {
+        return head;
+    }
+    if tail_trimmed == "特" {
+        return format!("{}特", head);
+    }
+    // 规格后缀（-5 等）连写；属性（D=14.5 等）空格分隔
+    if tail_trimmed.starts_with('-') || tail_trimmed.starts_with('×') || tail_trimmed.starts_with('x') || tail_trimmed.starts_with('*') {
+        format!("{}{}", head, tail_trimmed)
+    } else {
+        format!("{} {}", head, tail_trimmed)
+    }
+}
+
 pub fn business_unique_key(sheet_name: &str, record: &HashMap<String, String>) -> Option<String> {
     match sheet_name {
         "冲头信息表" => Some(
@@ -1139,6 +1191,45 @@ pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u
         // 表头行高
         sheet.set_row_height(0, 22).map_err(|e| e.to_string())?;
         let rows = db::get_all(&conn, sheet_name)?;
+        // 螺丝规格表：冲头列导出 = 简写 + 全部关联冲头 + 规格（真源=关联表，主表 punch 仅存「无/空」）。
+        // 需求：JMP M45（spec=14*25）+ JMP M45（spec=18*18）→ "45P 14*25、45P 18*18"。
+        let punch_export_map: std::collections::HashMap<String, String> = if sheet_name == "螺丝规格表" {
+            let punches = db::get_all(&conn, "冲头信息表")?;
+            let rels = db::get_all(&conn, "冲头-螺丝规格关联")?;
+            let punch_by_id: std::collections::HashMap<&str, &HashMap<String, String>> =
+                punches.iter().map(|p| (field(p, "id"), p)).collect();
+            let mut spec_ids: Vec<&str> = rels.iter().map(|r| field(r, "screwSpecId")).collect();
+            spec_ids.sort();
+            spec_ids.dedup();
+            let mut map = std::collections::HashMap::new();
+            for sid in spec_ids {
+                let mut parts: Vec<String> = Vec::new();
+                for rel in rels.iter() {
+                    if field(rel, "screwSpecId") != sid {
+                        continue;
+                    }
+                    let pid = field(rel, "punchId");
+                    if let Some(punch) = punch_by_id.get(pid) {
+                        let name = field(punch, "name");
+                        let spec = field(punch, "spec");
+                        let mut seg = to_short_code(name);
+                        if !spec.trim().is_empty() {
+                            seg.push(' ');
+                            seg.push_str(spec.trim());
+                        }
+                        if !seg.is_empty() {
+                            parts.push(seg);
+                        }
+                    }
+                }
+                if !parts.is_empty() {
+                    map.insert(sid.to_string(), parts.join("、"));
+                }
+            }
+            map
+        } else {
+            std::collections::HashMap::new()
+        };
         // 先写数据，再按内容自适应列宽
         let mut col_widths: Vec<u16> = cols
             .iter()
@@ -1147,7 +1238,15 @@ pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u
         for (row_idx, row) in rows.iter().enumerate() {
             let fmt = if row_idx % 2 == 1 { &alt_format } else { &data_format };
             for (col_idx, &(_, key)) in cols.iter().enumerate() {
-                let value = row.get(key).map(String::as_str).unwrap_or("");
+                // 螺丝规格表冲头列：用关联表计算的「简写+全部+规格」覆盖主表 punch。
+                let value = if sheet_name == "螺丝规格表" && key == "punch" {
+                    punch_export_map
+                        .get(field(row, "id"))
+                        .map(String::as_str)
+                        .unwrap_or("")
+                } else {
+                    row.get(key).map(String::as_str).unwrap_or("")
+                };
                 sheet
                     .write_string_with_format((row_idx + 1) as u32, col_idx as u16, value, fmt)
                     .map_err(|e| e.to_string())?;
@@ -1312,6 +1411,22 @@ mod tests {
             .map(|info| (info.name, info.table))
             .collect();
         import_sheets_from_xlsx(db_path, xlsx_path.to_str().unwrap(), &pairs)
+    }
+
+    #[test]
+    fn to_short_code_handles_jm_series() {
+        // 全写 → 简写
+        assert_eq!(to_short_code("JMR M30"), "30R");
+        assert_eq!(to_short_code("JMP M26"), "26P");
+        assert_eq!(to_short_code("JMF M30 特"), "30F特");
+        assert_eq!(to_short_code("JMP M40-5"), "40P-5");
+        assert_eq!(to_short_code("JMT M60 D=14.5"), "60T D=14.5");
+        assert_eq!(to_short_code("JMF M30 A122 M=3.7"), "30F A122 M=3.7");
+        // 无法识别 → 原样
+        assert_eq!(to_short_code("JMR T20 D=6.6"), "JMR T20 D=6.6");
+        assert_eq!(to_short_code("7985 M3"), "7985 M3");
+        assert_eq!(to_short_code("D 字"), "D 字");
+        assert_eq!(to_short_code(""), "");
     }
 
     #[test]
