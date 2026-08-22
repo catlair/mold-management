@@ -37,9 +37,9 @@ const view = computed(() => buildToleranceDisplay(props.value))
   font-variant-numeric: tabular-nums;
 }
 .tolerance-nominal { line-height: 1; }
-.tolerance-deviations { display: inline-grid; grid-template-rows: 1fr 1fr; align-items: center; margin-left: 1px; line-height: 1; vertical-align: middle; }
+.tolerance-deviations { display: inline-grid; grid-template-rows: 1fr 1fr; align-items: center; margin-left: 3px; line-height: 1; vertical-align: middle; }
 .tolerance-upper,
-.tolerance-lower { display: block; padding: 0 1px; font-size: .72em; line-height: 1.05; text-align: left; }
+.tolerance-lower { display: block; padding: 0 1px; font-size: .72em; line-height: 1.15; text-align: left; color: var(--text-secondary, #5f6a78); }
 .tolerance-upper { align-self: end; }
 .tolerance-lower { align-self: start; }
 .tolerance-affix { margin: 0 1px; }

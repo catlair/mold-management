@@ -355,6 +355,7 @@ onUnmounted(() => { observer?.disconnect() })
   color: var(--text-primary);
   font-weight: 600;
   font-size: 13px;
+  letter-spacing: 0.02em;
   border-bottom: 1px solid var(--border);
 }
 /* TDesign 默认表格无边框，迁移后用户期望看到横竖分隔线（EP 风格），覆盖加：横线 border-bottom、竖线 border-right + collapse */
@@ -445,6 +446,9 @@ onUnmounted(() => { observer?.disconnect() })
 /* ── 行悬停高亮：带蓝调浅灰，与斑马纹、列高亮三者可分辨 ──
    TDesign 的 hover 背景作用在 td 上（tr:hover 的 background 会被 td 盖住），
    故对 td 应用。注意：本规则需在列高亮之前定义，列高亮（后写）才优先。 */
+.dt-wrap :deep(.t-table__body td) {
+  transition: background-color 140ms ease;
+}
 .dt-wrap :deep(tbody tr:hover td) {
   background: var(--row-hl-bg) !important;
 }
