@@ -35,6 +35,8 @@
         :cell-empty-content="'-'"
         :table-layout="'fixed'"
         :height="wrapHeight || undefined"
+        :row-class-name="rowClassName"
+        :row-attributes="rowAttributes"
         @column-resize-change="handleColumnResizeChange"
         @change="onTableChange"
         @filter-change="onFilterChange"
@@ -62,9 +64,23 @@ const props = withDefaults(defineProps<{
   data: any[]
   loading?: boolean
   hideSearch?: boolean
+  // 全局搜索跳转定位：命中行渲染高亮 class（精确到行，不依赖 DOM 选择器/索引）
+  highlightId?: string
 }>(), {
   tableId: '',
 })
+
+// 目标行高亮：全局搜索跳转定位用（TDesign 行 props 函数接收 {row, rowIndex}）
+function rowClassName(params: any): string {
+  const row = params?.row ?? params
+  return props.highlightId && String(row?.id) === String(props.highlightId) ? 'row-highlight' : ''
+}
+
+// 每行带 data-id，供全局搜索跳转精确匹配（不依赖 class/索引）
+function rowAttributes(params: any): Record<string, string> {
+  const row = params?.row ?? params
+  return { 'data-id': String(row?.id ?? '') }
+}
 
 // 注意：provide 的是原始 data（不受搜索过滤影响），保证 ConfigurableTable 筛选选项稳定
 provide('tablePreferenceContext', {

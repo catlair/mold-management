@@ -26,7 +26,7 @@
 
       <t-tabs v-model="activeTab">
         <t-tab-panel value="info" label="皮带信息">
-           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="belt.info" :data="beltList" :loading="loading">
+           <DataTable v-model:search="tableSearch" :hide-search="true" table-id="belt.info" :data="beltList" :loading="loading" :highlight-id="highlightId">
             <ConfigurableTable field="name" title="名称" width="160" sortable />
             <ConfigurableTable field="machine" title="适用机器" width="120" sortable :filters="machineFilters" :filter-method="exactFilter" />
             <ConfigurableTable field="safetyStock" title="安全库存" width="100" sortable />
@@ -231,7 +231,7 @@ const router = useRouter()
 const askAgent = () => {
   router.push({ path: '/agent', query: { from: '皮带管理', table: '皮带信息表', filter: tableSearch.value, tab: activeTab.value } })
 }
-useHighlight(beltList)
+const { highlightId } = useHighlight(beltList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])
 const loading = ref(true)
