@@ -849,7 +849,9 @@ body {
   align-items: center;
 }
 .t-dialog__position .t-dialog {
-  max-height: calc(100vh - 96px);
+  /* 留白 48×2=96 之外再留 24px 余量：吸收 DPI 缩放下 vh 小数像素取整，
+     「恰好等于视口」会被 1~2px 舍入差顶出滚动条 */
+  max-height: calc(100vh - 120px);
   display: flex;
   flex-direction: column;
 }
