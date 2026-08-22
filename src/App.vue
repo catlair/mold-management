@@ -844,7 +844,10 @@ body {
    1) 全部弹窗垂直居中（含 top 预设），留白对称 48px；
    2) 面板限高 calc(100vh - 96px)（恰等于上下留白之和），任何高度都不触发外层滚动；
    3) 超高内容仅 __body 内部滚动，头部/底部按钮常驻可见。 */
-.t-dialog__position.t-dialog--top {
+/* 选择器必须带 .t-dialog__ctx 前缀：TDesign 原规则
+   .t-dialog__ctx .t-dialog__position.t-dialog--top 特异性更高（0,3,0），
+   少写前缀会被静默压制——弹窗不居中的真因 */
+.t-dialog__ctx .t-dialog__position.t-dialog--top {
   padding-top: 48px;
   align-items: center;
 }
