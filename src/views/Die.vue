@@ -48,7 +48,7 @@
               </template>
             </ConfigurableTable>
             <ConfigurableTable field="remark" title="备注" min-width="120" />
-            <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
+            <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
               <template #default="{ row }">
                 <t-button size="small" variant="outline" theme="primary" @click="handleEdit(row)">编辑</t-button>
                 <t-button size="small" variant="outline" theme="danger" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>
@@ -143,7 +143,7 @@
                 </template>
               </ConfigurableTable>
               <ConfigurableTable field="remark" title="备注" width="27%" min-width="200" />
-              <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
+              <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
                 <template #default="{ row }">
                   <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteLink(row)">删除</t-button>
                 </template>

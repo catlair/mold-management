@@ -74,7 +74,7 @@
             </t-button>
           </template>
         </ConfigurableTable>
-        <ConfigurableTable title="操作" :width="110" class-name="operation-column" header-class-name="operation-column">
+        <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
           <template #default="{ row }">
             <t-button variant="outline" theme="primary" size="small" @click="handleEdit(row)">编辑</t-button>
             <t-button variant="outline" theme="danger" size="small" v-if="allowDelete" @click="handleDelete(row)">删除</t-button>

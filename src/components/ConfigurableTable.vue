@@ -157,13 +157,15 @@ function buildColumn(): RegisteredColumn | null {
   return column
 }
 
-// 注册列：用 watch 精确监听 props.filters / columnFilterable，变化时重建整个列对象并 upsert 到容器。
+// 注册列：用 watch 精确监听 props.filters / columnFilterable / 宽度，变化时重建整个列对象并 upsert 到容器。
 // 容器按 colKey 替换旧列引用，resolvedColumns 重建，TDesign 才能拿到含最新 filter.list 的列
 // （直接 mutate 列对象不会触发 TDesign 重渲染，导致异步数据到达后筛选下拉仍为空）。
+// 宽度也需监听：如「操作列」宽度随 allowDelete 异步加载变化（不显示删除按钮时收窄），
+// 首次注册时的宽度不会自动更新。
 // 注意：必须用 watch 而非 watchEffect —— watchEffect 会隐式收集所有依赖（含 buildColumn 内部
 // 读取的响应式值），而 register() 会更新容器 resolvedColumns，形成"重渲染→重跑→再注册"无限递归。
 watch(
-  () => [columnFilterable.value, props.filters] as const,
+  () => [columnFilterable.value, props.filters, resolvedWidth.value] as const,
   () => {
     const col = buildColumn()
     if (col) register?.(col)
