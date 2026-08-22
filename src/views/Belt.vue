@@ -134,7 +134,7 @@
       </t-form>
       <template #footer>
         <t-button @click="dialogVisible = false">取消</t-button>
-        <t-button theme="primary" @click="handleSubmit">确定</t-button>
+        <t-button theme="primary" :loading="submitting" @click="handleSubmit">确定</t-button>
       </template>
     </t-dialog>
 
@@ -164,7 +164,7 @@
       </t-form>
       <template #footer>
         <t-button @click="showOrderDialog = false">取消</t-button>
-        <t-button theme="primary" @click="handleOrderSubmit">确定</t-button>
+        <t-button theme="primary" :loading="orderSubmitting" @click="handleOrderSubmit">确定</t-button>
       </template>
     </t-dialog>
 
@@ -191,7 +191,7 @@
       </t-form>
       <template #footer>
         <t-button @click="showUseDialog = false">取消</t-button>
-        <t-button theme="primary" @click="handleUseSubmit">确定</t-button>
+        <t-button theme="primary" :loading="useSubmitting" @click="handleUseSubmit">确定</t-button>
       </template>
     </t-dialog>
   </div>
@@ -206,6 +206,7 @@ import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { beltApi, beltOrderApi, beltUseApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
 import { useHighlight } from '../composables/useHighlight'
+import { useSubmitGuard } from '../composables/useSubmitGuard'
 import { showBatchErrors, showDetailedError, type NamedError } from '../utils/errorFeedback'
 import DataTable from '../components/DataTable.vue'
 import FullscreenToggle from '../components/FullscreenToggle.vue'
@@ -258,6 +259,10 @@ function getBeltName(beltId: string) {
 }
 
 const dialogVisible = ref(false)
+// 提交防抖 + 加载态：防止网络延迟连点导致多次提交
+const { submitting, run: runSubmit } = useSubmitGuard()
+const { submitting: orderSubmitting, run: runOrderSubmit } = useSubmitGuard()
+const { submitting: useSubmitting, run: runUseSubmit } = useSubmitGuard()
 const isEdit = ref(false)
 const form = ref({ id: '', name: '', machine: '', safetyStock: 0, remark: '' })
 
@@ -362,51 +367,57 @@ async function handleDelete(row: any) {
 
 async function handleSubmit() {
   if (!formRef.value) return
-  const result = await formRef.value.validate()
-  if (result !== true) return
-  try {
-    if (isEdit.value) {
-      await beltApi.update(form.value.id, form.value)
-      MessagePlugin.success('更新成功')
-    } else {
-      await beltApi.add(form.value)
-      MessagePlugin.success('添加成功')
+  await runSubmit(async () => {
+    const result = await formRef.value!.validate()
+    if (result !== true) return
+    try {
+      if (isEdit.value) {
+        await beltApi.update(form.value.id, form.value)
+        MessagePlugin.success('更新成功')
+      } else {
+        await beltApi.add(form.value)
+        MessagePlugin.success('添加成功')
+      }
+      dialogVisible.value = false
+      loadData()
+    } catch (error) {
+      showDetailedError(isEdit.value ? '更新皮带' : '添加皮带', error)
     }
-    dialogVisible.value = false
-    loadData()
-  } catch (error) {
-    showDetailedError(isEdit.value ? '更新皮带' : '添加皮带', error)
-  }
+  })
 }
 
 async function handleOrderSubmit() {
   if (!orderFormRef.value) return
-  const result = await orderFormRef.value.validate()
-  if (result !== true) return
-  try {
-    await beltOrderApi.add(orderForm.value)
-    MessagePlugin.success('入库记录添加成功')
-    showOrderDialog.value = false
-    orderForm.value = { beltId: '', quantity: 1, orderDate: '', status: '未到货', remark: '' }
-    loadData()
-  } catch (error) {
-    showDetailedError('添加皮带入库记录', error)
-  }
+  await runOrderSubmit(async () => {
+    const result = await orderFormRef.value!.validate()
+    if (result !== true) return
+    try {
+      await beltOrderApi.add(orderForm.value)
+      MessagePlugin.success('入库记录添加成功')
+      showOrderDialog.value = false
+      orderForm.value = { beltId: '', quantity: 1, orderDate: '', status: '未到货', remark: '' }
+      loadData()
+    } catch (error) {
+      showDetailedError('添加皮带入库记录', error)
+    }
+  })
 }
 
 async function handleUseSubmit() {
   if (!useFormRef.value) return
-  const result = await useFormRef.value.validate()
-  if (result !== true) return
-  try {
-    await beltUseApi.add(useForm.value)
-    MessagePlugin.success('使用记录添加成功')
-    showUseDialog.value = false
-    useForm.value = { beltId: '', user: '', quantity: 1, useDate: '', remark: '' }
-    loadData()
-  } catch (error) {
-    showDetailedError('添加皮带使用记录', error)
-  }
+  await runUseSubmit(async () => {
+    const result = await useFormRef.value!.validate()
+    if (result !== true) return
+    try {
+      await beltUseApi.add(useForm.value)
+      MessagePlugin.success('使用记录添加成功')
+      showUseDialog.value = false
+      useForm.value = { beltId: '', user: '', quantity: 1, useDate: '', remark: '' }
+      loadData()
+    } catch (error) {
+      showDetailedError('添加皮带使用记录', error)
+    }
+  })
 }
 </script>
 

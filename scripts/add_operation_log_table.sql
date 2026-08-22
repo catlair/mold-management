@@ -36,9 +36,19 @@ create policy "operation_log_anon_insert"
     to anon, authenticated
     with check (true);
 
--- 登录用户可读取日志（PWA 端后续查看用）
+-- 登录用户可读取日志（PWA 端查看用）
 drop policy if exists "operation_log_auth_select" on public.operation_log;
 create policy "operation_log_auth_select"
     on public.operation_log for select
     to authenticated
+    using (true);
+
+-- PC 桌面端可读取日志：桌面端用 publishable key（anon 角色）直连 PostgREST，
+-- 若只放行 authenticated，anon 查询会返回 200 + 空数组（RLS 行级过滤），
+-- 导致 PC 端日志页「云端为空、本地被忽略」显示空白。操作日志不含业务明细，
+-- 开放 anon 读取以支持 PC 端「云端统一视图」（写入仍按上面 anon_insert 放行）。
+drop policy if exists "operation_log_anon_select" on public.operation_log;
+create policy "operation_log_anon_select"
+    on public.operation_log for select
+    to anon
     using (true);

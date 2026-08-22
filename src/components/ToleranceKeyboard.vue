@@ -1,7 +1,7 @@
 <template>
-  <Teleport to="body">
+  <!-- 弹窗模式：实际输入时弹出。 -->
+  <Teleport v-if="!inline && visible" to="body">
     <div
-      v-if="visible"
       class="tolerance-keyboard"
       :style="panelStyle"
       role="dialog"
@@ -31,6 +31,34 @@
       </div>
     </div>
   </Teleport>
+
+  <!-- 嵌入式预览模式：与真实弹窗 1:1 像素级一致，仅按钮禁用以防误触。 -->
+  <div
+    v-if="inline"
+    class="tolerance-keyboard tolerance-keyboard-inline"
+    role="region"
+    aria-label="公差输入虚拟键盘预览"
+  >
+    <div class="keyboard-head">
+      <span>公差输入</span>
+      <t-button variant="text" size="small" aria-label="关闭虚拟键盘" disabled>
+        <template #icon><t-icon name="close" /></template>
+      </t-button>
+    </div>
+    <div class="keyboard-main">
+      <div class="number-grid">
+        <button v-for="key in numberKeys" :key="key" type="button" class="vk-key vk-number" disabled>{{ key }}</button>
+      </div>
+      <div class="quick-grid">
+        <button v-for="key in quickKeys" :key="key" type="button" class="vk-key vk-quick" disabled>{{ key }}</button>
+      </div>
+    </div>
+    <div class="keyboard-actions">
+      <button type="button" class="vk-key vk-action" disabled>退格</button>
+      <button type="button" class="vk-key vk-action" disabled>清空</button>
+      <button type="button" class="vk-key vk-action vk-done" disabled>完成</button>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -39,8 +67,14 @@ import { computed } from 'vue'
 const props = withDefaults(defineProps<{
   visible: boolean
   quickKeys: string[]
+  /**
+   * 设为 true 时嵌入到当前页面静态展示，不 Teleport、不定位，按钮全部禁用。
+   * 用于「系统与外观」设置页面的实时预览，保持与真实弹窗一致的布局与样式。
+   */
+  inline?: boolean
   anchorRect?: { left: number; top: number; bottom: number; width: number } | null
 }>(), {
+  inline: false,
   anchorRect: null,
 })
 
@@ -116,4 +150,21 @@ const panelStyle = computed(() => {
 .vk-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .vk-done { border-color: var(--primary); background: var(--primary); color: #fff; }
 .vk-done:hover { background: var(--primary-light); color: #fff; }
+
+/* 嵌入式预览模式：不脱离文档流，按钮全部 disabled，自适应容器宽度。 */
+.tolerance-keyboard-inline {
+  position: static;
+  width: 100%;
+  max-width: 420px;
+}
+.tolerance-keyboard-inline .vk-key {
+  cursor: default;
+}
+.tolerance-keyboard-inline .vk-key:hover {
+  background: var(--surface-muted);
+  border-color: var(--border);
+}
+.tolerance-keyboard-inline .vk-key:active {
+  transform: none;
+}
 </style>

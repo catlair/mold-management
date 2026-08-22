@@ -1,6 +1,7 @@
 //! 业务数据 CRUD、操作日志、附件与系统设置命令。
 use serde_json::{json, Value};
 use tauri::State;
+use std::collections::HashMap;
 
 use crate::app_config::{self, AppState};
 use crate::{attachments, db, excel, log};
@@ -122,20 +123,75 @@ pub(crate) fn get_operation_logs(state: State<AppState>, limit: i64, offset: i64
     let conn = db::connect(&path)?;
     log::ensure_table(&conn)?;
 
-    // 优先读云端（跨端统一视图）；云端不可用时回退本地日志（离线兜底）。
-    let client = state.supabase_client.clone();
-    if client.is_configured() {
-        if let Ok(items) = client.select_operation_logs(limit.max(1).min(1000), offset.max(0)) {
-            let total = items
-                .as_array()
-                .map(|arr| arr.len() as i64)
-                .unwrap_or(0);
-            return Ok(json!({ "total": total, "items": items, "source": "cloud" }));
+    let limit = limit.max(1).min(1000);
+    let offset = offset.max(0);
+
+    // PC 端统一视图 = 合并本地 + 云端日志：
+    // - 本地 SQLite：本机全部操作（含历史离线日志）
+    // - 云端 Supabase：所有端（PWA/移动/其他 PC）的操作
+    // 注意：PostgREST 对无行级权限的角色返回 HTTP 200 + 空数组（而非报错），
+    // 若把「成功但为空」直接当云端数据返回，本地日志会被误判覆盖，导致日志页
+    // 一直空白。因此合并逻辑天然免疫此问题：云端为空时本地日志照常展示。
+    // 以 (ts, tableName, operation, recordId) 去重，云端后写覆盖本地（优先云端）；
+    // rowKey 加来源前缀，避免本地/云端自增 id 撞号导致前端 row-key 冲突。
+    let mut merged: HashMap<(i64, String, String, String), Value> = HashMap::new();
+    for item in log::get_logs(&conn, 10_000, 0)? {
+        if let Some(key) = log_key(&item) {
+            merged.entry(key).or_insert_with(|| with_row_key(item, "L"));
         }
     }
-    let total = log::count_logs(&conn)?;
-    let items = log::get_logs(&conn, limit.max(1).min(1000), offset.max(0))?;
-    Ok(json!({ "total": total, "items": items, "source": "local" }))
+    let client = state.supabase_client.clone();
+    if client.is_configured() {
+        if let Ok(items) = client.select_operation_logs(1000, 0) {
+            if let Some(arr) = items.as_array() {
+                for item in arr {
+                    if let Some(key) = log_key(item) {
+                        // 云端优先：同键覆盖本地副本（云端含其他端数据，记录更权威）
+                        merged.insert(key, with_row_key(item.clone(), "C"));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut all: Vec<Value> = merged.into_values().collect();
+    all.sort_by(|a, b| {
+        let ta = a.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
+        let tb = b.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
+        tb.cmp(&ta)
+    });
+    let total = all.len() as i64;
+    let items: Vec<Value> = all
+        .into_iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .collect();
+    Ok(json!({ "total": total, "items": items, "source": "merged" }))
+}
+
+/// 取日志去重键：`(ts, tableName, operation, recordId)`。
+fn log_key(item: &Value) -> Option<(i64, String, String, String)> {
+    let ts = item.get("ts")?.as_i64()?;
+    let table = item.get("tableName")?.as_str()?.to_string();
+    let operation = item.get("operation")?.as_str()?.to_string();
+    let record_id = item
+        .get("recordId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    Some((ts, table, operation, record_id))
+}
+
+/// 注入带来源前缀的唯一行键（本地 L、云端 C），供前端 row-key 使用。
+fn with_row_key(mut item: Value, prefix: &str) -> Value {
+    if let Some(obj) = item.as_object_mut() {
+        let id = obj
+            .get("id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        obj.insert("rowKey".to_string(), json!(format!("{}{}", prefix, id)));
+    }
+    item
 }
 
 

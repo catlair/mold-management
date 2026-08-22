@@ -547,55 +547,16 @@ pub fn update(
     let Some(position) = index.iter().position(|item| item.id == attachment_id) else {
         return Err("附件记录不存在".to_string());
     };
-    let mut renamed = false;
-    let mut previous_relative_path: Option<String> = None;
-    let mut renamed_from: Option<PathBuf> = None;
-    let mut renamed_to: Option<PathBuf> = None;
-
     if let Some(ref name) = display_name {
-        let trimmed = name.trim();
-        if trimmed.is_empty() {
+        if name.trim().is_empty() {
             return Err("附件名称不能为空".to_string());
-        }
-        let current = &index[position];
-        let current_display = current.display_name.clone();
-        let current_relative = current.relative_path.clone();
-        let current_screw = current.screw_spec_id.clone();
-        if trimmed != current_display {
-            // 设置名称变化时同步重命名物理文件，保持「螺丝ID_螺丝名_设置名」一致。
-            let extension = Path::new(&current_relative)
-                .extension()
-                .and_then(|value| value.to_str())
-                .map(|value| value.to_string());
-            let screw_name = screw_display_name(data_file_path, &current_screw);
-            let base_name = build_attachment_file_name(
-                &current_screw,
-                &screw_name,
-                trimmed,
-                extension.as_deref(),
-            );
-            let used: std::collections::HashSet<String> = index
-                .iter()
-                .enumerate()
-                .filter(|(candidate_index, candidate)| {
-                    *candidate_index != position && candidate.screw_spec_id == current_screw
-                })
-                .filter_map(|(_, candidate)| candidate.relative_path.rsplit('/').next())
-                .map(|value| value.to_string())
-                .collect();
-            let stored_name = unique_stored_name(&base_name, &used);
-            let old_path = resolve_stored_path(&root, &current_relative)?;
-            let dir = current_relative.split('/').next().unwrap_or("attachments");
-            let new_relative = format!("{}/{}", dir, stored_name);
-            let new_path = root.join(&new_relative);
-            fs::rename(&old_path, &new_path).map_err(|e| format!("重命名附件文件失败: {e}"))?;
-            renamed = true;
-            previous_relative_path = Some(current_relative);
-            renamed_from = Some(old_path);
-            renamed_to = Some(new_path);
         }
     }
 
+    // 重命名只改 display_name，不动物理文件与 relative_path：
+    // relative_path 是跨端共享的 Storage 对象定位键（云端二进制永远在
+    // {螺丝ID}/{附件ID}），改名跟着改路径会把其他端指向不存在的对象
+    // （PWA 图片 404 的根因）。本地文件名仅是存储细节，界面展示用 display_name。
     let item = &mut index[position];
     if let Some(ref name) = display_name {
         item.display_name = name.trim().to_string();
@@ -607,30 +568,8 @@ pub fn update(
         item.sort_order = value;
     }
     item.updated_at = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    if renamed {
-        item.relative_path = renamed_to
-            .as_ref()
-            .and_then(|path| path.file_name())
-            .and_then(|value| value.to_str())
-            .map(|file_name| {
-                let dir = previous_relative_path
-                    .as_deref()
-                    .and_then(|value| value.split('/').next())
-                    .unwrap_or("attachments");
-                format!("{}/{}", dir, file_name)
-            })
-            .unwrap_or_default();
-    }
     let result = item.clone();
-    if let Err(error) = save_index(&root, &index) {
-        // 索引写入失败时回滚文件重命名，避免索引指向不存在的文件。
-        if renamed {
-            if let (Some(from), Some(to)) = (renamed_from, renamed_to) {
-                let _ = fs::rename(&to, &from);
-            }
-        }
-        return Err(error);
-    }
+    save_index(&root, &index)?;
     // 元数据变化时重推云端 attachments_meta（Storage 对象按 id 定位，无需重传二进制）。
     if let Err(e) = crate::supabase::push_meta_change(&result) {
         eprintln!("Supabase 更新附件元数据失败: {}", e);

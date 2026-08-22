@@ -836,6 +836,13 @@ body {
   }
 }
 
+/* 弹窗层级抬升至 3200：需盖过业务自绘全屏浮层（附件工作区 z:3000），
+   否则函数式确认框（DialogPlugin，如"删除附件"确认）会被压在浮层下
+   看不见；仍低于公差键盘（z:5000） */
+.t-dialog__ctx.t-dialog__ctx--fixed {
+  z-index: 3200;
+}
+
 /* ── 弹窗垂直定位与高度约束（全局，弹窗已 attach 到 body）──
    TDesign 默认 placement=top：`padding-top: 20vh + align-items: flex-start`——
    弹窗顶部有大片固定留白；高弹窗（打印设置等）在矮窗口下 20vh+弹窗高+48px 超出

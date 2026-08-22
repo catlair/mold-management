@@ -98,7 +98,11 @@
             />
             <div class="keyboard-preview">
               <span>预览</span>
-              <t-tag v-for="key in keyboardDraft.quickKeys" :key="key" variant="light">{{ key }}</t-tag>
+              <ToleranceKeyboard
+                inline
+                :visible="true"
+                :quick-keys="keyboardDraft.quickKeys"
+              />
             </div>
             <p class="keyboard-scope">适用于头/垫片大小、头高、长度、牙径、光钉长度；数字键 0–9、00 固定显示。</p>
             <div class="option-actions">
@@ -131,22 +135,21 @@
                     <h3>{{ definition.label }}</h3>
                     <p>{{ definition.description }}</p>
                   </div>
+                  <t-switch
+                    v-if="definition.editor === 'boolean'"
+                    v-model="systemValues[definition.id]"
+                    :disabled="savingSettings[definition.id] || importing"
+                  />
                 </div>
-                <t-switch
-                  v-if="definition.editor === 'boolean'"
-                  v-model="systemValues[definition.id]"
-                  :disabled="savingSettings[definition.id] || importing"
-                  style="justify-self: start;"
-                />
                 <t-input-number
-                  v-else-if="definition.editor === 'number'"
+                  v-if="definition.editor === 'number'"
                   v-model="systemValues[definition.id]"
                   :min="1"
                   :max="100"
                   :disabled="savingSettings[definition.id] || importing"
                 />
                 <t-radio-group
-                  v-else-if="definition.editor === 'theme'"
+                  v-if="definition.editor === 'theme'"
                   v-model:value="systemValues[definition.id]"
                   :disabled="savingSettings[definition.id] || importing"
                 >
@@ -277,6 +280,7 @@ import {
 import { useTablePreferences, type ColumnPreference } from '../composables/useTablePreferences'
 import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
 import { useColumnHighlight } from '../composables/useColumnHighlight'
+import ToleranceKeyboard from '../components/ToleranceKeyboard.vue'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 
 
@@ -811,8 +815,8 @@ function openPage() {
 
 .tolerance-keyboard-config { margin-bottom: 14px; }
 .tolerance-keyboard-config :deep(.t-select) { width: 100%; }
-.keyboard-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); }
-.keyboard-preview > span { margin-right: 3px; color: var(--text-muted); font-size: 12px; }
+.keyboard-preview { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); }
+.keyboard-preview > span { color: var(--text-muted); font-size: 12px; }
 .keyboard-scope { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
 
 .option-grid {
@@ -831,8 +835,9 @@ function openPage() {
 }
 
 .option-card-heading {
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .option-card-heading h3 {
@@ -842,7 +847,7 @@ function openPage() {
 }
 
 .option-card-heading p {
-  margin: 5px 0 0;
+  margin: 0;
   line-height: 1.6;
 }
 

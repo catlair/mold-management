@@ -939,13 +939,13 @@ function mockDeviceId(): string {
 export const operationLogApi = isTauri()
   ? {
       get: (limit = 500, offset = 0) =>
-        invoke<{ total: number; items: OperationLogEntry[] }>('get_operation_logs', { limit, offset }),
+        invoke<{ total: number; items: OperationLogEntry[]; source?: 'cloud' | 'local' | 'merged' }>('get_operation_logs', { limit, offset }),
       clear: () => invoke<boolean>('clear_operation_logs'),
     }
   : {
       get: async (limit = 500, _offset = 0) => {
         const items = readMockLogs().slice(0, limit)
-        return { total: items.length, items }
+        return { total: items.length, items, source: 'local' as const }
       },
       clear: async () => {
         localStorage.removeItem(MOCK_LOG_STORAGE_KEY)

@@ -56,9 +56,35 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
     });
     try {
       final rows = await DbService.instance.queryAll(Tables.screwSpec);
+      // 冲头外显：真源 = 关联表，isPrimary 优先，未设取第一个关联冲头（对齐 PC 端）。
+      final punches = await DbService.instance.queryAll(Tables.punchInfo);
+      final rels = await DbService.instance.queryAll(Tables.punchRel);
+      final primaryPunchId = <String, String>{};
+      for (final r in rels) {
+        final specId = '${r['screwSpecId'] ?? ''}';
+        final punchId = '${r['punchId'] ?? ''}';
+        if (specId.isEmpty || punchId.isEmpty) continue;
+        primaryPunchId.putIfAbsent(specId, () => punchId);
+      }
+      for (final r in rels) {
+        final specId = '${r['screwSpecId'] ?? ''}';
+        final punchId = '${r['punchId'] ?? ''}';
+        if ('${r['isPrimary'] ?? ''}' == 'true' && specId.isNotEmpty && punchId.isNotEmpty) {
+          primaryPunchId[specId] = punchId;
+        }
+      }
+      final punchById = {for (final p in punches) '${p['id'] ?? ''}': p};
+      final decorated = rows.map((s) {
+        final pid = primaryPunchId['${s['id'] ?? ''}'];
+        final info = pid != null ? punchById[pid] : null;
+        return {
+          ...s,
+          '_punchPrimaryName': '${info?['name'] ?? ''}',
+        };
+      }).toList();
       if (!mounted) return;
       setState(() {
-        _rows = rows;
+        _rows = decorated;
         _loading = false;
       });
     } catch (e) {
@@ -269,10 +295,13 @@ class _ScrewCard extends StatelessWidget {
       // 冲头/牙板始终显示：
       // '无'=不需要(以后不变)→"无需冲头/无需牙板"，避免"无"被误读为需要但未配置；
       // 空=未选择(以后会改)→"未选择"。
-      // 冲头名统一转简写（JMP M20 → 20P，无法简写保持原样），保证列表显示一致。
+      // 冲头显示 = 关联表外显冲头的简写（真源=关联表，主表 punch 仅存「无/空」语义；
+      // JMP M20 → 20P，无法简写保持原样，保证列表显示一致）。
       ('冲头', _s('punch') == '无'
           ? '无需冲头'
-          : (_s('punch').isEmpty ? '未选择' : punchShortDisplay(_s('punch')))),
+          : (_s('_punchPrimaryName').isEmpty
+              ? '未选择'
+              : punchShortDisplay(_s('_punchPrimaryName')))),
       ('牙板', _s('die') == '无' ? '无需牙板' : (_s('die').isEmpty ? '未选择' : _s('die'))),
       if (_s('headSize').isNotEmpty) ('头/垫片', _s('headSize')),
       if (_s('headHeight').isNotEmpty) ('头高', _s('headHeight')),

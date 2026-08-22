@@ -43,12 +43,17 @@
         >
           <template #prefix-icon><t-icon name="search" /></template>
         </t-input>
-        <span class="log-count">共 {{ filtered.length }} 条{{ total ? `（库内共 ${total} 条）` : '' }}</span>
+        <span class="log-count">
+          共 {{ filtered.length }} 条{{ total ? `（库内共 ${total} 条）` : '' }}
+          <span v-if="source" :class="['source-tag', source === 'cloud' ? 'source-cloud' : source === 'merged' ? 'source-merged' : 'source-local']">
+            {{ source === 'cloud' ? '数据来自云端' : source === 'merged' ? '本地+云端' : '数据来自本地' }}
+          </span>
+        </span>
       </div>
 
       <div class="log-table-wrap">
         <t-loading :loading="loading" size="small" :show-overlay="false">
-          <t-table :data="paginatedRows" :columns="columns" row-key="id" :hover="true" :stripe="true" :cell-empty-content="'-'" table-layout="auto">
+          <t-table :data="paginatedRows" :columns="columns" row-key="rowKey" :hover="true" :stripe="true" :cell-empty-content="'-'" table-layout="auto">
             <template #empty>
               <t-empty description="暂无操作日志" />
             </template>
@@ -85,6 +90,7 @@ import { operationLogApi, type OperationLogEntry } from '../api'
 const loading = ref(false)
 const allLogs = ref<OperationLogEntry[]>([])
 const total = ref(0)
+const source = ref<'cloud' | 'local' | 'merged' | ''>('')
 const currentPage = ref(1)
 const pageSize = ref(100)
 
@@ -198,6 +204,7 @@ async function loadLogs() {
     const result = await operationLogApi.get(500, 0)
     allLogs.value = result.items
     total.value = result.total
+    source.value = result.source ?? ''
   } catch (error) {
     MessagePlugin.error('加载操作日志失败')
     console.error('加载操作日志失败', error)
@@ -263,6 +270,33 @@ onMounted(loadLogs)
 .log-count {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.source-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+  border: 1px solid transparent;
+}
+
+.source-cloud {
+  color: #0052d9;
+  background: rgba(0, 82, 217, 0.08);
+  border-color: rgba(0, 82, 217, 0.3);
+}
+
+.source-local {
+  color: #666;
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.1);
+}
+
+.source-merged {
+  color: #00a870;
+  background: rgba(0, 168, 112, 0.08);
+  border-color: rgba(0, 168, 112, 0.3);
 }
 
 .log-table-wrap {
