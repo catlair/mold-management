@@ -458,9 +458,12 @@ pub(crate) async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Valu
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     let config = state.config.lock().map_err(|e| e.to_string())?.clone();
     let client = state.supabase_client.clone();
-    // 手动拉取也同步附件元数据（业务表结果之外附带）
-    sync_attachment_metas(&file_path, &client);
     tauri::async_runtime::spawn_blocking(move || {
+        // 附件元数据同步与业务表拉取同在阻塞线程执行：
+        // reqwest::blocking 客户端在 async 上下文中析构会 panic
+        // （Cannot drop a runtime where blocking is not allowed），
+        // 曾导致手动拉取命令卡死转圈。
+        sync_attachment_metas(&file_path, &client);
         pull_supabase_to_local(&client, &file_path, &config)
     })
     .await

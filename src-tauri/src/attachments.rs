@@ -63,9 +63,18 @@ pub fn validate_root(root: &Path) -> Result<(), String> {
     }
     let attachments = load_index(root)?;
     for attachment in &attachments {
-        resolve_stored_path(root, &attachment.relative_path).map_err(|error| {
-            format!("附件索引记录无效「{}」: {}", attachment.display_name, error)
-        })?;
+        // 云端同步来的条目文件采用懒下载，首次打开前不在盘上是正常状态，跳过；
+        // 但路径越界（索引被注入了 ../ 之类）仍是硬错误。
+        match resolve_stored_path(root, &attachment.relative_path) {
+            Ok(_) => {}
+            Err(reason) if reason.contains("不存在") => continue,
+            Err(error) => {
+                return Err(format!(
+                    "附件索引记录无效「{}」: {}",
+                    attachment.display_name, error
+                ))
+            }
+        }
     }
     Ok(())
 }
