@@ -23,6 +23,20 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use app_config::AppState;
+/// 根据主题切换窗口图标（标题栏/任务栏）：深色模式用深底亮螺丝变体，浅色用原版。
+#[tauri::command]
+fn set_window_theme_icon(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
+    let bytes: &[u8] = if dark {
+        include_bytes!("../icons/icon-dark.png")
+    } else {
+        include_bytes!("../icons/128x128.png")
+    };
+    let icon = tauri::image::Image::from_bytes(bytes).map_err(|e| format!("解码图标失败: {}", e))?;
+    window
+        .set_icon(icon)
+        .map_err(|e| format!("设置窗口图标失败: {}", e))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let config_path = app_config::get_config_path();
@@ -161,6 +175,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
+            set_window_theme_icon,
             records::get_all_records,
             records::get_record,
             records::add_record,

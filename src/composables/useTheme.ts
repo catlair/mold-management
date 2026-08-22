@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauriEnvironment } from '../api'
 
@@ -249,6 +250,7 @@ function syncDocumentTheme() {
   // system 模式已由 currentDark() 解析为具体深浅；失败静默（旧版 Windows 可能不支持）。
   if (isTauriEnvironment()) {
     getCurrentWindow().setTheme(dark ? 'dark' : 'light').catch(() => {})
+    invoke('set_window_theme_icon', { dark }).catch(() => {})
   }
 }
 

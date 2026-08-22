@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3d4a5e"/>
+      <stop offset="1" stop-color="#222a38"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d4dce6"/>
+    </linearGradient>
+    <linearGradient id="shaft" x1="0" y1="0" x2="512" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a8b6c8"/>
+      <stop offset="0.5" stop-color="#f7fafc"/>
+      <stop offset="1" stop-color="#93a2b4"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 背景：深石板圆角方块（深色模式变体） -->
+  <rect x="20" y="20" width="472" height="472" rx="110" fill="url(#bg)"/>
+
+  <!-- 螺头（圆头，居中） -->
+  <g transform="translate(256,256)">
+    <path d="M-120 -20 C-120 -88 -56 -128 0 -128 C56 -128 120 -88 120 -20 L120 30 C120 66 92 92 58 92 L-58 92 C-92 92 -120 66 -120 30 Z" fill="url(#metal)"/>
+    <ellipse cx="0" cy="-70" rx="100" ry="22" fill="#ffffff" opacity="0.8"/>
+    <rect x="-120" y="80" width="240" height="10" fill="#7e8ca0"/>
+  </g>
+
+  <!-- 十字槽（深色底上加深，保持头对比） -->
+  <g transform="translate(256,256)">
+    <rect x="-13" y="-72" width="26" height="84" rx="13" fill="#2c3849"/>
+    <rect x="-44" y="-41" width="88" height="26" rx="13" fill="#2c3849"/>
+  </g>
+
+  <!-- 螺杆 -->
+  <g transform="translate(256,256)">
+    <rect x="-44" y="92" width="88" height="150" rx="20" fill="url(#shaft)"/>
+    <path d="M-38 118 L38 106 L38 128 L-38 140 Z" fill="#41506a"/>
+    <path d="M-38 150 L38 138 L38 160 L-38 172 Z" fill="#41506a"/>
+    <path d="M-38 182 L38 170 L38 192 L-38 204 Z" fill="#41506a"/>
+    <path d="M-38 214 L38 202 L38 224 L-38 236 Z" fill="#41506a"/>
+    <path d="M-44 235 C-44 235 0 275 0 275 C0 275 44 235 44 235 L44 250 C44 250 0 290 0 290 C0 290 -44 250 -44 250 Z" fill="#eef2f7"/>
+  </g>
+</svg>
