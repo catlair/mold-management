@@ -836,13 +836,20 @@ body {
   }
 }
 
-/* ── 弹窗超视口高度约束（全局，弹窗已 attach 到 body）──
-   TDesign 默认行为：弹窗高于视口时整个弹窗区滚动，头部可见但底部按钮被截出视口，
-   必须滚下去才能点到「确认/取消」。
-   修复：弹窗面板限高（视口内）、flex 纵向布局，仅 __body 内部滚动，
-   头部与底部按钮任何窗口高度下都常驻可见。 */
+/* ── 弹窗垂直定位与高度约束（全局，弹窗已 attach 到 body）──
+   TDesign 默认 placement=top：`padding-top: 20vh + align-items: flex-start`——
+   弹窗顶部有大片固定留白；高弹窗（打印设置等）在矮窗口下 20vh+弹窗高+48px 超出
+   视口，外层 __wrap（fixed + overflow:auto）出现滚动条，弹窗被推低、按钮出视口。
+   修复：
+   1) 全部弹窗垂直居中（含 top 预设），留白对称 48px；
+   2) 面板限高 calc(100vh - 96px)（恰等于上下留白之和），任何高度都不触发外层滚动；
+   3) 超高内容仅 __body 内部滚动，头部/底部按钮常驻可见。 */
+.t-dialog__position.t-dialog--top {
+  padding-top: 48px;
+  align-items: center;
+}
 .t-dialog__position .t-dialog {
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
 }
