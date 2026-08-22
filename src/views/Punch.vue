@@ -407,7 +407,13 @@ const useList = ref<any[]>([])
 const linkList = ref<any[]>([])
 const screwSpecList = ref<any[]>([])
 const loading = ref(true)
-const specOptions = ref<string[]>(['12*15', '14*15', '18*18'])
+// 系统配置的冲头规格（Rust 端 get_punch_specs 存储的预置项）
+const configuredSpecs = ref<string[]>(['12*15', '14*15', '18*18'])
+// 规格选项 = 系统配置 + 已存在的规格（历史实际使用过的），合并去重
+const specOptions = computed(() => {
+  const existing = punchList.value.map(p => String(p.spec || '').trim()).filter(Boolean)
+  return [...new Set([...configuredSpecs.value, ...existing])]
+})
 
 const orderCurrentPage = ref(1)
 const orderPageSize = ref(10)
@@ -534,7 +540,7 @@ onMounted(() => {
 async function loadSpecOptions() {
   try {
     const options = await punchSpecApi.get()
-    if (options.length > 0) specOptions.value = options
+    if (options.length > 0) configuredSpecs.value = options
   } catch (error) {
     showDetailedError('加载冲头规格列表', error)
   }

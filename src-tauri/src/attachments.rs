@@ -695,9 +695,11 @@ mod tests {
         .unwrap();
         assert_eq!(updated.display_name, "已标注图纸");
         assert_eq!(updated.annotations.len(), 1);
-        // 设置名称变化后物理文件同步重命名，索引指向新文件名
-        assert!(updated.relative_path.contains("已标注图纸"));
-        assert!(!updated.relative_path.contains("source.png"));
+        // 重命名只改 display_name，不动物理文件/relative_path：
+        // relative_path 是跨端共享的 Storage 定位键（云端二进制在 {螺丝ID}/{附件ID}），
+        // 改名改路径会导致其他端（PWA）图片 404。物理文件仍为原文件名。
+        assert!(updated.relative_path.contains("source.png"));
+        assert!(!updated.relative_path.contains("已标注图纸"));
         assert!(root
             .join("attachments")
             .join("screw-1")
