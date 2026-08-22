@@ -51,9 +51,19 @@
         </span>
       </div>
 
-      <div class="log-table-wrap">
+      <div ref="logTableWrap" class="log-table-wrap">
         <t-loading :loading="loading" size="small" :show-overlay="false">
-          <t-table :data="paginatedRows" :columns="columns" row-key="rowKey" :hover="true" :stripe="true" :cell-empty-content="'-'" table-layout="auto">
+          <t-table
+            :data="paginatedRows"
+            :columns="columns"
+            row-key="rowKey"
+            :hover="true"
+            :stripe="true"
+            :cell-empty-content="'-'"
+            :resizable="true"
+            :table-layout="'fixed'"
+            :height="tableHeight || undefined"
+          >
             <template #empty>
               <t-empty description="暂无操作日志" />
             </template>
@@ -82,12 +92,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive, h } from 'vue'
+import { ref, computed, onMounted, onUnmounted, reactive, h } from 'vue'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import type { PrimaryTableCol } from 'tdesign-vue-next'
 import { operationLogApi, type OperationLogEntry } from '../api'
 
 const loading = ref(false)
+// 表格高度：与 DataTable 一致，把 wrap 可视高度同步给 t-table 的 height，
+// 实现表头固定、水平滚动条固定在可视区底部（而非数据最末）。
+const logTableWrap = ref<HTMLElement | null>(null)
+const tableHeight = ref(0)
 const allLogs = ref<OperationLogEntry[]>([])
 const total = ref(0)
 const source = ref<'cloud' | 'local' | 'merged' | ''>('')
@@ -140,10 +154,10 @@ function formatTime(ts: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-// operation 单元格渲染（用 t-tag）
+// operation 单元格渲染（彩色 tag：新增绿 / 修改橙 / 删除红 / 导入蓝）
 function operationTag(operation: OperationLogEntry['operation']) {
   const meta = operationMeta(operation)
-  return h('span', { class: 'op-tag' }, meta.label)
+  return h('span', { class: `op-tag op-${meta.theme}` }, meta.label)
 }
 
 // 操作人单元格：匿名用户显示斜体灰色
@@ -239,7 +253,21 @@ async function handleClear() {
   }
 }
 
-onMounted(loadLogs)
+function measure() {
+  const wrap = logTableWrap.value
+  if (!wrap) return
+  const h = wrap.clientHeight
+  if (h > 0 && h !== tableHeight.value) tableHeight.value = h
+}
+
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  loadLogs()
+  requestAnimationFrame(() => measure())
+  observer = new ResizeObserver(() => measure())
+  if (logTableWrap.value) observer.observe(logTableWrap.value)
+})
+onUnmounted(() => { observer?.disconnect() })
 </script>
 
 <style scoped>
@@ -362,6 +390,12 @@ onMounted(loadLogs)
   border-radius: 4px;
   font-size: 12px;
   line-height: 18px;
+  border: 1px solid transparent;
 }
+
+:deep(.op-success) { color: #00a870; background: rgba(0, 168, 112, 0.1); border-color: rgba(0, 168, 112, 0.3); }
+:deep(.op-warning) { color: #d5911a; background: rgba(213, 145, 26, 0.1); border-color: rgba(213, 145, 26, 0.3); }
+:deep(.op-danger) { color: #e34d59; background: rgba(227, 77, 89, 0.1); border-color: rgba(227, 77, 89, 0.3); }
+:deep(.op-primary) { color: #0052d9; background: rgba(0, 82, 217, 0.08); border-color: rgba(0, 82, 217, 0.3); }
 
 </style>
