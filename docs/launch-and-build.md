@@ -209,7 +209,5 @@ npx wrangler deploy                                               # 发布主站
 | 换了 `.dev` key 但行为没变 | 旧构建缓存 | 正常情况 build.rs 会自动重编；若没触发，`cargo clean -p mold-management` 后重编 |
 | 启动后云端拉取为 0 行 | 增量水位已最新 | 正常；要看全量可看日志「增量模式」标记 |
 | 端口 5174 占用 | 残留 vite | 找到 PID 后确认是本项目的 node 再杀 |
-
----
 | PWA 更新后还是旧版 | Service Worker 缓存 | 无痕窗口验证；确认 build_pwa.ps1 的时间戳补丁已打 |
 | APK/PWA 打开后云端无数据 | `.dev` 缺对应 key / 登录失败 | 检查构建日志注入行；PWA 确认用的是 publishable key |
