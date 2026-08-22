@@ -31,7 +31,8 @@ export default defineConfig({
     port: 5174,
     watch: {
       // 忽略 Flutter 移动端目录：其 build 产物被锁会导致 EBUSY，进而拖垮 Vite dev server
-      ignored: ['**/mold_mobile/**', '**/build/**', '**/target/**', '**/node_modules/**'],
+      // target-*：cargo 备用输出目录（.gitignore 同名约定），编译中的 dll 被监视同样会 EBUSY
+      ignored: ['**/mold_mobile/**', '**/build/**', '**/target/**', '**/target-*/**', '**/node_modules/**'],
     },
   },
   // 使用独立可再生缓存，避开旧 `.vite-temp` 在桌面安全删除钩子下的权限/超时问题

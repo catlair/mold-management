@@ -1,4 +1,6 @@
 import { computed, ref } from 'vue'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { isTauriEnvironment } from '../api'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -243,6 +245,11 @@ function syncDocumentTheme() {
   document.documentElement.dataset.hue = hue.value
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   applyHueVars(dark)
+  // 原生窗口标题栏/边框跟随同一主题，避免深色界面配白色系统边框。
+  // system 模式已由 currentDark() 解析为具体深浅；失败静默（旧版 Windows 可能不支持）。
+  if (isTauriEnvironment()) {
+    getCurrentWindow().setTheme(dark ? 'dark' : 'light').catch(() => {})
+  }
 }
 
 function handleSystemThemeChange(event: MediaQueryListEvent) {
