@@ -433,11 +433,17 @@ pub fn merge_cloud_meta(
     let cloud_ids: std::collections::HashSet<String> =
         cloud.iter().map(|att| att.id.clone()).collect();
 
-    // 删除传播
+    // 删除传播：
+    //   * 上次见过且这次消失 → 删（正常传播）；
+    //   * att- 前缀（PWA/云端出身的 id，PC 生成的是 UUID）且云端没有 → 删——
+    //     覆盖 seen 机制建立之前并入的旧幽灵行（它们从未进过 seen 集合，
+    //     云端删除永远传不进来）；PC 出身的行不适用此规则，未推送的新建附件安全。
     let mut removed = 0usize;
     let mut doomed: std::collections::HashSet<String> = std::collections::HashSet::new();
     index.retain(|item| {
-        if prev_seen.contains(&item.id) && !cloud_ids.contains(&item.id) {
+        let should_delete = !cloud_ids.contains(&item.id)
+            && (prev_seen.contains(&item.id) || item.id.starts_with("att-"));
+        if should_delete {
             if let Ok(path) = resolve_stored_path(&root, &item.relative_path) {
                 let _ = fs::remove_file(path);
             }
@@ -803,7 +809,7 @@ mod merge_tests {
     use super::*;
     use serde_json::json;
 
-    fn setup(tag: &str) -> (String, PathBuf) {
+    pub(super) fn setup(tag: &str) -> (String, PathBuf) {
         let root = std::env::temp_dir().join(format!("mold-att-merge-{}-{}", tag, uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let db = root.join("data.db");
@@ -811,7 +817,7 @@ mod merge_tests {
         (db.to_string_lossy().to_string(), root.join("attachments"))
     }
 
-    fn att(id: &str, name: &str, updated: &str) -> ScrewAttachment {
+    pub(super) fn att(id: &str, name: &str, updated: &str) -> ScrewAttachment {
         ScrewAttachment {
             id: id.into(),
             screw_spec_id: "LS0001".into(),
@@ -827,7 +833,7 @@ mod merge_tests {
         }
     }
 
-    fn cloud_row(id: &str, name: &str, updated: &str) -> Value {
+    pub(super) fn cloud_row(id: &str, name: &str, updated: &str) -> Value {
         json!({
             "id": id, "screwSpecId": "LS0001", "displayName": name,
             "fileName": format!("{}.png", id), "mimeType": "image/png", "size": 10,
@@ -836,7 +842,7 @@ mod merge_tests {
         })
     }
 
-    fn write_local(db: &str, items: &[ScrewAttachment], root: &Path) {
+    pub(super) fn write_local(db: &str, items: &[ScrewAttachment], root: &Path) {
         let _ = db;
         fs::create_dir_all(root).unwrap();
         for item in items {
@@ -847,7 +853,7 @@ mod merge_tests {
         fs::write(root.join("index.json"), serde_json::to_string(items).unwrap()).unwrap();
     }
 
-    fn read_index(root: &Path) -> Vec<ScrewAttachment> {
+    pub(super) fn read_index(root: &Path) -> Vec<ScrewAttachment> {
         serde_json::from_str(&fs::read_to_string(root.join("index.json")).unwrap()).unwrap()
     }
 
@@ -892,5 +898,38 @@ mod merge_tests {
         assert!(index.iter().any(|i| i.id == "local1"));
         assert!(!root.join("LS0001/seen1").exists());
         assert!(root.join("LS0001/local1").exists());
+    }
+}
+
+#[cfg(test)]
+mod ghost_tests {
+    use super::merge_cloud_meta;
+    use super::merge_tests::{att, cloud_row, read_index, setup, write_local};
+
+    /// att- 前缀（云端出身）的本地行，云端消失 → 删除传播（覆盖 seen 机制建立前的幽灵行）
+    #[test]
+    fn att_prefix_ghost_is_removed_even_without_seen_history() {
+        let (db, root) = setup("ghost-att");
+        // att- 出身 + 文件在盘 + 从未进过 seen（无 seen 文件）
+        write_local(&db, &[att("att-1787050509907-x", "被删图", "2026-08-20 10:00:00")], &root);
+        let (added, updated, removed) = merge_cloud_meta(&db, &[]).unwrap();
+        assert_eq!((added, updated, removed), (0, 0, 1));
+        assert!(read_index(&root).is_empty());
+        assert!(!root.join("LS0001/att-1787050509907-x").exists());
+    }
+
+    /// PC 出身（UUID id）的本地行，云端没有且从未见过 → 保留（可能是未推送的新建附件）
+    #[test]
+    fn pc_origin_row_without_seen_history_survives() {
+        let (db, root) = setup("ghost-uuid");
+        let mut item = att("23a6778b-e450-4c11-b62e", "本地截图", "2026-08-20 10:00:00");
+        item.relative_path = "LS0001/23a6778b.png".into();
+        write_local(&db, &[item], &root);
+        // 云端有一个别的行，避免走"云端为空"的特例路径
+        let metas = vec![cloud_row("att-1", "别的", "2026-08-20T10:00:00+08:00")];
+        let (added, _updated, removed) = merge_cloud_meta(&db, &metas).unwrap();
+        assert_eq!((added, removed), (1, 0));
+        assert!(read_index(&root).iter().any(|i| i.id == "23a6778b-e450-4c11-b62e"));
+        assert!(root.join("LS0001/23a6778b.png").exists());
     }
 }

@@ -426,29 +426,15 @@ pub(crate) fn pull_supabase_to_local(
     file_path: &str,
     config: &Config,
 ) -> Result<Value, String> {
-    let all = excel::SHEETS
-        .iter()
-        .map(|(name, _)| *name)
-        .collect::<Vec<_>>();
-    let mut result = json!({ "success": true, "tables": {}, "total": 0 });
-    let mut total = 0u64;
-    let mut obj = serde_json::Map::new();
-    // 双保险：云端整表替换本地前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
+    // 双保险：合并前先备份当前本地库（云端数据被误操作/损坏时可恢复）。
     if Path::new(file_path).exists() {
         let backup_dir = backup_mgr::get_backup_dir_for_file(file_path, config);
         let _ = backup_mgr::do_backup(file_path, &backup_dir, "云端同步前备份");
     }
-    for sheet_name in &all {
-        let rows = client.pull_table(sheet_name, None)?;
-        // 云端为真源：整表替换本地
-        let mut conn = db::connect(file_path)?;
-        db::replace_all(&mut conn, sheet_name, &rows)?;
-        total += rows.len() as u64;
-        obj.insert(sheet_name.to_string(), json!(rows.len()));
-    }
-    result["tables"] = Value::Object(obj);
-    result["total"] = json!(total);
-    Ok(result)
+    // 增量合并（与启动自动同步同路径）：有水位按表拉增量 upsert，
+    // 无水位（首次/异常）自动全量。此前手动拉取是整表替换——
+    // 每次都全量重写所有业务表，用户体感"拉取不是增量"。
+    sync_from_cloud(client, file_path)
 }
 
 
