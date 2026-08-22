@@ -28,46 +28,47 @@
         <div class="settings-section-title">版式选项</div>
 
         <div class="option-row">
-          <span class="option-label">方向</span>
-          <t-radio-group v-model:value="draft.portrait">
-            <t-radio :value="true">竖向 A4</t-radio>
-            <t-radio :value="false">横向 A4</t-radio>
-          </t-radio-group>
-          <span class="option-hint">{{ draft.portrait ? '210 × 297mm' : '297 × 210mm' }}</span>
+          <span class="option-label" title="竖向 210 × 297mm / 横向 297 × 210mm">方向</span>
+          <div class="option-control">
+            <t-radio-group v-model:value="draft.portrait">
+              <t-radio :value="true">竖向 A4</t-radio>
+              <t-radio :value="false">横向 A4</t-radio>
+            </t-radio-group>
+          </div>
         </div>
 
         <div v-if="groupable" class="option-row">
-          <span class="option-label">分组方式</span>
-          <t-radio-group v-model:value="draft.groupMode">
-            <t-radio value="none">普通分页</t-radio>
-            <t-radio value="customer">按客户分组</t-radio>
-          </t-radio-group>
-          <span class="option-hint">按客户分组：同客户尽量同页，组头显示客户名与条数</span>
+          <span class="option-label" title="按客户分组：同客户尽量同页，组头显示客户名与条数">分组</span>
+          <div class="option-control">
+            <t-radio-group v-model:value="draft.groupMode">
+              <t-radio value="none">普通分页</t-radio>
+              <t-radio value="customer">按客户</t-radio>
+            </t-radio-group>
+          </div>
         </div>
 
         <div v-if="hasExternalIdColumn" class="option-row">
-          <span class="option-label">外部ID简写</span>
-          <t-switch v-model="draft.shortenExternalId" :label="['简写', '完整']" style="width: fit-content;" />
-          <span class="option-hint">按客户去掉外部ID的公共前缀/后缀，保留可区分部分</span>
+          <span class="option-label" title="简写：按客户去掉外部ID的公共前缀/后缀，保留可区分部分">外部ID</span>
+          <div class="option-control">
+            <t-switch v-model="draft.shortenExternalId" :label="['简写', '完整']" style="width: fit-content;" />
+          </div>
         </div>
 
         <div class="option-row">
           <span class="option-label">字体</span>
-          <t-select v-model="draft.fontFamily" size="small" style="width: 132px">
-            <t-option v-for="font in FONT_FAMILY_OPTIONS" :key="font" :label="font" :value="font" />
-          </t-select>
+          <div class="option-control">
+            <t-select v-model="draft.fontFamily" size="small" class="font-select">
+              <t-option v-for="font in FONT_FAMILY_OPTIONS" :key="font" :label="font" :value="font" />
+            </t-select>
+            <t-select v-model="draft.fontSize" size="small" class="font-size-select">
+              <t-option v-for="size in FONT_SIZE_OPTIONS" :key="size" :label="`${size} pt`" :value="size" />
+            </t-select>
+          </div>
         </div>
 
         <div class="option-row">
-          <span class="option-label">字号</span>
-          <t-select v-model="draft.fontSize" size="small" style="width: 132px">
-            <t-option v-for="size in FONT_SIZE_OPTIONS" :key="size" :label="`${size} pt`" :value="size" />
-          </t-select>
-        </div>
-
-        <div class="option-row option-stripe">
-          <span class="option-label">隔行颜色</span>
-          <div class="stripe-controls">
+          <span class="option-label" title="仅数据行交替着色，空白填充行保持白色">隔行色</span>
+          <div class="option-control">
             <t-switch v-model="draft.striped" :label="['开', '关']" />
             <t-color-picker
               v-model="draft.stripeColor"
@@ -81,23 +82,24 @@
               <i />
             </span>
           </div>
-          <span class="option-hint">仅数据行交替着色，空白填充行保持白色</span>
         </div>
 
         <div class="option-row option-style">
           <span class="option-label">风格</span>
-          <div class="style-picker">
-            <button
-              v-for="style in PRINT_STYLE_OPTIONS"
-              :key="style.id"
-              type="button"
-              class="style-item"
-              :class="{ 'is-active': draft.styleId === style.id }"
-              @click="draft.styleId = style.id"
-            >
-              <span class="style-swatch" :style="{ background: style.headerCss }" />
-              <span class="style-name">{{ style.name }}</span>
-            </button>
+          <div class="option-control">
+            <div class="style-picker">
+              <button
+                v-for="style in PRINT_STYLE_OPTIONS"
+                :key="style.id"
+                type="button"
+                class="style-item"
+                :class="{ 'is-active': draft.styleId === style.id }"
+                @click="draft.styleId = style.id"
+              >
+                <span class="style-swatch" :style="{ background: style.headerCss }" />
+                <span class="style-name">{{ style.name }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -278,31 +280,49 @@ function confirmSettings() {
   border-left: 1px solid var(--border);
 }
 
+/* 横向表单行：标签固定宽度居左，控件水平排列，一行一个选项。
+   长提示收进 label 的 title 悬停提示，避免竖向堆叠把右栏拉得又高又散。 */
 .option-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
-}
-
-.option-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.option-hint {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.stripe-controls {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 7px 0;
+  min-height: 38px;
+  box-sizing: border-box;
+}
+
+.option-row + .option-row {
+  border-top: 1px dashed color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.option-label {
+  flex: none;
+  width: 52px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+}
+
+.option-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.font-select {
+  width: 118px;
+}
+
+.font-size-select {
+  width: 84px;
 }
 
 .stripe-preview {
+  margin-left: auto;
   width: 82px;
   overflow: hidden;
   display: grid;
