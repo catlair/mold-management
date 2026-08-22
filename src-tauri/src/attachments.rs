@@ -314,6 +314,29 @@ pub fn import(
     Ok(attachment)
 }
 
+/// 解析两端时间戳为可比时间：云端 RFC3339（带时区）或本地 "%Y-%m-%d %H:%M:%S"（本机时区墙钟）。
+fn parse_ts(value: &str) -> Option<chrono::DateTime<chrono::Local>> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(value) {
+        return Some(dt.with_timezone(&chrono::Local));
+    }
+    if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S") {
+        use chrono::TimeZone;
+        return chrono::Local.from_local_datetime(&naive).single();
+    }
+    None
+}
+
+/// 任意一端时间戳规范化为 RFC3339（推送云端用）；解析失败取当前时间。
+pub fn rfc3339_or_now(value: &str) -> String {
+    parse_ts(value)
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_else(|| chrono::Local::now().to_rfc3339())
+}
+
 /// 云端 attachments_meta 行（camelCase）转本地结构。字段缺失/非法的行跳过（返回 None）。
 fn cloud_meta_to_attachment(meta: &Value) -> Option<ScrewAttachment> {
     let id = meta.get("id").and_then(Value::as_str)?.trim().to_string();
@@ -348,43 +371,107 @@ fn cloud_meta_to_attachment(meta: &Value) -> Option<ScrewAttachment> {
         annotations: meta.get("annotations").and_then(Value::as_array).cloned().unwrap_or_default(),
         sort_order: meta.get("sortOrder").and_then(Value::as_u64).unwrap_or(0) as usize,
         created_at: meta.get("createdAt").and_then(Value::as_str).unwrap_or_default().to_string(),
-        updated_at: meta.get("updatedAt").and_then(Value::as_str).unwrap_or_default().to_string(),
+        // 云端列为 snake_case 的 updated_at（建表历史遗留，其余列 camelCase）
+        updated_at: meta
+            .get("updated_at")
+            .or_else(|| meta.get("updatedAt"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 
-/// 把云端附件元数据合并进本地 index.json。
-/// 合并规则（避免时间戳信任问题——云端行的 updated_at 列在 PC upsert 路径下不自动刷新）：
-///   * 本地不存在的 id → 新增（PWA/其他端上传的附件，本地无文件，打开时懒下载）；
-///   * 本地存在且**本地文件在盘** → 保留本地（本地是该附件的持有者，本地编辑本就会推云端）；
-///   * 本地存在但文件缺失 → 采纳云端元数据（可能在别端被更新过，且本地已无实体）。
-/// 不做删除传播（PWA 端删除暂不同步移除本地条目）。
-pub fn merge_cloud_meta(data_file_path: &str, metas: &[Value]) -> Result<(usize, usize), String> {
+/// cloud_seen_ids.json：上次成功同步时云端见过的附件 id 集合（删除传播的依据）。
+fn seen_ids_path(root: &Path) -> PathBuf {
+    root.join("cloud_seen_ids.json")
+}
+
+fn load_seen_ids(root: &Path) -> std::collections::HashSet<String> {
+    fs::read_to_string(seen_ids_path(root))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .map(|ids| ids.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn save_seen_ids(root: &Path, ids: &std::collections::HashSet<String>) {
+    let list: Vec<&String> = ids.iter().collect();
+    if let Ok(text) = serde_json::to_string_pretty(&list) {
+        let _ = fs::write(seen_ids_path(root), text);
+    }
+}
+
+/// 把云端附件元数据合并进本地 index.json（完整双向一致性）：
+///   * 新增：本地不存在的 id → 加入（PWA/其他端上传，文件打开时懒下载）；
+///   * 更新：updated_at 新者胜（跨端重命名/标注/排序以最后修改为准；解析不了视为最旧；
+///     相等保留本地，避免每次同步无谓覆盖）。文件不动——重命名只改元数据；
+///   * 删除传播：上次同步在云端见过、这次消失 → 本地删除条目+文件。
+///     安全性：本地新建未推送的 id 从未进过 seen 集合，不会被误删；
+///     本地删除走「云端先行」，失败即中止本地删除，不存在"本地已删云端还在"的复活窗口。
+pub fn merge_cloud_meta(
+    data_file_path: &str,
+    metas: &[Value],
+) -> Result<(usize, usize, usize), String> {
     let root = attachment_root(data_file_path)?;
     validate_root(&root)?;
     let mut index = load_index(&root)?;
+    let prev_seen = load_seen_ids(&root);
+
+    let cloud: Vec<ScrewAttachment> = metas
+        .iter()
+        .filter_map(cloud_meta_to_attachment)
+        .collect();
+    let cloud_ids: std::collections::HashSet<String> =
+        cloud.iter().map(|att| att.id.clone()).collect();
+
+    // 删除传播
+    let mut removed = 0usize;
+    let mut doomed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    index.retain(|item| {
+        if prev_seen.contains(&item.id) && !cloud_ids.contains(&item.id) {
+            if let Ok(path) = resolve_stored_path(&root, &item.relative_path) {
+                let _ = fs::remove_file(path);
+            }
+            doomed.insert(item.id.clone());
+            removed += 1;
+            false
+        } else {
+            true
+        }
+    });
+
+    // 新增 / 更新（新者胜）
     let mut added = 0usize;
     let mut updated = 0usize;
-    for meta in metas {
-        let Some(att) = cloud_meta_to_attachment(meta) else { continue };
-        let existing = index.iter().position(|item| item.id == att.id);
-        match existing {
+    for att in cloud {
+        match index.iter().position(|item| item.id == att.id) {
             None => {
                 index.push(att);
                 added += 1;
             }
             Some(pos) => {
-                let local_has_file = resolve_stored_path(&root, &index[pos].relative_path).is_ok();
-                if !local_has_file {
+                let cloud_newer = match (parse_ts(&att.updated_at), parse_ts(&index[pos].updated_at))
+                {
+                    (Some(c), Some(l)) => c > l,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+                if cloud_newer {
                     index[pos] = att;
                     updated += 1;
                 }
             }
         }
     }
-    if added + updated > 0 {
+
+    if added + updated + removed > 0 {
         save_index(&root, &index)?;
     }
-    Ok((added, updated))
+    // 与云端对齐后记录本次见到的 id 集合；本地新建未推送的 id 不在其中，
+    // 因此即便云端一直没有它，也不会在后续同步中被当作"云端已删除"误删
+    let _ = doomed;
+    save_seen_ids(&root, &cloud_ids);
+    Ok((added, updated, removed))
 }
 
 /// 本地文件缺失时从云端 Storage 下载并落盘（懒下载：附件首次打开时才拉二进制）。
@@ -545,14 +632,17 @@ pub fn delete(data_file_path: &str, attachment_id: &str) -> Result<bool, String>
     let item = index.remove(position);
     let screw_id = item.screw_spec_id.clone();
     let att_id = item.id.clone();
+    // 云端先行：先删 Storage 对象 + 元数据，成功后才动本地。
+    // 若本地先删而云端删除失败，下次同步会把云端残留条目"复活"回本地。
+    // 云端无此行时删除亦视为成功（本地新建未推送/他人已删均兼容）；云端未配置亦放行（纯本地）。
+    if let Err(e) = crate::supabase::remove_attachment(&screw_id, &att_id) {
+        index.insert(position, item);
+        return Err(format!("云端删除附件失败，本地已保留: {}", e));
+    }
     if let Ok(path) = resolve_stored_path(&root, &item.relative_path) {
         fs::remove_file(path).map_err(|e| format!("删除附件失败: {e}"))?;
     }
     save_index(&root, &index)?;
-    // 云端删除 Storage 对象 + 元数据（保留本地已删，云端尽力同步）。
-    if let Err(e) = crate::supabase::remove_attachment(&screw_id, &att_id) {
-        eprintln!("Supabase 删除附件失败: {}", e);
-    }
     Ok(true)
 }
 
@@ -564,6 +654,16 @@ pub fn delete_for_screw(data_file_path: &str, screw_spec_id: &str) -> Result<(),
         .filter(|item| item.screw_spec_id == screw_spec_id)
         .cloned()
         .collect();
+    // 云端先行：批量删除该螺丝的附件对象 + 元数据，全部成功才动本地
+    // （本地先行会在云端删除失败时被下次同步"复活"，见 delete() 同理）。
+    for item in &removed {
+        if let Err(e) = crate::supabase::remove_attachment(screw_spec_id, &item.id) {
+            return Err(format!(
+                "云端删除附件「{}」失败，本地已保留（其余附件未继续删除）: {}",
+                item.file_name, e
+            ));
+        }
+    }
     index.retain(|item| item.screw_spec_id != screw_spec_id);
     for item in &removed {
         if let Ok(path) = resolve_stored_path(&root, &item.relative_path) {
@@ -571,12 +671,6 @@ pub fn delete_for_screw(data_file_path: &str, screw_spec_id: &str) -> Result<(),
         }
     }
     save_index(&root, &index)?;
-    // 云端批量删除该螺丝的附件对象 + 元数据。
-    for item in &removed {
-        if let Err(e) = crate::supabase::remove_attachment(screw_spec_id, &item.id) {
-            eprintln!("Supabase 删除附件失败(「{}」): {}", item.file_name, e);
-        }
-    }
     Ok(())
 }
 
@@ -692,5 +786,102 @@ mod tests {
             1
         );
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn setup(tag: &str) -> (String, PathBuf) {
+        let root = std::env::temp_dir().join(format!("mold-att-merge-{}-{}", tag, uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let db = root.join("data.db");
+        fs::write(&db, b"db").unwrap();
+        (db.to_string_lossy().to_string(), root.join("attachments"))
+    }
+
+    fn att(id: &str, name: &str, updated: &str) -> ScrewAttachment {
+        ScrewAttachment {
+            id: id.into(),
+            screw_spec_id: "LS0001".into(),
+            display_name: name.into(),
+            file_name: format!("{}.png", id),
+            mime_type: "image/png".into(),
+            size: 10,
+            relative_path: format!("LS0001/{}", id),
+            annotations: vec![],
+            sort_order: 0,
+            created_at: "2026-08-01 00:00:00".into(),
+            updated_at: updated.into(),
+        }
+    }
+
+    fn cloud_row(id: &str, name: &str, updated: &str) -> Value {
+        json!({
+            "id": id, "screwSpecId": "LS0001", "displayName": name,
+            "fileName": format!("{}.png", id), "mimeType": "image/png", "size": 10,
+            "relativePath": format!("LS0001/{}", id), "annotations": [], "sortOrder": 0,
+            "createdAt": "2026-08-01T00:00:00+08:00", "updated_at": updated,
+        })
+    }
+
+    fn write_local(db: &str, items: &[ScrewAttachment], root: &Path) {
+        let _ = db;
+        fs::create_dir_all(root).unwrap();
+        for item in items {
+            let dir = root.join(&item.screw_spec_id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(root.join(&item.relative_path), b"bytes").unwrap();
+        }
+        fs::write(root.join("index.json"), serde_json::to_string(items).unwrap()).unwrap();
+    }
+
+    fn read_index(root: &Path) -> Vec<ScrewAttachment> {
+        serde_json::from_str(&fs::read_to_string(root.join("index.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn cloud_new_row_is_added_and_rename_propagates_by_newer_updated_at() {
+        let (db, root) = setup("add");
+        write_local(&db, &[att("a1", "旧名", "2026-08-20 10:00:00")], &root);
+        let metas = vec![
+            cloud_row("a1", "新名", "2026-08-21T09:00:00+08:00"),
+            cloud_row("b2", "PWA新附件", "2026-08-21T10:00:00+08:00"),
+        ];
+        let (added, updated, removed) = merge_cloud_meta(&db, &metas).unwrap();
+        assert_eq!((added, updated, removed), (1, 1, 0));
+        let index = read_index(&root);
+        assert_eq!(index.iter().find(|i| i.id == "a1").unwrap().display_name, "新名");
+        assert!(index.iter().any(|i| i.id == "b2"));
+    }
+
+    #[test]
+    fn older_cloud_row_does_not_overwrite_newer_local() {
+        let (db, root) = setup("older");
+        write_local(&db, &[att("a1", "本地新名", "2026-08-22 10:00:00")], &root);
+        let metas = vec![cloud_row("a1", "云端旧名", "2026-08-21T09:00:00+08:00")];
+        let (added, updated, removed) = merge_cloud_meta(&db, &metas).unwrap();
+        assert_eq!((added, updated, removed), (0, 0, 0));
+        assert_eq!(read_index(&root)[0].display_name, "本地新名");
+    }
+
+    #[test]
+    fn cloud_delete_propagates_but_local_only_row_survives() {
+        let (db, root) = setup("delete");
+        write_local(
+            &db,
+            &[att("seen1", "曾在云端", "2026-08-20 10:00:00"), att("local1", "本地新建未推送", "2026-08-20 10:00:00")],
+            &root,
+        );
+        merge_cloud_meta(&db, &[cloud_row("seen1", "曾在云端", "2026-08-20T10:00:00+08:00")]).unwrap();
+        let (added, updated, removed) = merge_cloud_meta(&db, &[]).unwrap();
+        assert_eq!((added, updated, removed), (0, 0, 1));
+        let index = read_index(&root);
+        assert!(index.iter().all(|i| i.id != "seen1"));
+        assert!(index.iter().any(|i| i.id == "local1"));
+        assert!(!root.join("LS0001/seen1").exists());
+        assert!(root.join("LS0001/local1").exists());
     }
 }

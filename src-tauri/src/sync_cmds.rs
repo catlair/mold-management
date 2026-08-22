@@ -13,9 +13,12 @@ use crate::{backup_mgr, data_package, db, excel, outbox, secret_store, supabase,
 fn sync_attachment_metas(file_path: &str, client: &supabase::SupabaseClient) {
     match client.pull_attachment_metas() {
         Ok(metas) => match attachments::merge_cloud_meta(file_path, &metas) {
-            Ok((added, updated)) => {
-                if added + updated > 0 {
-                    eprintln!("[附件] 云端元数据合并：新增 {}，更新 {}", added, updated);
+            Ok((added, updated, removed)) => {
+                if added + updated + removed > 0 {
+                    eprintln!(
+                        "[附件] 云端元数据合并：新增 {}，更新 {}，删除 {}",
+                        added, updated, removed
+                    );
                 }
             }
             Err(e) => eprintln!("[附件] 云端元数据合并失败: {}", e),

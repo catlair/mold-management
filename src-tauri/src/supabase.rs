@@ -1074,6 +1074,9 @@ impl SupabaseClient {
             "annotations": meta.annotations,
             "sortOrder": meta.sort_order,
             "createdAt": meta.created_at,
+            // 推送编辑时间（RFC3339 带时区）：跨端 last-write-wins 的依据；
+            // 不推的话云端 timestamptz 只在插入时取默认值，PC 端重命名/标注永远无法传播到其他端
+            "updated_at": crate::attachments::rfc3339_or_now(&meta.updated_at),
         }]);
         let resp = self
             .inner
