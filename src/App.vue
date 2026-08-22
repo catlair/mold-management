@@ -859,4 +859,24 @@ body {
   min-height: 0;
   overflow-y: auto;
 }
+/* 外层兜底：弹窗面板已限高，外层 wrap 永远不该滚动；
+   设为 hidden 防止 DPI 取整差等 1~2px 溢出造成「看不见滚动条却能滚」的幽灵滚动 */
+.t-dialog__ctx .t-dialog__wrap {
+  overflow: hidden;
+}
+/* 弹窗内部滚动条可见化：TDesign 默认 thumb 近乎透明，
+   「内容可滚但看不到滚动条」易被误解为布局异常 */
+.t-dialog__position .t-dialog > .t-dialog__body {
+  scrollbar-width: thin;
+}
+.t-dialog__position .t-dialog > .t-dialog__body::-webkit-scrollbar {
+  width: 6px;
+}
+.t-dialog__position .t-dialog > .t-dialog__body::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.4);
+  border-radius: 3px;
+}
+.t-dialog__position .t-dialog > .t-dialog__body::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.65);
+}
 </style>
