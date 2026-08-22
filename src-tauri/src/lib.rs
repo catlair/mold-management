@@ -104,11 +104,23 @@ pub fn run() {
     }
 
     let auto_upload_on_start = config.webdav.auto_upload_on_start;
-    // Supabase 双写：用户未配置时启用编译期内置配置（内部版本开箱即用）。
+    // Supabase 双写。内部版本：编译期内置配置带 Auth 固定账号时始终优先——
+    // 以 publishable key 登录走 authenticated 角色（受 RLS 约束），并替换掉
+    // 历史配置里可能残留的 service key（旁路 RLS，泄露即全库可写）。
+    // 开源构建无内置配置，维持「用户未配置时才启用内置」的回退逻辑。
     let mut supabase_cfg = config.supabase.clone();
-    if !supabase_cfg.is_configured() {
+    {
         let builtin = supabase::builtin_default_config();
-        if builtin.is_configured() {
+        if !builtin.auth_email.is_empty() && builtin.is_configured() {
+            if supabase_cfg != builtin {
+                supabase_cfg = builtin.clone();
+                config.supabase = supabase_cfg.clone();
+                if let Err(error) = app_config::save_config(&config_path, &config) {
+                    eprintln!("保存内置 Supabase 配置失败: {}", error);
+                }
+            }
+            eprintln!("[Supabase] 使用编译期内置配置（publishable key + Auth 登录）");
+        } else if !supabase_cfg.is_configured() && builtin.is_configured() {
             supabase_cfg = builtin;
             config.supabase = supabase_cfg.clone();
             if let Err(error) = app_config::save_config(&config_path, &config) {

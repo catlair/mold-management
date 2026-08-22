@@ -165,10 +165,18 @@ fn sheet_seq(sheet_name: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// Supabase 配置（保存在 config，密钥存 keyring/开发用 .dev）。
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct SupabaseConfig {
     pub url: String,
+    /// API Key：内部版本为 publishable key（配合下方 Auth 账号走 authenticated 角色），
+    /// 兼容旧的 service key 直连（旁路 RLS，仅开源自行部署场景）。
     pub service_key: String,
+    /// 可选 Supabase Auth 固定账号（编译期注入）。设置后自动登录并携带 JWT，
+    /// 受 RLS 策略约束。不序列化：凭据只存在于内存，不写入 config.json。
+    #[serde(skip_serializing, default)]
+    pub auth_email: String,
+    #[serde(skip_serializing, default)]
+    pub auth_password: String,
 }
 
 impl SupabaseConfig {
@@ -180,12 +188,19 @@ impl SupabaseConfig {
 /// 编译期内置的 Supabase 配置（build.rs 从环境变量注入，不提交 GitHub）。
 /// 用于内部版本开箱即用：用户未在设置页填写时自动启用内置配置。
 pub fn builtin_default_config() -> SupabaseConfig {
+    // 优先 publishable key + Auth 固定账号（authenticated 角色，受 RLS 约束）；
+    // 未提供 publishable 时回退 service key（旁路 RLS，旧构建/自部署兼容）。
+    let api_key = option_env!("SUPABASE_PUBLISHABLE_KEY")
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| option_env!("SUPABASE_SECRET_KEY"))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     SupabaseConfig {
         url: option_env!("SUPABASE_URL").unwrap_or_default().trim().to_string(),
-        service_key: option_env!("SUPABASE_SECRET_KEY")
-            .unwrap_or_default()
-            .trim()
-            .to_string(),
+        service_key: api_key,
+        auth_email: option_env!("SUPABASE_AUTH_EMAIL").unwrap_or_default().trim().to_string(),
+        auth_password: option_env!("SUPABASE_AUTH_PASSWORD").unwrap_or_default().trim().to_string(),
     }
 }
 
@@ -197,7 +212,16 @@ pub struct SupabaseClient {
 
 struct Inner {
     config: Mutex<SupabaseConfig>,
+    auth: Mutex<AuthState>,
     client: reqwest::blocking::Client,
+}
+
+/// Supabase Auth 登录态（password grant 获取，过期前主动刷新）。
+#[derive(Default)]
+struct AuthState {
+    access_token: Option<String>,
+    refresh_token: Option<String>,
+    expires_at: Option<std::time::Instant>,
 }
 
 impl SupabaseClient {
@@ -205,6 +229,7 @@ impl SupabaseClient {
         Self {
             inner: std::sync::Arc::new(Inner {
                 config: Mutex::new(config),
+                auth: Mutex::new(AuthState::default()),
                 client: reqwest::blocking::Client::builder()
                     .timeout(std::time::Duration::from_secs(20))
                     .build()
@@ -235,16 +260,96 @@ impl SupabaseClient {
     fn headers(&self) -> reqwest::header::HeaderMap {
         use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
         let cfg = self.cfg();
+        let api_key = cfg.service_key.trim();
+        // 配置了 Auth 账号时用登录 JWT（authenticated 角色，受 RLS 约束）；
+        // 否则直接以 API Key 作为 Bearer（旧 service key / 自部署模式）。
+        let bearer = self.auth_bearer().unwrap_or_else(|| api_key.to_string());
         let mut h = HeaderMap::new();
         if let (Ok(k), Ok(auth)) = (
-            HeaderValue::from_str(cfg.service_key.trim()),
-            HeaderValue::from_str(&format!("Bearer {}", cfg.service_key.trim())),
+            HeaderValue::from_str(api_key),
+            HeaderValue::from_str(&format!("Bearer {}", bearer)),
         ) {
             h.insert("apikey", k.clone());
             h.insert(AUTHORIZATION, auth);
         }
         h.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         h
+    }
+
+    /// 取有效的登录 JWT：缓存未过期直接用；临近过期先 refresh_token，失败/无缓存走 password 登录。
+    /// 任何一步失败都返回 None（调用方回退 API Key 直连，错误由业务请求自行暴露并重试）。
+    /// 持锁发起网络请求：并发调用方在此排队，保证同一时刻只有一次登录/刷新。
+    fn auth_bearer(&self) -> Option<String> {
+        let cfg = self.cfg();
+        if cfg.auth_email.is_empty() || cfg.auth_password.is_empty() {
+            return None;
+        }
+        let mut guard = self.inner.auth.lock().unwrap();
+        if let Some(expiry) = guard.expires_at {
+            if std::time::Instant::now() + std::time::Duration::from_secs(120) < expiry {
+                return guard.access_token.clone();
+            }
+        }
+        if let Some(refresh) = guard.refresh_token.clone() {
+            if let Some(token) = self.auth_grant("refresh_token", &cfg, &refresh) {
+                *guard = token;
+                return guard.access_token.clone();
+            }
+        }
+        let password = cfg.auth_password.clone();
+        if let Some(token) = self.auth_grant("password", &cfg, &password) {
+            *guard = token;
+            return guard.access_token.clone();
+        }
+        None
+    }
+
+    /// GoTrue token endpoint（password / refresh_token grant）。
+    fn auth_grant(
+        &self,
+        grant_type: &str,
+        cfg: &SupabaseConfig,
+        secret: &str,
+    ) -> Option<AuthState> {
+        let url = format!(
+            "{}/auth/v1/token?grant_type={}",
+            cfg.url.trim_end_matches('/'),
+            grant_type
+        );
+        let body = if grant_type == "password" {
+            json!({ "email": cfg.auth_email, "password": secret })
+        } else {
+            json!({ "refresh_token": secret })
+        };
+        let resp = self
+            .inner
+            .client
+            .post(url)
+            .header("apikey", cfg.service_key.trim())
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string())
+            .send()
+            .ok()?;
+        if !self.ok(&resp) {
+            eprintln!("[Supabase] 登录/刷新失败（{}）: HTTP {}", grant_type, resp.status());
+            return None;
+        }
+        let value: Value = serde_json::from_str(&resp.text().ok()?).ok()?;
+        let expires_in = value.get("expires_in").and_then(Value::as_u64).unwrap_or(3600);
+        Some(AuthState {
+            access_token: value.get("access_token").and_then(Value::as_str).map(String::from),
+            refresh_token: value.get("refresh_token").and_then(Value::as_str).map(String::from),
+            expires_at: std::time::Instant::now()
+                .checked_add(std::time::Duration::from_secs(expires_in)),
+        })
+    }
+
+    /// 响应检查：401 时丢弃缓存的登录令牌，下次请求自动重新登录（令牌被吊销/时钟偏移时自愈）。
+    fn ok(&self, resp: &reqwest::blocking::Response) -> bool {
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            *self.inner.auth.lock().unwrap() = AuthState::default();
+        }
+        resp.status().is_success()
     }
 
     /// 推送单条 upsert（按主键合并，last-write-wins 由 updated_at 保证）。
@@ -275,7 +380,7 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .map_err(|e| format!("推送「{}」失败: {}", sheet_name, e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("推送「{}」失败: HTTP {} {}", sheet_name, status, text));
@@ -310,7 +415,7 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .map_err(|e| format!("新增推送「{}」失败: {}", sheet_name, e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("新增「{}」云端冲突或失败: HTTP {} {}", sheet_name, status, text));
@@ -332,7 +437,7 @@ impl SupabaseClient {
             .body(rows.to_string())
             .send()
             .map_err(|e| format!("插入「{}」失败: {}", table_en, e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!(
@@ -367,7 +472,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("查询操作日志失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("查询操作日志失败: HTTP {} {}", status, text));
@@ -390,7 +495,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("清空操作日志失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("清空操作日志失败: HTTP {} {}", status, text));
@@ -416,7 +521,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("删除「{}」云端记录失败: {}", sheet_name, e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!(
@@ -454,7 +559,7 @@ impl SupabaseClient {
             .header("Prefer", "count=exact")
             .send()
             .map_err(|e| format!("拉取「{}」失败: {}", sheet_name, e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("拉取「{}」失败: HTTP {} {}", sheet_name, status, text));
@@ -509,7 +614,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("拉取 AI 会话失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("拉取 AI 会话失败: HTTP {} {}", status, text));
@@ -556,7 +661,7 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .map_err(|e| format!("推送 AI 会话消息失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("推送 AI 会话消息失败: HTTP {} {}", status, text));
@@ -586,7 +691,7 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .map_err(|e| format!("调用 next_id 失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("调用 next_id 失败: HTTP {} {}", status, text));
@@ -627,7 +732,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("清空 AI 会话失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("清空 AI 会话失败: HTTP {} {}", status, text));
@@ -650,7 +755,7 @@ impl SupabaseClient {
             .header("Prefer", "count=exact")
             .send()
             .map_err(|e| format!("连接失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("连接失败: HTTP {} {}", status, text));
@@ -682,7 +787,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("拉取 AI 知识库失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("拉取 AI 知识库失败: HTTP {} {}", status, text));
@@ -718,7 +823,7 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .map_err(|e| format!("推送 AI 知识库失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("推送 AI 知识库失败: HTTP {} {}", status, text));
@@ -744,7 +849,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("删除 AI 知识库失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("删除 AI 知识库失败: HTTP {} {}", status, text));
@@ -770,7 +875,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("拉取 AI 记忆失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("拉取 AI 记忆失败: HTTP {} {}", status, text));
@@ -806,7 +911,7 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .map_err(|e| format!("推送 AI 记忆失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("推送 AI 记忆失败: HTTP {} {}", status, text));
@@ -849,7 +954,7 @@ impl SupabaseClient {
             .body(bytes.to_vec())
             .send()
             .map_err(|e| format!("上传附件失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("上传附件失败: HTTP {} {}", status, text));
@@ -880,7 +985,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("下载附件失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("下载附件失败: HTTP {} {}", status, text));
@@ -906,14 +1011,16 @@ impl SupabaseClient {
             STORAGE_BUCKET,
             storage_path(screw_spec_id, attachment_id)
         );
+        let mut headers = self.headers();
+        headers.remove(reqwest::header::CONTENT_TYPE);
         let resp = self
             .inner
             .client
             .delete(url)
-            .headers(self.headers())
+            .headers(headers)
             .send()
             .map_err(|e| format!("删除附件失败: {}", e))?;
-        if !resp.status().is_success() && resp.status() != reqwest::StatusCode::NOT_FOUND {
+        if !self.ok(&resp) && resp.status() != reqwest::StatusCode::NOT_FOUND {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("删除附件失败: HTTP {} {}", status, text));
@@ -951,7 +1058,7 @@ impl SupabaseClient {
             .body(obj.to_string())
             .send()
             .map_err(|e| format!("推送附件元数据失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("推送附件元数据失败: HTTP {} {}", status, text));
@@ -974,7 +1081,7 @@ impl SupabaseClient {
             .headers(self.headers())
             .send()
             .map_err(|e| format!("删除附件元数据失败: {}", e))?;
-        if !resp.status().is_success() {
+        if !self.ok(&resp) {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("删除附件元数据失败: HTTP {} {}", status, text));
@@ -999,4 +1106,28 @@ fn url_encode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod auth_smoke_tests {
+    use super::*;
+
+    /// 云端冒烟测试：验证「publishable key + Auth 固定账号」通路（authenticated 角色，受 RLS 约束）。
+    /// 需要编译期注入 SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY / SUPABASE_AUTH_EMAIL / SUPABASE_AUTH_PASSWORD，
+    /// 默认 ignore，显式执行：cargo test auth_smoke -- --ignored
+    #[test]
+    #[ignore = "需要 .dev 编译期环境变量的云端真实请求"]
+    fn auth_smoke_authenticated_read_and_rpc() {
+        let client = SupabaseClient::new(builtin_default_config());
+        assert!(client.is_configured(), "内置配置未注入（缺少编译期环境变量）");
+        assert!(!client.cfg().auth_email.is_empty(), "内置配置缺少 Auth 账号");
+
+        // authenticated 角色才能读到业务数据（anon 角色下 RLS 返回空集）
+        let rows = client.pull_table("螺丝规格表", None).expect("拉取螺丝规格表失败");
+        assert!(!rows.is_empty(), "螺丝规格表为空：未以 authenticated 角色读到数据（登录可能未生效）");
+
+        // next_id RPC（SECURITY DEFINER，验证 authenticated 可调用）
+        let id = client.next_id("agent_chat", "ZZ").expect("next_id 调用失败");
+        assert!(id.starts_with("ZZ"), "next_id 返回异常: {}", id);
+    }
 }

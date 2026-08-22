@@ -58,3 +58,21 @@ end $$;
 select 'RLS policy created' as status, count(*) as table_count
 from pg_policies
 where policyname = 'pwa_authenticated_all';
+
+-- ============================================================================
+-- 2026-08-22 增补：桌面端 authenticated 模式
+-- ============================================================================
+-- PC 桌面端从 service key（旁路 RLS）迁移到 publishable key + Auth 固定账号
+-- （desktop-sync@thefish.icu，凭据存 .dev，编译期注入），与 PWA 同一
+-- authenticated 模型。云端已执行并验证：
+--
+--   * storage.objects 补 UPDATE 策略 att_bucket_update（mold-attachments 桶）：
+--     桌面端附件上传用 x-upsert 覆盖同名对象，需要 INSERT+SELECT+UPDATE，
+--     此前缺 UPDATE 会导致覆盖上传被 RLS 静默拒绝。
+--   * 其余 authenticated 策略沿用现状（pwa_authenticated_all / att_meta_all_auth /
+--     att_bucket_select|upload|delete），id_sequences 保持 service_role 独占。
+--
+-- 验证记录（REST 实测）：登录 200；screw_spec SELECT 有数据；agent_knowledge
+-- INSERT/DELETE 204；next_id RPC 200；storage upsert 覆盖 200；纯 anon（仅
+-- apikey）读业务表返回空集，RLS 生效。
+-- ============================================================================

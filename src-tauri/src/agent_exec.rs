@@ -1,7 +1,6 @@
 //! AI 变更执行器：changes 规范化、白名单校验与落库（含螺丝规格级联）。
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::fs;
 use tauri::State;
 
 use crate::app_config::{self, AppState};
@@ -674,6 +673,7 @@ pub(crate) fn apply_agent_changes(state: State<AppState>, changes: Vec<Value>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn agent_add_screw_spec_creates_missing_punch_and_links() {

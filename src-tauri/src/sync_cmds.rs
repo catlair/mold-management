@@ -376,6 +376,7 @@ pub(crate) fn set_supabase_config(
     config.supabase = supabase::SupabaseConfig {
         url: url.trim().to_string(),
         service_key: service_key.trim().to_string(),
+        ..Default::default()
     };
     let supabase_cfg = config.supabase.clone();
     let config_path = state.config_path.lock().map_err(|e| e.to_string())?.clone();
