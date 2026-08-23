@@ -42,6 +42,10 @@
           <template #icon><t-icon name="arrow-up" /></template>
           上冲管理
         </t-menu-item>
+        <t-menu-item value="/profile" to="/profile">
+          <template #icon><t-icon name="user" /></template>
+          个人中心
+        </t-menu-item>
         <t-submenu value="system" title="系统管理">
           <template #icon><t-icon name="setting" /></template>
           <t-menu-item value="/configuration-management" to="/configuration-management">
@@ -90,6 +94,15 @@
           <span class="sync-bar-text">{{ syncBar.message }}</span>
         </div>
       </transition>
+      <!-- 更新小提示条：同版本已忽略过大弹窗后，后续启动仅显示此小提示，不打扰 -->
+      <transition name="sync-bar-fade">
+        <div v-if="updateBanner.visible" class="sync-bar sync-bar--update" role="status" aria-live="polite">
+          <t-icon name="system-update" class="sync-bar-icon" />
+          <span class="sync-bar-text">发现新版本 v{{ updateBanner.version }}</span>
+          <t-button size="small" theme="primary" variant="text" @click="handleBannerUpdate">立即更新</t-button>
+          <t-button size="small" variant="text" @click="hideUpdateBanner">忽略</t-button>
+        </div>
+      </transition>
       <router-view v-slot="{ Component }">
         <transition name="fade-slide" mode="out-in">
           <keep-alive include="Agent">
@@ -113,6 +126,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
+import { updateBanner, checkAndPrompt, hideUpdateBanner, applyUpdate } from './composables/useUpdater'
+import { checkForUpdates } from './utils/updater'
 
 // 全屏能力全局注入：页面通过 inject 获取，无需各自实现
 const { isFullscreen, toggleFullscreen } = useFullscreen()
@@ -131,6 +146,8 @@ onMounted(() => {
     loading.style.opacity = '0'
     setTimeout(() => loading.remove(), 300)
   }
+  // 启动后静默检查更新（后台异步，不阻塞首屏；仅 Tauri 环境）。
+  checkAndPrompt(true)
 })
 
 // 启动后自动从云端同步数据时，Rust 侧会广播 sync-status 事件。
@@ -174,6 +191,13 @@ onBeforeUnmount(() => {
   if (syncHideTimer) clearTimeout(syncHideTimer)
   unlistenSync?.()
 })
+
+// 小提示条「立即更新」：重新完整走一次检查（避免用旧 info 更新到被跳过的版本）。
+async function handleBannerUpdate() {
+  hideUpdateBanner()
+  const info = await checkForUpdates()
+  if (info) applyUpdate(info)
+}
 </script>
 
 <style>
@@ -599,6 +623,15 @@ body {
   color: #b26a00;
   background: rgba(178, 106, 0, 0.08);
   border-color: rgba(178, 106, 0, 0.18);
+}
+.sync-bar--update {
+  color: var(--primary);
+  background: rgba(49, 94, 168, 0.08);
+  border-color: rgba(49, 94, 168, 0.18);
+  gap: 4px;
+}
+.sync-bar--update .sync-bar-text {
+  margin-right: 8px;
 }
 .sync-bar-spin {
   animation: sync-bar-rotate 0.9s linear infinite;

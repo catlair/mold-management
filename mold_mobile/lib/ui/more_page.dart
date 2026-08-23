@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../services/auth_service.dart';
 import '../services/error_log.dart';
 import '../services/pwa_install_service.dart';
 import '../services/supabase_config.dart';
 import '../services/sync_service.dart';
+import '../services/update_check_service.dart';
 import 'login_page.dart';
 import '../main.dart' show HomeShell;
 import 'supabase_settings_page.dart';
@@ -31,6 +34,7 @@ const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '
 class _MorePageState extends State<MorePage> {
   bool _supabaseConfigured = false;
   bool _canInstallPwa = false;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
@@ -56,6 +60,75 @@ class _MorePageState extends State<MorePage> {
     setState(() {
       _supabaseConfigured = supabaseConfigured;
     });
+  }
+
+  /// 手动检查更新（APK）：拉取最新清单，比对版本；有新版弹窗提供下载。
+  Future<void> _checkUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    final info = await fetchLatestUpdate();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+
+    // 未注入版本号：无法确认当前版本，提示去下载页。
+    if (kAppVersion.isEmpty) {
+      _showUpdateError('无法确认当前版本，请前往下载页安装最新版');
+      return;
+    }
+    // 无更新清单 / 网络失败。
+    if (info == null) {
+      _showUpdateError('检查失败，请稍后重试');
+      return;
+    }
+    // 已是最新。
+    if (compareVersions(info.version, kAppVersion) <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已是最新版本'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    // 有新版：弹窗展示版本 + 说明 + 去下载。
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('发现新版本 v${info.version}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (info.notes.isNotEmpty) ...[
+              Text(info.notes, style: const TextStyle(fontSize: 13, height: 1.6)),
+              const SizedBox(height: 8),
+            ],
+            Text('当前版本 v$kAppVersion，点击「去下载」打开下载页安装。',
+                style: TextStyle(color: kTextDim, fontSize: 12.5)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('稍后'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await launchUrl(Uri.parse(info.apkUrl),
+                  mode: LaunchMode.externalApplication);
+            },
+            child: const Text('去下载'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showUpdateError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
   }
 
   @override
@@ -270,6 +343,26 @@ class _MorePageState extends State<MorePage> {
                   Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'
                       '库存实时计算，与桌面版通过云端同步互通。',
                       style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5)),
+                  // APK 检查更新入口（PWA 由 Service Worker 缓存破冰自动更新，无需手动）。
+                  if (!kIsWeb) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _checkingUpdate ? null : () => _checkUpdate(),
+                      icon: _checkingUpdate
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.system_update_alt, size: 18),
+                      label: Text(_checkingUpdate ? '正在检查…' : '检查更新'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        minimumSize: const Size(0, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

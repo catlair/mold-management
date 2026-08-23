@@ -1,0 +1,1202 @@
+{
+  "punch_screw_rel": [
+    {
+      "id": "GL0002",
+      "punchId": "CT0020",
+      "screwSpecId": "LS0025",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0003",
+      "punchId": "CT0019",
+      "screwSpecId": "LS0026",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0009",
+      "punchId": "CT0011",
+      "screwSpecId": "LS0004",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0017",
+      "punchId": "CT0018",
+      "screwSpecId": "LS0012",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0018",
+      "punchId": "CT0007",
+      "screwSpecId": "LS0013",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0019",
+      "punchId": "CT0007",
+      "screwSpecId": "LS0014",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0020",
+      "punchId": "CT0001",
+      "screwSpecId": "LS0015",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0021",
+      "punchId": "CT0015",
+      "screwSpecId": "LS0016",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0022",
+      "punchId": "CT0012",
+      "screwSpecId": "LS0020",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0023",
+      "punchId": "CT0016",
+      "screwSpecId": "LS0021",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0024",
+      "punchId": "CT0003",
+      "screwSpecId": "LS0022",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0028",
+      "punchId": "CT0008",
+      "screwSpecId": "LS0027",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0031",
+      "punchId": "CT0011",
+      "screwSpecId": "LS0035",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0032",
+      "punchId": "CT0014",
+      "screwSpecId": "LS0036",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0033",
+      "punchId": "CT0006",
+      "screwSpecId": "LS0037",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0034",
+      "punchId": "CT0013",
+      "screwSpecId": "LS0038",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0035",
+      "punchId": "CT0013",
+      "screwSpecId": "LS0039",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0036",
+      "punchId": "CT0013",
+      "screwSpecId": "LS0040",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0038",
+      "punchId": "CT0003",
+      "screwSpecId": "LS0006",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0040",
+      "punchId": "CT0011",
+      "screwSpecId": "LS0005",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0041",
+      "punchId": "CT0021",
+      "screwSpecId": "LS0028",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0042",
+      "punchId": "CT0004",
+      "screwSpecId": "LS0030",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0043",
+      "punchId": "CT0009",
+      "screwSpecId": "LS0011",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0044",
+      "punchId": "CT0014",
+      "screwSpecId": "LS0009",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0045",
+      "punchId": "CT0005",
+      "screwSpecId": "LS0010",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0046",
+      "punchId": "CT0002",
+      "screwSpecId": "LS0007",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0047",
+      "punchId": "CT0017",
+      "screwSpecId": "LS0008",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0048",
+      "punchId": "CT260809065423652",
+      "screwSpecId": "LS260809065314911",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0049",
+      "punchId": "CT260809070410474",
+      "screwSpecId": "LS260809070343532",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0050",
+      "punchId": "CT0008",
+      "screwSpecId": "LS260809070625795",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0052",
+      "punchId": "CT260809072542992",
+      "screwSpecId": "LS260809072440407",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0053",
+      "punchId": "CT0022",
+      "screwSpecId": "LS0041",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0054",
+      "punchId": "CT0023",
+      "screwSpecId": "LS0043",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0055",
+      "punchId": "CT0008",
+      "screwSpecId": "LS0044",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0056",
+      "punchId": "CT0025",
+      "screwSpecId": "LS0046",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0007",
+      "punchId": "CT0010",
+      "screwSpecId": "LS0002",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0037",
+      "punchId": "CT0005",
+      "screwSpecId": "LS0001",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0039",
+      "punchId": "CT0010",
+      "screwSpecId": "LS0003",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0059",
+      "punchId": "CT0010",
+      "screwSpecId": "LS0051",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0060",
+      "punchId": "CT0035",
+      "screwSpecId": "LS0053",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0061",
+      "punchId": "CT0036",
+      "screwSpecId": "LS0052",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0062",
+      "punchId": "CT0024",
+      "screwSpecId": "LS0019",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0063",
+      "punchId": "CT0037",
+      "screwSpecId": "LS0054",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0064",
+      "punchId": "CT0023",
+      "screwSpecId": "LS0055",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0065",
+      "punchId": "CT0024",
+      "screwSpecId": "LS0056",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0066",
+      "punchId": "CT0039",
+      "screwSpecId": "LS0020",
+      "isPrimary": false,
+      "remark": null
+    },
+    {
+      "id": "GL0067",
+      "punchId": "CT0030",
+      "screwSpecId": "LS0058",
+      "isPrimary": false,
+      "remark": null
+    }
+  ],
+  "punch_stock": [
+    {
+      "punchId": "CT0001",
+      "name": "7380 M5 T25 孔1.4",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0002",
+      "name": "7985 M3",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0003",
+      "name": "7985 M3 M=2.8",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0004",
+      "name": "D 字",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0005",
+      "name": "JMB M26",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0006",
+      "name": "JMB M30 包边",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0007",
+      "name": "JMB M50",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0008",
+      "name": "JMF M20",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0009",
+      "name": "JMF M30",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0010",
+      "name": "JMP M20",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0011",
+      "name": "JMP M26",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0012",
+      "name": "JMP M45",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0013",
+      "name": "JMP M50",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0014",
+      "name": "JMR M30",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0015",
+      "name": "JMT M40",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0016",
+      "name": "JMT M45",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0017",
+      "name": "JMT M60 D=14.5",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0018",
+      "name": "SNK 138 D=6.7",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0019",
+      "name": "JMR T10 D=5.5",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0020",
+      "name": "JMR T20 D=6.6",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0021",
+      "name": "V 字",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0022",
+      "name": "JMB M50 D=10.2 Q3.9",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0023",
+      "name": "JMP M40-5",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0024",
+      "name": "AMF #7",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    },
+    {
+      "punchId": "CT0025",
+      "name": "JMB M40",
+      "currentStock": "0",
+      "safetyStock": "0",
+      "status": "安全"
+    }
+  ],
+  "punch_info": [
+    {
+      "id": "CT0022",
+      "name": "JMB M50 D=10.2 Q3.9",
+      "spec": "18*18",
+      "material": null,
+      "safetyStock": "0",
+      "remark": null
+    },
+    {
+      "id": "CT0023",
+      "name": "JMP M40-5",
+      "spec": "18*18",
+      "material": null,
+      "safetyStock": "0",
+      "remark": null
+    },
+    {
+      "id": "CT0024",
+      "name": "AMF #7",
+      "spec": "14*15",
+      "material": null,
+      "safetyStock": "0",
+      "remark": null
+    },
+    {
+      "id": "CT0025",
+      "name": "JMB M40",
+      "spec": "14*15",
+      "material": null,
+      "safetyStock": "0",
+      "remark": null
+    },
+    {
+      "id": "CT0003",
+      "name": "7985 M3 M=2.8",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0004",
+      "name": "D 字",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0002",
+      "name": "7985 M3",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0001",
+      "name": "7380 M5 T25 孔1.4",
+      "spec": "14*25",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0005",
+      "name": "JMB M26",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0006",
+      "name": "JMB M30 包边",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0029",
+      "name": "JMP M30 T10",
+      "spec": "12*25",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0030",
+      "name": "JMF 0317",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0010",
+      "name": "JMP M20",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0008",
+      "name": "JMF M20",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0020",
+      "name": "JMR T20 D=6.6",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0013",
+      "name": "JMP M50",
+      "spec": "18*18",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0033",
+      "name": "JMB M45",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0015",
+      "name": "JMT M40",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0031",
+      "name": "JMP M40",
+      "spec": "18*18",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0014",
+      "name": "JMR M30",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0009",
+      "name": "JMF M30",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0034",
+      "name": "7985 M5 D=11",
+      "spec": "18*18",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0032",
+      "name": "JMP M50",
+      "spec": "14*25",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0035",
+      "name": "JMP M35",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0037",
+      "name": "JMP M40 T20",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0038",
+      "name": "JMP M20-5",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0036",
+      "name": "JMF M30 A122 M=3.7",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0011",
+      "name": "JMP M26",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0012",
+      "name": "JMP M45",
+      "spec": "14*25",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0039",
+      "name": "JMP M45",
+      "spec": "18*18",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0017",
+      "name": "JMT M60 D=14.5",
+      "spec": "18*18",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0018",
+      "name": "SNK 138 D=6.7",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0016",
+      "name": "JMT M45",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0019",
+      "name": "JMR T10 D=5.5",
+      "spec": "12*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0021",
+      "name": "V 字",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0040",
+      "name": "JMF M20",
+      "spec": "12*25",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    },
+    {
+      "id": "CT0007",
+      "name": "JMB M50",
+      "spec": "14*15",
+      "material": "",
+      "safetyStock": "0",
+      "remark": ""
+    }
+  ],
+  "screw_spec": [
+    {
+      "id": "LS0040",
+      "name": "4.8 × 16",
+      "punch": "JMP M50",
+      "die": "M4.8-16*16 1/4 3.7",
+      "externalId": null
+    },
+    {
+      "id": "LS0016",
+      "name": "4 × 6",
+      "punch": "JMT M40",
+      "die": "M4-0.7",
+      "externalId": null
+    },
+    {
+      "id": "LS0015",
+      "name": "5 × 16",
+      "punch": "7380 M5 T25 孔1.4",
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0006",
+      "name": "3 × 10",
+      "punch": "7985 M3 M=2.8",
+      "die": null,
+      "externalId": "DMK-32-016-001/C0400145"
+    },
+    {
+      "id": "LS0039",
+      "name": "4.8 × 13",
+      "punch": "JMP M50",
+      "die": "M4.8-16*13束 1/4 3.7",
+      "externalId": null
+    },
+    {
+      "id": "LS0022",
+      "name": "2.9 × 16",
+      "punch": "7985 M3 M=2.8",
+      "die": "M2.9-24*16 003 2.3",
+      "externalId": ""
+    },
+    {
+      "id": "LS0035",
+      "name": "2.6 × 8",
+      "punch": "26P",
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0027",
+      "name": "2.2 × 8",
+      "punch": "JMF M20",
+      "die": "M2-32*7.7F 003 1.6",
+      "externalId": null
+    },
+    {
+      "id": "LS0012",
+      "name": "4.2 × 16",
+      "punch": "SNK 138 D=6.7",
+      "die": "M4.2-14*15.5 D/W",
+      "externalId": ""
+    },
+    {
+      "id": "LS0023",
+      "name": "4 × 8",
+      "punch": "无",
+      "die": "无",
+      "externalId": ""
+    },
+    {
+      "id": "LS0054",
+      "name": "4 × 14",
+      "punch": "JMP M40 T20",
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0036",
+      "name": "3 × 8",
+      "punch": "JMR M30 12*15",
+      "die": "M3-24*8割尾 003 2.35",
+      "externalId": ""
+    },
+    {
+      "id": "LS0013",
+      "name": "4.8 × 25",
+      "punch": "JMB M50",
+      "die": "M4.8-16B 1/4 3.7",
+      "externalId": "4.8*25F"
+    },
+    {
+      "id": "LS0037",
+      "name": "3.5 × 13",
+      "punch": "JMB M30 包边 14*15",
+      "die": "M3.5-18*13 3/16 2.75",
+      "externalId": ""
+    },
+    {
+      "id": "LS0038",
+      "name": "4.8 × 13",
+      "punch": "JMP M50 18*18",
+      "die": "M4.8-1.6*13 1/4 3.7",
+      "externalId": "311027"
+    },
+    {
+      "id": "LS0014",
+      "name": "4.8 × 18",
+      "punch": "JMB M50",
+      "die": "M4.8-16B",
+      "externalId": ""
+    },
+    {
+      "id": "LS0056",
+      "name": "99 × 99",
+      "punch": "AMF #7 14*15",
+      "die": "M99-18*99 3/16 3.22",
+      "externalId": ""
+    },
+    {
+      "id": "LS0005",
+      "name": "2.5 × 6",
+      "punch": "JMP M26 12*15",
+      "die": "",
+      "externalId": "C0400151"
+    },
+    {
+      "id": "LS0004",
+      "name": "2.5 × 10",
+      "punch": "JMP M26 12*15",
+      "die": "",
+      "externalId": "C0400150"
+    },
+    {
+      "id": "LS0059",
+      "name": "6 × 14 铆钉",
+      "punch": "无",
+      "die": "无",
+      "externalId": ""
+    },
+    {
+      "id": "LS0044",
+      "name": "2 × 4",
+      "punch": "JMF M20 12*15",
+      "die": "M2.0-40B 003 1.6",
+      "externalId": "DMK-DH1-01L-016-001"
+    },
+    {
+      "id": "LS0018",
+      "name": "4.2 × 10",
+      "punch": null,
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0017",
+      "name": "4.2 × 15",
+      "punch": null,
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0008",
+      "name": "5.5 × 13",
+      "punch": "JMT M60 D=14.5",
+      "die": "M5.5-16*13 1/4 4.4",
+      "externalId": null
+    },
+    {
+      "id": "LS0011",
+      "name": "3 × 10",
+      "punch": "JMF M30",
+      "die": "M3-24*10F 003 2.35",
+      "externalId": null
+    },
+    {
+      "id": "LS0034",
+      "name": "3.2 × 43.5",
+      "punch": "无",
+      "die": "无",
+      "externalId": "P620"
+    },
+    {
+      "id": "LS0031",
+      "name": "3.5 × 38",
+      "punch": "无",
+      "die": "无",
+      "externalId": "6390"
+    },
+    {
+      "id": "LS0028",
+      "name": "3.5 × 40.5",
+      "punch": "V 字",
+      "die": "无",
+      "externalId": "V 101"
+    },
+    {
+      "id": "LS0026",
+      "name": "3 × 6",
+      "punch": "JMR T10 D=5.5",
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0025",
+      "name": "4 × 22",
+      "punch": "JMR T20 D=6.6",
+      "die": "M4-0.7",
+      "externalId": null
+    },
+    {
+      "id": "LS0024",
+      "name": "4.2 × 13",
+      "punch": "JMR T20 D=6.6",
+      "die": "M4.2-18*13束",
+      "externalId": null
+    },
+    {
+      "id": "LS0042",
+      "name": "5 × 10",
+      "punch": "无",
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0043",
+      "name": "4.2 × 11",
+      "punch": "JMP M40-5",
+      "die": null,
+      "externalId": null
+    },
+    {
+      "id": "LS0029",
+      "name": "3.5 × 46",
+      "punch": "无",
+      "die": "无",
+      "externalId": "V 1"
+    },
+    {
+      "id": "LS0032",
+      "name": "3.8 × 34.4",
+      "punch": "无",
+      "die": "无",
+      "externalId": "913"
+    },
+    {
+      "id": "LS0046",
+      "name": "4 × 14",
+      "punch": "JMB M40 14*15",
+      "die": "M4-18B四爪 3/16 3.13",
+      "externalId": ""
+    },
+    {
+      "id": "LS0033",
+      "name": "3.5 × 46",
+      "punch": "无",
+      "die": "无",
+      "externalId": "N 1"
+    },
+    {
+      "id": "LS0055",
+      "name": "4 × 10",
+      "punch": "JMP M40-5 18*18",
+      "die": "M4-18*10",
+      "externalId": ""
+    },
+    {
+      "id": "LS0030",
+      "name": "3.5 × 44.4",
+      "punch": "D 字",
+      "die": "无",
+      "externalId": "D 932"
+    },
+    {
+      "id": "LS0009",
+      "name": "3 × 8",
+      "punch": "JMR M30 12*15",
+      "die": "M3-24*8割尾 003 2.35",
+      "externalId": ""
+    },
+    {
+      "id": "LS0010",
+      "name": "2.5 × 8",
+      "punch": "JMB M26 12*15",
+      "die": "M2.5-28*8 003 2",
+      "externalId": ""
+    },
+    {
+      "id": "LS0007",
+      "name": "2.5 × 23",
+      "punch": "7985 M3 12*15",
+      "die": "M2.5-1.1B 3/16 1.98",
+      "externalId": ""
+    },
+    {
+      "id": "LS0045",
+      "name": "2.9 × 10",
+      "punch": "",
+      "die": "M2.9-1.1*10 003 2.3",
+      "externalId": ""
+    },
+    {
+      "id": "LS0041",
+      "name": "4.2 × 11",
+      "punch": "JMB M50 D=10.2 Q3.9 18*18",
+      "die": "",
+      "externalId": ""
+    },
+    {
+      "id": "LS0057",
+      "name": "4.8 × 16",
+      "punch": "",
+      "die": "M4.8-16*16 1/4 3.7",
+      "externalId": ""
+    },
+    {
+      "id": "LS0021",
+      "name": "4.2 × 13",
+      "punch": "JMT M45 14*15",
+      "die": "M4.2-18*13 3/16 3.35",
+      "externalId": ""
+    },
+    {
+      "id": "LS0020",
+      "name": "4.2 × 13",
+      "punch": "JMP M45 14*25, JMP M45 18*18",
+      "die": "M4.2-18*13 3/16 3.35",
+      "externalId": ""
+    },
+    {
+      "id": "LS0060",
+      "name": "6 × 16 点焊",
+      "punch": "",
+      "die": "",
+      "externalId": ""
+    },
+    {
+      "id": "LS0051",
+      "name": "2 × 6",
+      "punch": "JMP M20 12*15",
+      "die": "M2-0.7 003 1.7",
+      "externalId": "DMK-S202-05E-016-001"
+    },
+    {
+      "id": "LS0019",
+      "name": "4.2 × 12",
+      "punch": "AMF #7 14*15",
+      "die": "M4.2-18*13F 3/16 3.22",
+      "externalId": ""
+    },
+    {
+      "id": "LS0002",
+      "name": "2 × 8",
+      "punch": "JMP M20 12*15",
+      "die": "",
+      "externalId": "DMK-LF320-009-016-001/C0400161"
+    },
+    {
+      "id": "LS0058",
+      "name": "1.75 × 3.5",
+      "punch": "JMF 0317 12*15",
+      "die": "",
+      "externalId": "C0400288"
+    },
+    {
+      "id": "LS0003",
+      "name": "2 × 5",
+      "punch": "JMP M20 12*15",
+      "die": "",
+      "externalId": "C0400209"
+    },
+    {
+      "id": "LS0053",
+      "name": "3 × 12",
+      "punch": "JMP M35",
+      "die": "M3-24*12",
+      "externalId": ""
+    },
+    {
+      "id": "LS0052",
+      "name": "3 × 7.5",
+      "punch": "JMF M30 M=3.7",
+      "die": "M3-24*12",
+      "externalId": ""
+    },
+    {
+      "id": "LS0001",
+      "name": "2.6 × 12",
+      "punch": "JMB M26 12*15",
+      "die": "M2.6-28*11.8束 003 2.07",
+      "externalId": "DMK-J36R-77A-016-001/C0400894"
+    }
+  ]
+}

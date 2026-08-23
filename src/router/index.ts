@@ -63,6 +63,11 @@ const router = createRouter({
       redirect: '/configuration-management'
     },
     {
+      path: '/profile',
+      name: 'Profile',
+      component: () => import('../views/Profile.vue')
+    },
+    {
       path: '/settings',
       name: 'DataBackup',
       component: () => import('../views/DataBackup.vue')
@@ -80,14 +85,21 @@ const router = createRouter({
   ]
 })
 
-// 路由权限（暂不做页面级拦截，采用最轻量方案）：
-// 未登录时可访问所有业务页面（本地数据为主），仅在触达云端同步功能时提示登录。
-// 这里仅处理一个特例：已登录用户访问 /login 时直接回到首页，避免重复登录。
+// 路由权限（最轻量方案）：
+// 未登录时默认进入登录页；用户可点“先不登录”进入本地模式（本次会话放行）；
+// 已登录用户访问 /login 时直接回到首页，避免重复登录。
 router.beforeEach(async (to) => {
-  const { loggedIn, init } = useAuthSession()
+  const { loggedIn, init, isConfirmedLoggedOut, skipped } = useAuthSession()
   await init()
-  if (to.path === '/login' && loggedIn.value) {
-    return { path: '/' }
+  if (to.path === '/login') {
+    // 已登录还访问登录页 → 回首页
+    if (loggedIn.value) return { path: '/' }
+    return true
+  }
+  // 已确认未登录 → 强制进入登录页；若用户已选择跳过则放行
+  if (isConfirmedLoggedOut()) {
+    if (skipped.value) return true
+    return { path: '/login' }
   }
   return true
 })

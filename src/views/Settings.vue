@@ -3,6 +3,26 @@
     <t-card class="settings-card">
       <template #header>
         <div class="card-header">
+          <t-icon name="system-update" />
+          <span>软件更新</span>
+        </div>
+      </template>
+      <div class="action-group">
+        <div class="action-buttons">
+          <t-button theme="primary" :loading="checkingUpdate" @click="handleCheckUpdate">
+            <template #icon><t-icon name="refresh" /></template>
+            检查更新
+          </t-button>
+        </div>
+        <div class="action-desc">
+          <p>点击检查是否有新版本可用。发现新版本后可自动下载并安装（桌面版安装包已签名校验）。</p>
+        </div>
+      </div>
+    </t-card>
+
+    <t-card class="settings-card">
+      <template #header>
+        <div class="card-header">
           <t-icon name="upload" />
           <span>数据导入导出</span>
         </div>
@@ -302,8 +322,24 @@ import {
   type WebDavRemoteStatus,
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
+import { checkAndPrompt } from '../composables/useUpdater'
 
 
+const checkingUpdate = ref(false)
+
+async function handleCheckUpdate() {
+  checkingUpdate.value = true
+  try {
+    const hasUpdate = await checkAndPrompt(false)
+    if (!hasUpdate) {
+      MessagePlugin.info('当前已是最新版本')
+    }
+  } catch (error) {
+    showDetailedError('检查更新', error)
+  } finally {
+    checkingUpdate.value = false
+  }
+}
 
 const exportGroups = EXPORT_GROUPS
 const exportingGroup = ref('')

@@ -28,5 +28,19 @@ if (Test-Path $devFile) {
     Write-Warning ".dev 不存在，内置 Supabase key 将为空（需在设置页手动配置）"
 }
 
+# Tauri updater 签名私钥：只从本地 src-tauri/updater.key 读取并注入构建环境变量
+# （不落源码/命令历史；该文件已 gitignore，泄露私钥将导致更新校验失效）。
+$updaterKey = Join-Path $PSScriptRoot "src-tauri\updater.key"
+if (Test-Path $updaterKey) {
+    [System.Environment]::SetEnvironmentVariable(
+        "TAURI_SIGNING_PRIVATE_KEY",
+        [System.IO.File]::ReadAllText($updaterKey).Trim(),
+        "Process"
+    )
+    Write-Output "[build] 注入 TAURI_SIGNING_PRIVATE_KEY（updater 签名）"
+} else {
+    Write-Warning "未找到 src-tauri/updater.key，安装包将不带 updater 签名（自动更新不可用）"
+}
+
 Set-Location $PSScriptRoot
 npm run build:app
