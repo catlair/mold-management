@@ -604,6 +604,16 @@ export interface SupabaseOutboxRetryResult {
   remain: number
 }
 
+export interface SupabaseLoginResult {
+  success: boolean
+  email: string
+}
+
+export interface SupabaseSessionView {
+  logged_in: boolean
+  email: string | null
+}
+
 // Supabase 双写同步 API（云端真源，本地为副本）
 export const supabaseApi = isTauri()
   ? {
@@ -614,6 +624,10 @@ export const supabaseApi = isTauri()
       pull: () => invoke<SupabasePullResult>('pull_supabase_now'),
       getOutboxStatus: () => invoke<SupabaseOutboxStatus>('get_sync_outbox_status'),
       retryOutbox: () => invoke<SupabaseOutboxRetryResult>('retry_sync_outbox'),
+      login: (username: string, password: string) =>
+        invoke<SupabaseLoginResult>('login_supabase', { username, password }),
+      getSession: () => invoke<SupabaseSessionView>('get_supabase_session'),
+      logout: () => invoke<{ success: boolean }>('logout_supabase'),
     }
   : {
       getConfig: async (): Promise<SupabaseConfigView> => ({
@@ -632,6 +646,13 @@ export const supabaseApi = isTauri()
       retryOutbox: async (): Promise<SupabaseOutboxRetryResult> => ({
         success: true, sent: 0, remain: 0,
       }),
+      login: async (): Promise<SupabaseLoginResult> => ({
+        success: true, email: 'mock@mold.local',
+      }),
+      getSession: async (): Promise<SupabaseSessionView> => ({
+        logged_in: true, email: 'mock@mold.local',
+      }),
+      logout: async () => ({ success: true }),
     }
 
 // 配置 API（浏览器预览模式返回 mock）

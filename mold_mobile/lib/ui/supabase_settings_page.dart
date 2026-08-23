@@ -22,12 +22,12 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
   String? _status;
 
   Future<void> _test() async {
-    if (AuthService.instance.isWeb && !AuthService.instance.isLoggedIn) {
+    if (!AuthService.instance.isLoggedIn) {
       setState(() => _status = '请先在「更多 → 账号」登录后使用');
       return;
     }
-    if (!supabaseConfigured && !AuthService.instance.isWeb) {
-      setState(() => _status = '未内置云端配置：请使用 build_apk.ps1 注入 SUPABASE_URL / SUPABASE_KEY 后打包');
+    if (!supabaseConfigured) {
+      setState(() => _status = '未内置云端配置：请使用 build_apk.ps1 / build_pwa.ps1 注入 SUPABASE_URL / SUPABASE_ANON_KEY 后打包');
       return;
     }
     setState(() {
@@ -46,12 +46,12 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
   }
 
   Future<void> _sync() async {
-    if (AuthService.instance.isWeb && !AuthService.instance.isLoggedIn) {
+    if (!AuthService.instance.isLoggedIn) {
       setState(() => _status = '请先在「更多 → 账号」登录后使用');
       return;
     }
-    if (!supabaseConfigured && !AuthService.instance.isWeb) {
-      setState(() => _status = '未内置云端配置：请使用 build_apk.ps1 注入 SUPABASE_URL / SUPABASE_KEY 后打包');
+    if (!supabaseConfigured) {
+      setState(() => _status = '未内置云端配置：请使用 build_apk.ps1 / build_pwa.ps1 注入 SUPABASE_URL / SUPABASE_ANON_KEY 后打包');
       return;
     }
     setState(() => _syncing = true);
@@ -98,10 +98,8 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
             ),
           ),
           _infoTile('云端地址', kBuiltInSupabaseUrl),
-          if (isWeb) ...[
-            const SizedBox(height: 8),
-            _infoTile('登录状态', loggedIn ? '已登录（${AuthService.instance.currentUserLabel}）' : '未登录'),
-          ],
+          const SizedBox(height: 8),
+          _infoTile('登录状态', loggedIn ? '已登录（${AuthService.instance.currentUserLabel}）' : '未登录'),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _testing ? null : _test,

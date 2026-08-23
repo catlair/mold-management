@@ -13,9 +13,11 @@ if (Test-Path $devFile) {
         if ($_ -match '^\s*([A-Z_]+)=(.*)\s*$') {
             $k = $Matches[1]
             $v = $Matches[2]
-            # 2026-08-22 鉴权迁移后：优先注入 publishable key + Auth 固定账号（authenticated 角色，受 RLS 约束）；
-          # SECRET_KEY 仅作旧变量兼容（builtin 配置在 publishable 缺失时回退它）
-          $injectKeys = @("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_AUTH_EMAIL", "SUPABASE_AUTH_PASSWORD", "SUPABASE_SECRET_KEY")
+            # 2026-08-22 鉴权迁移 + 2026-08-23 安全加固：
+          # 只注入 publishable key（员工账号登录，authenticated 角色受 RLS 约束）。
+          # 安全：绝不注入 SUPABASE_SECRET_KEY（service_role）——避免 secret key 编入二进制，
+          # 防止软件泄露后有人提取 key 绕过 RLS 完全操作云端数据库。
+          $injectKeys = @("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_AUTH_EMAIL", "SUPABASE_AUTH_PASSWORD")
           if ($injectKeys -contains $k) {
                 [System.Environment]::SetEnvironmentVariable($k, $v, "Process")
                 Write-Output "[build] 注入 $k"

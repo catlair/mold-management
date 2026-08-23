@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../services/auth_service.dart';
 import '../services/error_log.dart';
 import '../services/pwa_install_service.dart';
+import '../services/supabase_config.dart';
 import '../services/sync_service.dart';
 import 'login_page.dart';
 import '../main.dart' show HomeShell;
@@ -51,11 +52,9 @@ class _MorePageState extends State<MorePage> {
   }
 
   Future<void> _refresh() async {
-    final s = await SyncService.instance.loadSupabaseCredential();
-    if (!mounted) return;
+    // 全平台（APK/PWA）云端配置经构建注入（anon key + 员工登录），视为已配置。
     setState(() {
-      // Web（PWA）端云端配置经构建注入（anon key），无需 shared_preferences 存储，视为已配置。
-      _supabaseConfigured = s != null || AuthService.instance.isWeb;
+      _supabaseConfigured = supabaseConfigured;
     });
   }
 
@@ -67,51 +66,48 @@ class _MorePageState extends State<MorePage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
         children: [
-          // PWA（Web 端）登录状态与退出登录入口
-          if (AuthService.instance.isWeb) ...[
-            _section('账号'),
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.account_circle_outlined, color: kPrimary),
-                title: Text('当前账号',
-                    style: TextStyle(
-                        color: kText, fontWeight: FontWeight.w500)),
-                subtitle: Text(
-                  AuthService.instance.isLoggedIn
-                      ? AuthService.instance.currentUserLabel
-                      : '未登录',
-                  style: TextStyle(color: kTextDim, fontSize: 12),
-                ),
-                trailing: AuthService.instance.isLoggedIn
-                    ? TextButton(
-                        onPressed: () async {
-                          await AuthService.instance.logout();
-                          if (!context.mounted) return;
-                          // 返回登录页（重新鉴权）；登录成功后重建主界面
-                          final nav = Navigator.of(context);
-                          await nav.pushAndRemoveUntil(
-                            MaterialPageRoute(
-                              builder: (_) => LoginPage(
-                                onLoginSuccess: () {
-                                  nav.pushAndRemoveUntil(
-                                    MaterialPageRoute(
-                                      builder: (_) => const HomeShell(),
-                                    ),
-                                    (route) => false,
-                                  );
-                                },
-                              ),
-                            ),
-                            (route) => false,
-                          );
-                        },
-                        child: const Text('退出登录'),
-                      )
-                    : null,
+          // APK/PWA 全平台登录状态与退出登录入口
+          _section('账号'),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.account_circle_outlined, color: kPrimary),
+              title: Text('当前账号',
+                  style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+              subtitle: Text(
+                AuthService.instance.isLoggedIn
+                    ? AuthService.instance.currentUserLabel
+                    : '未登录',
+                style: TextStyle(color: kTextDim, fontSize: 12),
               ),
+              trailing: AuthService.instance.isLoggedIn
+                  ? TextButton(
+                      onPressed: () async {
+                        await AuthService.instance.logout();
+                        if (!context.mounted) return;
+                        // 返回登录页（重新鉴权）；登录成功后重建主界面
+                        final nav = Navigator.of(context);
+                        await nav.pushAndRemoveUntil(
+                          MaterialPageRoute(
+                            builder: (_) => LoginPage(
+                              onLoginSuccess: () {
+                                nav.pushAndRemoveUntil(
+                                  MaterialPageRoute(
+                                    builder: (_) => const HomeShell(),
+                                  ),
+                                  (route) => false,
+                                );
+                              },
+                            ),
+                          ),
+                          (route) => false,
+                        );
+                      },
+                      child: const Text('退出登录'),
+                    )
+                  : null,
             ),
-            const SizedBox(height: 16),
-          ],
+          ),
+          const SizedBox(height: 16),
           _section('设置'),
           Card(
             child: Column(

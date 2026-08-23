@@ -63,7 +63,7 @@
         </ConfigurableTable>
         <ConfigurableTable field="wireMaterial" title="线材" width="100" sortable />
         <ConfigurableTable field="plating" title="电镀" width="120" sortable :filters="platingFilters" :filter-method="exactFilter" />
-        <ConfigurableTable field="customer" title="客户名" width="120" sortable />
+        <ConfigurableTable field="customer" title="客户名" width="120" sortable :filters="customerFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="externalId" title="外部ID" width="120" sortable />
         <ConfigurableTable field="remark" title="备注" width="140" />
         <ConfigurableTable title="附件" width="100" align="center">
@@ -562,6 +562,8 @@ const threadTypeFilters = computed(() => buildFilters(tableData.value, 'threadTy
 // 历史客户名（去重，供选择）
 const customerOptions = computed(() => [...new Set(tableData.value.map(item => item.customer).filter((value): value is string => !!value && value.trim() !== ''))])
 const platingFilters = computed(() => buildFilters(tableData.value, 'plating'))
+// 客户名筛选（与头型/牙型/电镀一致：列头下拉精确筛选）
+const customerFilters = computed(() => buildFilters(tableData.value, 'customer'))
 
 const form = ref<any>({
   id: '', customer: '', externalId: '', name: '', headType: '',

@@ -19,19 +19,22 @@ foreach ($line in Get-Content $dev) {
 }
 
 $url = $env["SUPABASE_URL"]
-# 构建用 secret key（移动端内部客户端）
-$key = $env["SUPABASE_SECRET_KEY"]
+# 构建用 anon/publishable key（APK/PWA 全平台统一走员工账号登录）
+$key = $env["SUPABASE_PUBLISHABLE_KEY"]
 if (-not $url -or -not $key) {
-    Write-Error ".dev 中缺少 SUPABASE_URL / SUPABASE_SECRET_KEY"
+    Write-Error ".dev 中缺少 SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY"
     exit 1
 }
 
 Write-Host "从 .dev 注入 Supabase 配置（key 不落源码/命令历史）..."
 
+# 确保在 mold_mobile 目录下执行（flutter 命令要求项目根）
+Set-Location $PSScriptRoot
+
 $flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
 $args = @("build", "apk", "--release",
           "--dart-define=SUPABASE_URL=$url",
-          "--dart-define=SUPABASE_KEY=$key")
+          "--dart-define=SUPABASE_ANON_KEY=$key")
 
 $vLine = Select-String -Path "C:/Users/Administrator/mold-management/mold_mobile/pubspec.yaml" -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
 if ($vLine) {

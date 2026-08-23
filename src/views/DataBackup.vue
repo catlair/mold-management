@@ -203,6 +203,30 @@
         :close-btn="false"
         class="webdav-alert"
       />
+      <div class="auth-status-row">
+        <t-tag :theme="loggedIn ? 'success' : 'default'" size="medium">
+          {{ loggedIn ? `已登录：${email}` : '未登录（仅本地数据可用，云端同步已暂停）' }}
+        </t-tag>
+        <t-button
+          v-if="loggedIn"
+          size="small"
+          theme="default"
+          variant="outline"
+          @click="handleLogout"
+        >
+          <template #icon><t-icon name="poweroff" /></template>
+          退出登录
+        </t-button>
+        <t-button
+          v-else
+          size="small"
+          theme="primary"
+          @click="goLogin"
+        >
+          <template #icon><t-icon name="login" /></template>
+          去登录
+        </t-button>
+      </div>
       <t-form label-width="118px" class="webdav-form">
         <t-form-item label="项目地址">
           <t-input v-model="supabaseForm.url" placeholder="https://xxxx.supabase.co" clearable />
@@ -266,6 +290,23 @@
       </div>
       <div class="action-desc">
         <p>双写模式：桌面端每次保存数据同时写入本地 SQLite 与云端 Supabase；云端不可用时本地写入不中断，恢复后自动补推。Service Key 保存在本地配置（.dev / 配置目录），不会暴露到公开客户端。</p>
+      </div>
+    </t-card>
+
+    <t-card class="settings-card">
+      <template #header>
+        <div class="card-header">
+          <t-icon name="delete" />
+          <span>删除权限</span>
+        </div>
+      </template>
+      <t-form label-width="160px" class="webdav-form">
+        <t-form-item label="允许删除入库/出库记录">
+          <t-switch v-model="allowDeleteEnabled" @change="handleAllowDeleteChange" />
+        </t-form-item>
+      </t-form>
+      <div class="action-desc">
+        <p>开启后，各物料页的入库记录与领用（出库）记录将显示删除按钮，可用于移除误录入的流水。此操作不可恢复，请谨慎使用。</p>
       </div>
     </t-card>
 
@@ -364,6 +405,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog, alertDialog } from '../utils/dialog'
 import { save, open } from '@tauri-apps/plugin-dialog'
@@ -373,6 +415,7 @@ import {
   backupApi,
   webdavApi,
   supabaseApi,
+  allowDeleteApi,
   EXPORT_GROUPS,
   type ExcelSheetInfo,
   type ExcelSheetSelection,
@@ -382,6 +425,7 @@ import {
   type SupabaseTestResult,
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
+import { useAuthSession } from '../composables/useAuthSession'
 
 
 
@@ -438,7 +482,52 @@ const supabaseTestResult = ref<SupabaseTestResult | null>(null)
 const supabasePending = ref(0)
 const supabaseRetrying = ref(false)
 
+// 登录会话状态：未登录时本地数据可用，云端同步受限（提示登录）。
+const router = useRouter()
+const authSession = useAuthSession()
+const { loggedIn, email } = authSession
+
+function requireLogin(): boolean {
+  if (authSession.loggedIn.value) return true
+  MessagePlugin.warning('请先登录后使用云端同步功能')
+  router.push('/login')
+  return false
+}
+
+function goLogin() {
+  router.push('/login')
+}
+
+async function handleLogout() {
+  try {
+    await authSession.logout()
+    MessagePlugin.success('已退出登录，云端同步暂停')
+  } catch (error) {
+    showDetailedError('退出登录', error)
+  }
+}
+
+// 删除权限开关（允许删除入库/出库记录）
+const allowDeleteEnabled = ref(false)
+async function loadAllowDelete() {
+  try {
+    allowDeleteEnabled.value = await allowDeleteApi.get()
+  } catch (error) {
+    showDetailedError('加载删除权限配置', error)
+  }
+}
+async function handleAllowDeleteChange(value: boolean) {
+  try {
+    await allowDeleteApi.set(value)
+    MessagePlugin.success(value ? '已开启入库/出库记录删除' : '已关闭入库/出库记录删除')
+  } catch (error) {
+    allowDeleteEnabled.value = !value
+    showDetailedError('保存删除权限配置', error)
+  }
+}
+
 onMounted(async () => {
+  await authSession.init()
   try {
     const result = await settingsApi.getDataPath()
     dataPath.value = result as string
@@ -450,6 +539,7 @@ onMounted(async () => {
   await loadWebdavConfig()
   await loadSupabaseConfig()
   await loadSupabaseOutbox()
+  await loadAllowDelete()
 })
 
 async function loadSupabaseConfig() {
@@ -472,6 +562,7 @@ async function loadSupabaseOutbox() {
 }
 
 async function handleRetrySupabaseOutbox() {
+  if (!requireLogin()) return
   supabaseRetrying.value = true
   try {
     const result = await supabaseApi.retryOutbox()
@@ -509,6 +600,7 @@ async function handleSaveSupabase() {
 }
 
 async function handleTestSupabase() {
+  if (!requireLogin()) return
   supabaseTesting.value = true
   try {
     supabaseTestResult.value = await supabaseApi.testConnection()
@@ -526,6 +618,7 @@ async function handleTestSupabase() {
 }
 
 async function handlePullSupabase() {
+  if (!requireLogin()) return
   supabasePulling.value = true
   try {
     const result = await supabaseApi.pull()
@@ -932,6 +1025,16 @@ async function handleSelectPath() {
 </script>
 
 <style scoped>
+.auth-status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
 .settings-page {
   width: 100%;
   height: 100%;

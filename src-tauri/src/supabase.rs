@@ -5,11 +5,65 @@
 //! 云端不可用时本地写入照常，待恢复后补推（outbox 由调用方/后台任务累积）。
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chrono;
 use serde_json::{json, Value};
 use serde::{Deserialize, Serialize};
+
+/// 登录会话持久化文件内容（存配置目录，供重启后恢复登录，免重复输入）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionFile {
+    email: String,
+    access_token: String,
+    refresh_token: String,
+    expires_at_unix: Option<u64>,
+}
+
+/// 从会话文件恢复登录态（access_token 过期时由 auth_bearer 自动 refresh）。
+fn load_session(path: &Path) -> Option<AuthState> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let file: SessionFile = serde_json::from_str(&text).ok()?;
+    let remaining = file
+        .expires_at_unix
+        .and_then(|unix| unix.checked_sub(now_unix_secs()))
+        .and_then(|secs| {
+            std::time::Instant::now().checked_add(std::time::Duration::from_secs(secs))
+        });
+    Some(AuthState {
+        email: Some(file.email),
+        access_token: Some(file.access_token),
+        refresh_token: Some(file.refresh_token),
+        expires_at: remaining,
+    })
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 从 Supabase/GoTrue 错误响应体中提取用户可读错误信息。
+fn extract_auth_error(body: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<Value>(body) {
+        if let Some(msg) = value.get("msg").and_then(Value::as_str) {
+            return msg.to_string();
+        }
+        if let Some(msg) = value.get("error_description").and_then(Value::as_str) {
+            return msg.to_string();
+        }
+        if let Some(msg) = value.get("error").and_then(Value::as_str) {
+            return msg.to_string();
+        }
+        if let Some(msg) = value.get("message").and_then(Value::as_str) {
+            return msg.to_string();
+        }
+    }
+    "登录失败，请检查账号和密码".to_string()
+}
 
 /// 全局客户端单例（供 excel.rs 等写路径无侵入调用）。
 static GLOBAL: Mutex<Option<SupabaseClient>> = Mutex::new(None);
@@ -187,20 +241,23 @@ impl SupabaseConfig {
 
 /// 编译期内置的 Supabase 配置（build.rs 从环境变量注入，不提交 GitHub）。
 /// 用于内部版本开箱即用：用户未在设置页填写时自动启用内置配置。
+/// 仅提供 URL 与 publishable key；**不再内置 Auth 固定账号**——
+/// 登录必须由用户通过登录页输入员工账号（username@mold.local），
+/// 未登录时只能使用本地数据，云端同步自动跳过。
 pub fn builtin_default_config() -> SupabaseConfig {
-    // 优先 publishable key + Auth 固定账号（authenticated 角色，受 RLS 约束）；
-    // 未提供 publishable 时回退 service key（旁路 RLS，旧构建/自部署兼容）。
+    // 仅用 publishable key（配合登录后 JWT 走 authenticated 角色，受 RLS 约束）。
+    // 安全：不再回退/读取 SUPABASE_SECRET_KEY（service_role），该 key 若编入二进制，
+    // 拿到安装包即可提取并绕过 RLS 完全操作云端数据库。
     let api_key = option_env!("SUPABASE_PUBLISHABLE_KEY")
         .filter(|k| !k.trim().is_empty())
-        .or_else(|| option_env!("SUPABASE_SECRET_KEY"))
         .unwrap_or_default()
         .trim()
         .to_string();
     SupabaseConfig {
         url: option_env!("SUPABASE_URL").unwrap_or_default().trim().to_string(),
         service_key: api_key,
-        auth_email: option_env!("SUPABASE_AUTH_EMAIL").unwrap_or_default().trim().to_string(),
-        auth_password: option_env!("SUPABASE_AUTH_PASSWORD").unwrap_or_default().trim().to_string(),
+        auth_email: String::new(),
+        auth_password: String::new(),
     }
 }
 
@@ -214,26 +271,36 @@ struct Inner {
     config: Mutex<SupabaseConfig>,
     auth: Mutex<AuthState>,
     client: reqwest::blocking::Client,
+    /// 登录会话持久化文件路径（无则仅会话内登录，重启后需重新登录）。
+    session_path: Option<PathBuf>,
 }
 
 /// Supabase Auth 登录态（password grant 获取，过期前主动刷新）。
 #[derive(Default)]
 struct AuthState {
+    /// 登录员工邮箱（username@mold.local）。
+    email: Option<String>,
     access_token: Option<String>,
     refresh_token: Option<String>,
     expires_at: Option<std::time::Instant>,
 }
 
 impl SupabaseClient {
-    pub fn new(config: SupabaseConfig) -> Self {
+    /// 创建客户端；`session_path` 非空时尝试恢复上次登录会话（重启免登录）。
+    pub fn new(config: SupabaseConfig, session_path: Option<PathBuf>) -> Self {
+        let auth = session_path
+            .as_deref()
+            .and_then(load_session)
+            .unwrap_or_default();
         Self {
             inner: std::sync::Arc::new(Inner {
                 config: Mutex::new(config),
-                auth: Mutex::new(AuthState::default()),
+                auth: Mutex::new(auth),
                 client: reqwest::blocking::Client::builder()
                     .timeout(std::time::Duration::from_secs(20))
                     .build()
                     .unwrap_or_default(),
+                session_path,
             }),
         }
     }
@@ -276,51 +343,72 @@ impl SupabaseClient {
         h
     }
 
-    /// 取有效的登录 JWT：缓存未过期直接用；临近过期先 refresh_token，失败/无缓存走 password 登录。
-    /// 任何一步失败都返回 None（调用方回退 API Key 直连，错误由业务请求自行暴露并重试）。
+    /// 取有效的登录 JWT：缓存未过期直接用；临近过期先 refresh_token。
+    /// **不再使用编译期内置固定账号自动登录**：无有效会话（未登录）返回 None，
+    /// 调用方回退 API Key（publishable）直连，RLS 会拒绝业务数据访问，
+    /// 从而保证"未登录只能用本地数据"。
     /// 持锁发起网络请求：并发调用方在此排队，保证同一时刻只有一次登录/刷新。
     fn auth_bearer(&self) -> Option<String> {
-        let cfg = self.cfg();
-        if cfg.auth_email.is_empty() || cfg.auth_password.is_empty() {
+        let mut guard = self.inner.auth.lock().unwrap();
+        if guard.access_token.is_none() {
             return None;
         }
-        let mut guard = self.inner.auth.lock().unwrap();
         if let Some(expiry) = guard.expires_at {
             if std::time::Instant::now() + std::time::Duration::from_secs(120) < expiry {
                 return guard.access_token.clone();
             }
         }
         if let Some(refresh) = guard.refresh_token.clone() {
-            if let Some(token) = self.auth_grant("refresh_token", &cfg, &refresh) {
+            if let Some(token) = self.auth_grant_refresh(&refresh) {
                 *guard = token;
                 return guard.access_token.clone();
             }
         }
-        let password = cfg.auth_password.clone();
-        if let Some(token) = self.auth_grant("password", &cfg, &password) {
-            *guard = token;
-            return guard.access_token.clone();
-        }
         None
     }
 
-    /// GoTrue token endpoint（password / refresh_token grant）。
-    fn auth_grant(
-        &self,
-        grant_type: &str,
-        cfg: &SupabaseConfig,
-        secret: &str,
-    ) -> Option<AuthState> {
+    /// GoTrue token endpoint：员工账号登录（password grant）。失败返回可读错误信息。
+    fn auth_grant_password(&self, email: &str, password: &str) -> Result<AuthState, String> {
+        let cfg = self.cfg();
         let url = format!(
-            "{}/auth/v1/token?grant_type={}",
-            cfg.url.trim_end_matches('/'),
-            grant_type
+            "{}/auth/v1/token?grant_type=password",
+            cfg.url.trim_end_matches('/')
         );
-        let body = if grant_type == "password" {
-            json!({ "email": cfg.auth_email, "password": secret })
-        } else {
-            json!({ "refresh_token": secret })
-        };
+        let body = json!({ "email": email, "password": password });
+        let resp = self
+            .inner
+            .client
+            .post(url)
+            .header("apikey", cfg.service_key.trim())
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("无法连接云端认证服务: {}", e))?;
+        if !resp.status().is_success() {
+            eprintln!("[Supabase] 登录失败: HTTP {}", resp.status());
+            let body_text = resp.text().unwrap_or_default();
+            return Err(extract_auth_error(&body_text));
+        }
+        let value: Value = serde_json::from_str(&resp.text().map_err(|e| e.to_string())?)
+            .map_err(|e| format!("解析登录响应失败: {}", e))?;
+        let expires_in = value.get("expires_in").and_then(Value::as_u64).unwrap_or(3600);
+        Ok(AuthState {
+            email: Some(email.to_string()),
+            access_token: value.get("access_token").and_then(Value::as_str).map(String::from),
+            refresh_token: value.get("refresh_token").and_then(Value::as_str).map(String::from),
+            expires_at: std::time::Instant::now()
+                .checked_add(std::time::Duration::from_secs(expires_in)),
+        })
+    }
+
+    /// GoTrue token endpoint：refresh_token grant（刷新过期 JWT，保留原登录账号）。
+    fn auth_grant_refresh(&self, refresh_token: &str) -> Option<AuthState> {
+        let cfg = self.cfg();
+        let url = format!(
+            "{}/auth/v1/token?grant_type=refresh_token",
+            cfg.url.trim_end_matches('/')
+        );
+        let body = json!({ "refresh_token": refresh_token });
         let resp = self
             .inner
             .client
@@ -330,18 +418,58 @@ impl SupabaseClient {
             .body(body.to_string())
             .send()
             .ok()?;
-        if !self.ok(&resp) {
-            eprintln!("[Supabase] 登录/刷新失败（{}）: HTTP {}", grant_type, resp.status());
+        if !resp.status().is_success() {
+            eprintln!("[Supabase] 刷新登录态失败: HTTP {}", resp.status());
             return None;
         }
         let value: Value = serde_json::from_str(&resp.text().ok()?).ok()?;
         let expires_in = value.get("expires_in").and_then(Value::as_u64).unwrap_or(3600);
+        let email = self.inner.auth.lock().unwrap().email.clone();
         Some(AuthState {
+            email,
             access_token: value.get("access_token").and_then(Value::as_str).map(String::from),
             refresh_token: value.get("refresh_token").and_then(Value::as_str).map(String::from),
             expires_at: std::time::Instant::now()
                 .checked_add(std::time::Duration::from_secs(expires_in)),
         })
+    }
+
+    /// 员工账号登录：username 映射为 username@mold.local，走 Supabase Auth password grant。
+    /// 成功后保存登录态并持久化（重启后自动恢复），返回登录邮箱。
+    pub fn login(&self, username: &str, password: &str) -> Result<Value, String> {
+        let username = username.trim();
+        if username.is_empty() || password.is_empty() {
+            return Err("请输入账号和密码".to_string());
+        }
+        let email = format!("{}@mold.local", username);
+        let state = self.auth_grant_password(&email, password)?;
+        if state.access_token.is_none() {
+            return Err("登录成功但未获得访问令牌，请重试".to_string());
+        }
+        let email_saved = state.email.clone().unwrap_or(email);
+        *self.inner.auth.lock().unwrap() = state;
+        self.save_session(&email_saved);
+        Ok(json!({ "success": true, "email": email_saved }))
+    }
+
+    /// 当前登录会话状态（供前端判断是否需要登录）。
+    pub fn session(&self) -> Value {
+        let guard = self.inner.auth.lock().unwrap();
+        json!({
+            "logged_in": guard.access_token.is_some(),
+            "email": guard.email.clone(),
+        })
+    }
+
+    /// 是否已登录（有 access_token 即视为已登录；过期时 auth_bearer 会自动刷新）。
+    pub fn is_logged_in(&self) -> bool {
+        self.inner.auth.lock().unwrap().access_token.is_some()
+    }
+
+    /// 退出登录：清空内存登录态并删除持久化会话文件。
+    pub fn logout(&self) {
+        *self.inner.auth.lock().unwrap() = AuthState::default();
+        self.clear_session();
     }
 
     /// 响应检查：401 时丢弃缓存的登录令牌，下次请求自动重新登录（令牌被吊销/时钟偏移时自愈）。
@@ -350,6 +478,36 @@ impl SupabaseClient {
             *self.inner.auth.lock().unwrap() = AuthState::default();
         }
         resp.status().is_success()
+    }
+
+    /// 持久化当前登录会话到配置目录（重启后恢复，免重复登录）。
+    fn save_session(&self, email: &str) {
+        let Some(path) = &self.inner.session_path else {
+            return;
+        };
+        let guard = self.inner.auth.lock().unwrap();
+        let file = SessionFile {
+            email: email.to_string(),
+            access_token: guard.access_token.clone().unwrap_or_default(),
+            refresh_token: guard.refresh_token.clone().unwrap_or_default(),
+            expires_at_unix: guard.expires_at.and_then(|instant| {
+                let remaining = instant.checked_duration_since(std::time::Instant::now());
+                remaining.map(|d| now_unix_secs() + d.as_secs())
+            }),
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(&file) {
+            let _ = std::fs::write(path, text);
+        }
+    }
+
+    /// 删除持久化会话文件（退出登录）。
+    fn clear_session(&self) {
+        if let Some(path) = &self.inner.session_path {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     /// 推送单条 upsert（按主键合并，last-write-wins 由 updated_at 保证）。
@@ -1141,22 +1299,19 @@ fn url_encode(s: &str) -> String {
 mod auth_smoke_tests {
     use super::*;
 
-    /// 云端冒烟测试：验证「publishable key + Auth 固定账号」通路（authenticated 角色，受 RLS 约束）。
-    /// 需要编译期注入 SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY / SUPABASE_AUTH_EMAIL / SUPABASE_AUTH_PASSWORD，
+    /// 云端冒烟测试：验证「未登录（无 Auth 会话）时业务数据不可读」。
+    /// 内置固定账号已禁用，登录必须由用户提供员工账号（username@mold.local）。
+    /// 需要编译期注入 SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY，
     /// 默认 ignore，显式执行：cargo test auth_smoke -- --ignored
     #[test]
     #[ignore = "需要 .dev 编译期环境变量的云端真实请求"]
-    fn auth_smoke_authenticated_read_and_rpc() {
-        let client = SupabaseClient::new(builtin_default_config());
+    fn auth_smoke_anonymous_denied() {
+        let client = SupabaseClient::new(builtin_default_config(), None);
         assert!(client.is_configured(), "内置配置未注入（缺少编译期环境变量）");
-        assert!(!client.cfg().auth_email.is_empty(), "内置配置缺少 Auth 账号");
+        assert!(!client.is_logged_in(), "未登录状态下不应有会话");
 
-        // authenticated 角色才能读到业务数据（anon 角色下 RLS 返回空集）
+        // 未登录：anon 角色受 RLS 约束，业务表应读不到（空集或 403）。
         let rows = client.pull_table("螺丝规格表", None).expect("拉取螺丝规格表失败");
-        assert!(!rows.is_empty(), "螺丝规格表为空：未以 authenticated 角色读到数据（登录可能未生效）");
-
-        // next_id RPC（SECURITY DEFINER，验证 authenticated 可调用）
-        let id = client.next_id("agent_chat", "ZZ").expect("next_id 调用失败");
-        assert!(id.starts_with("ZZ"), "next_id 返回异常: {}", id);
+        assert!(rows.is_empty(), "未登录不应读到业务数据（RLS 应拦截 anon）");
     }
 }
