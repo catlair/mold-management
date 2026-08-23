@@ -3,7 +3,7 @@
 name: mold_mobile
 description: 螺丝生产工厂模具出入库管理（移动端）
 publish_to: "none"
-version: 0.2.0+5
+version: 0.2.1+6
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -41,6 +41,8 @@ dependencies:
   connectivity_plus: ^6.0.0
   # Web 平台 DOM / 浏览器 API（替代已弃用的 dart:html）
   web: ^1.1.1
+  # 检查更新：跳转浏览器下载新版本 APK
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

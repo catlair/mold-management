@@ -127,6 +127,7 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 |---|---|
 | Windows 安装包 | `src-tauri\target\release\bundle\nsis\螺丝管理_0.1.8_x64-setup.exe` |
 | Windows 绿色 exe | `src-tauri\target\release\mold-management.exe`（同样内嵌页面，可独立运行） |
+| Windows 签名文件 | `…_setup.exe.sig`（`createUpdaterArtifacts` 开启后由 `tauri build` 自动生成，供自动更新验签） |
 | macOS | `src-tauri\target\release\bundle\dmg\…dmg`（targets 含 dmg，需在 mac 上构建） |
 
 ### 发版前清单
@@ -135,6 +136,15 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 2. `build_desktop.ps1` 现注入 5 个 SUPABASE 变量（publishable 优先、secret 兼容回退），确认 `.dev` 值为最新。
 3. 跑一遍第 2 节的编译验证 + 冒烟测试。
 4. 装出来的包首次启动：自动写内置 Supabase 配置并替换 config.json 里可能残留的旧 service key（日志 `[Supabase] 使用编译期内置配置`）。
+5. **发布自动更新**（可选，但发版应做）：`powershell -ExecutionPolicy Bypass -File scripts\publish-update.ps1 -Notes "更新说明"`——自动生成 `update.json`/`mobile.json` 并把安装包+签名+清单+APK 上传到 Supabase Storage（公开 bucket `mold-updates`），经 `cy.thefish.icu/updates/` 反向代理 + CF 边缘缓存加速。传 `-ApkPath` 可指定移动端 APK 路径。
+
+> **自动更新签名**：`src-tauri/updater.key`（Tauri signer 私钥）本地生成、已 gitignore，`build_desktop.ps1` 会自动注入 `TAURI_SIGNING_PRIVATE_KEY` 使安装包带签名。**该私钥一旦泄露需重新生成密钥对并更新所有客户端公钥**。更新源故障时不影响应用正常使用（启动检测静默失败）。
+
+### 自动更新机制速览
+
+- 桌面端：启动后静默 GET `https://cy.thefish.icu/updates/update.json`（CF 反代 Supabase），发现新版本首次弹大对话框（含更新说明），「稍后」后同版本仅显示顶部小提示条；「设置 → 软件更新」可手动检查。
+- 移动端 APK：「更多 → 关于 → 检查更新」拉 `mobile.json` 比对版本，有新版弹窗引导跳转浏览器下载。
+- PWA：靠 Service Worker 缓存破冰自动更新，无额外开发。
 
 ---
 

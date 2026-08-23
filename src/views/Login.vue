@@ -52,6 +52,10 @@
         登 录
       </t-button>
 
+      <button class="login-skip" type="button" @click="handleSkip">
+        先不登录，进入本地模式
+      </button>
+
       <div class="login-footer">仅限内部员工使用 · 账号由管理员预置</div>
     </div>
   </div>
@@ -65,7 +69,7 @@ import { supabaseApi } from '../api'
 import { useAuthSession } from '../composables/useAuthSession'
 
 const router = useRouter()
-const { login } = useAuthSession()
+const { login, skipLogin } = useAuthSession()
 
 const username = ref('')
 const password = ref('')
@@ -94,6 +98,12 @@ async function handleLogin() {
   } catch {
     // 云端暂不可用时忽略，本地数据不受影响。
   }
+  router.push('/')
+}
+
+/** 先不登录：进入本地模式（仅本地数据可用，云端同步受限）。 */
+function handleSkip() {
+  skipLogin()
   router.push('/')
 }
 </script>
@@ -188,6 +198,22 @@ async function handleLogin() {
 .login-submit {
   width: 100%;
   margin-top: 20px;
+}
+
+.login-skip {
+  margin-top: 14px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12.5px;
+  color: var(--primary);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-skip:hover {
+  opacity: 0.8;
 }
 
 .login-footer {

@@ -6,6 +6,8 @@ import { supabaseApi } from '../api'
 const loggedIn = ref(false)
 const email = ref<string | null>(null)
 let initialized = false
+// 用户主动选择“先不登录”：一旦设置，本次会话内不再强制跳登录页。
+const skipped = ref(false)
 
 export function useAuthSession() {
   /** 从后端拉取最新会话状态（登录/退出/启动后恢复时调用）。 */
@@ -25,6 +27,16 @@ export function useAuthSession() {
     if (initialized) return
     initialized = true
     await refresh()
+  }
+
+  /** 是否已确定未登录（已向后端确认过一次会话状态）。 */
+  function isConfirmedLoggedOut() {
+    return initialized && !loggedIn.value
+  }
+
+  /** 用户主动选择“先不登录”：放行业务页面，本次会话不再强制跳转。 */
+  function skipLogin() {
+    skipped.value = true
   }
 
   /** 员工账号登录。返回 null 表示成功；失败返回错误信息（供页面就地提示）。 */
@@ -54,5 +66,5 @@ export function useAuthSession() {
     }
   }
 
-  return { loggedIn, email, init, refresh, login, logout }
+  return { loggedIn, email, init, refresh, login, logout, isConfirmedLoggedOut, skipLogin, skipped }
 }

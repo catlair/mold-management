@@ -4,6 +4,14 @@
 - **删除文件/临时文件必须用脚本**（`execute_command` 里 `rm -f 路径`），不要用 delete_file 工具（agent 会有问题）。用户 2026-08-21 明确要求。
 - **纯前端（Vue）改动只需 `npm run dev` 验证，不要跑 `build_desktop.ps1`**（那会触发 `npx tauri build` 含 Rust 编译，纯前端改动没必要）。只有改了 `src-tauri/*` 或 supabase SQL 才需全量 rebuild。用户 2026-08-22 明确。
 
+## 双端自动更新（2026-08-23 上线）
+- **架构**：更新文件存 Supabase Storage 公开 bucket `mold-updates`（持久源）→ 现有 CF Worker（cy.thefish.icu）`/updates/*` 反向代理 + Cache API 边缘缓存加速（**用户无 R2，不要再用 R2 方案**）。更新源 URL 一律 `https://cy.thefish.icu/updates/...`。
+- **桌面端**：tauri-plugin-updater（前端 @tauri-apps/plugin-updater）。签名私钥 `src-tauri/updater.key`（gitignore，公钥在 tauri.conf.json plugins.updater.pubkey）。生成命令：`node node_modules/@tauri-apps/cli/tauri.js signer generate -w src-tauri/updater.key --password ''`（npx 不可用）。build_desktop.ps1 自动注入 TAURI_SIGNING_PRIVATE_KEY。update.json endpoint=`https://cy.thefish.icu/updates/update.json`。
+- **PC 交互**：App.vue 启动静默 checkAndPrompt(true)；首次大弹窗（useUpdater.ts），点稍后 → localStorage `updater_dismissed_version` → 同版本后续只显示顶部小提示条（10s 自动收）；Settings.vue「软件更新」手动检查。非 Tauri 环境全静默。
+- **移动端 APK**：more_page.dart 关于卡片「检查更新」（仅 !kIsWeb），update_check_service.dart 拉 mobile.json + compareVersions（split('-')[0] 兼容 APP_VERSION=0.2.1-<hash>）。PWA 靠 Service Worker 缓存破冰自动更新，零改动。
+- **发布**：`scripts/publish-update.ps1`。关键坑：`.dev` 的新格式 `SUPABASE_SECRET_KEY`（sb_secret_ 前缀）**不能**作 Storage API Bearer（报 Invalid Compact JWS），发布脚本用 Management API `api-keys` 取 legacy `service_role` JWT 上传；bucket 用 database/query SQL 幂等创建。上传 json cacheControl=0，exe/apk=31536000。
+- **worker.js /updates 路由**：exe/apk 用 caches.default + cache.put 缓存（immutable），json 每次回源（no-cache），404 不下沉 SPA fallback。
+
 ## 业务数据格式（务必先看真实数据，禁止臆造前缀/格式）
 - **螺丝规格名称**格式：`{牙径} X {长度}[后缀]`，如 `4.2 X 13`、`2.6 x 12`、`3 X10`、`6390 3.5 X 38`。**无 M 前缀、无牙距**。乘号符号可为 `*`/`X`/`x`/`×`。`ScrewSpec.vue` 的 name placeholder 即 `如 4.2 X 13`。
 - **牙板名称**格式：`[M]{直径}[-{牙距}][*{长度}][后缀]`，M 与牙距/乘号均可省略。真实样例：`M3-24`、`M1.7-48*6`、`M4.2-18X16`、`M6-2.6*45F`、`M2.5-0.45B`、`M4.2-14*19 D/W`、`6*16点焊`（无 M、无牙距，仅 `{直径}*{长度}{后缀}`）、`ST4.2*45`（非 M）。
