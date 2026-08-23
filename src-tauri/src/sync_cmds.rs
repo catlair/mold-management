@@ -533,6 +533,15 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
     if !client.is_configured() {
         return;
     }
+    // 未登录（员工账号未登录）时跳过云端拉取：本地数据照常使用。
+    if !client.is_logged_in() {
+        eprintln!("未登录，跳过启动自动同步");
+        let _ = app.emit(
+            "sync-status",
+            json!({ "status": "skipped", "message": "未登录，已跳过云端同步" }),
+        );
+        return;
+    }
     // 通知前端：启动自动同步开始。
     let _ = app.emit(
         "sync-status",
@@ -601,4 +610,34 @@ pub(crate) fn get_sync_outbox_status(state: State<AppState>) -> Result<Value, St
     let conn = db::connect(&file_path)?;
     let pending = outbox::pending_count(&conn);
     Ok(json!({ "success": true, "pending": pending }))
+}
+
+
+/// 员工账号登录：username 映射为 username@mold.local，走 Supabase Auth password grant。
+/// 成功后登录态立即生效（云端同步恢复），前端随后可触发一次云端拉取补齐数据。
+#[tauri::command]
+pub(crate) async fn login_supabase(
+    state: State<'_, AppState>,
+    username: String,
+    password: String,
+) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    tauri::async_runtime::spawn_blocking(move || client.login(&username, &password))
+        .await
+        .map_err(|e| format!("执行登录失败: {}", e))?
+}
+
+
+/// 查询当前登录会话状态（logged_in / email），供前端判断是否已登录。
+#[tauri::command]
+pub(crate) fn get_supabase_session(state: State<AppState>) -> Value {
+    state.supabase_client.session()
+}
+
+
+/// 退出登录：清空内存与持久化会话，之后云端同步暂停（本地数据照常可用）。
+#[tauri::command]
+pub(crate) fn logout_supabase(state: State<AppState>) -> Result<Value, String> {
+    state.supabase_client.logout();
+    Ok(json!({ "success": true }))
 }

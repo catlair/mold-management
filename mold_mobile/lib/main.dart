@@ -103,7 +103,7 @@ class MoldMobileApp extends StatelessWidget {
   }
 }
 
-/// 入口门禁：Web（PWA）未登录时显示登录页，已登录/非 Web 直接进入主界面。
+/// 入口门禁：APK/PWA 全平台未登录时显示登录页，已登录直接进入主界面。
 class _RootGate extends StatefulWidget {
   const _RootGate();
 
@@ -124,7 +124,7 @@ class _RootGateState extends State<_RootGate> {
 
   /// URL 直连自动登录：地址栏带 ?u=账号&p=密码 时，无需进登录页直接登录。
   Future<void> _tryUrlAutoLogin() async {
-    // 已登录或非 Web（APK/桌面）无需处理
+    // 已登录或非 Web（APK 无 URL）无需处理
     if (_loggedIn || !AuthService.instance.isWeb) return;
     if (AuthService.instance.urlCredentials == null) return;
     setState(() => _autoLoggingIn = true);
@@ -149,7 +149,8 @@ class _RootGateState extends State<_RootGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (!AuthService.instance.isWeb || _loggedIn) {
+    // 全平台（APK/PWA）登录门禁：未登录一律显示登录页。
+    if (_loggedIn) {
       return const HomeShell();
     }
     if (_autoLoggingIn) {

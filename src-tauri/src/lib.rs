@@ -143,7 +143,12 @@ pub fn run() {
             eprintln!("[Supabase] 使用编译期内置配置（内部版本）");
         }
     }
-    let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone());
+    // 登录会话持久化文件与配置文件同目录（重启后自动恢复登录态）。
+    let session_path = config_path
+        .parent()
+        .map(|p| p.join("supabase_session.json"))
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join("supabase_session.json"));
+    let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone(), Some(session_path));
     supabase::init_global(supabase_client.clone());
     // 操作日志身份上下文：设备 ID 存 config 同目录（per-machine），云端写入用 Supabase。
     {
@@ -153,8 +158,11 @@ pub fn run() {
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         log::init_context(cfg_dir, Some(supabase_client.clone()));
     }
-    // 启动时重放上次云端推送失败的变更（outbox）。
-    if let Err(error) = outbox::retry_all(&data_path) {
+    // 启动时重放上次云端推送失败的变更（outbox）。未登录（员工账号未登录）时跳过，
+    // 待用户登录后由前端触发一次补推与拉取。
+    if !supabase_client.is_logged_in() {
+        eprintln!("未登录，跳过云端待推送队列重放（登录后自动补推）");
+    } else if let Err(error) = outbox::retry_all(&data_path) {
         eprintln!("重放云端待推送变更失败: {}", error);
     } else if let Ok(conn) = db::connect(&data_path) {
         let pending = outbox::pending_count(&conn);
@@ -239,6 +247,9 @@ pub fn run() {
             sync_cmds::pull_supabase_now,
             sync_cmds::retry_sync_outbox,
             sync_cmds::get_sync_outbox_status,
+            sync_cmds::login_supabase,
+            sync_cmds::get_supabase_session,
+            sync_cmds::logout_supabase,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

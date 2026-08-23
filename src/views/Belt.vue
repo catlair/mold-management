@@ -67,6 +67,11 @@
               <ConfigurableTable field="orderDate" title="入库时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="status" title="到货状态" width="16%" min-width="140" sortable :filters="STATUS_FILTERS" :filter-method="exactFilter" />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
+              <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
+                <template #default="{ row }">
+                  <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteOrder(row)">删除</t-button>
+                </template>
+              </ConfigurableTable>
             </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
@@ -100,6 +105,11 @@
               <ConfigurableTable field="quantity" title="使用数量" width="14%" min-width="120" sortable />
               <ConfigurableTable field="useDate" title="使用时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
+              <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
+                <template #default="{ row }">
+                  <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteUse(row)">删除</t-button>
+                </template>
+              </ConfigurableTable>
             </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
@@ -418,6 +428,32 @@ async function handleUseSubmit() {
       showDetailedError('添加皮带使用记录', error)
     }
   })
+}
+
+async function handleDeleteOrder(row: any) {
+  try {
+    await confirmDialog({ body: '确定删除此入库记录？' })
+    await beltOrderApi.remove(row.id)
+    MessagePlugin.success('删除成功')
+    loadData()
+  } catch (error) {
+    if (error !== 'cancel') {
+      showDetailedError('删除入库记录', error)
+    }
+  }
+}
+
+async function handleDeleteUse(row: any) {
+  try {
+    await confirmDialog({ body: '确定删除此领用记录？' })
+    await beltUseApi.remove(row.id)
+    MessagePlugin.success('删除成功')
+    loadData()
+  } catch (error) {
+    if (error !== 'cancel') {
+      showDetailedError('删除领用记录', error)
+    }
+  }
 }
 </script>
 

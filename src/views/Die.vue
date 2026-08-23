@@ -75,6 +75,11 @@
               <ConfigurableTable field="quantity" title="入库数量" width="16%" min-width="120" sortable />
               <ConfigurableTable field="orderDate" title="入库时间" width="24%" min-width="180" sortable />
               <ConfigurableTable field="remark" title="备注" width="28%" min-width="180" />
+              <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
+                <template #default="{ row }">
+                  <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteOrder(row)">删除</t-button>
+                </template>
+              </ConfigurableTable>
             </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
@@ -108,6 +113,11 @@
               <ConfigurableTable field="quantity" title="领用数量" width="14%" min-width="120" sortable />
               <ConfigurableTable field="useDate" title="领用时间" width="22%" min-width="180" sortable />
               <ConfigurableTable field="remark" title="备注" width="22%" min-width="180" />
+              <ConfigurableTable title="操作" :width="allowDelete ? 110 : 76" class-name="operation-column" header-class-name="operation-column">
+                <template #default="{ row }">
+                  <t-button size="small" variant="text" theme="danger" v-if="allowDelete" @click="handleDeleteUse(row)">删除</t-button>
+                </template>
+              </ConfigurableTable>
             </ConfigurableTTable>
           </div>
           <div class="record-pagination-bar">
@@ -704,6 +714,32 @@ async function handleDeleteLink(row: any) {
   } catch (error) {
     if (error !== 'cancel') {
       showDetailedError('删除牙板螺丝规格关联', error)
+    }
+  }
+}
+
+async function handleDeleteOrder(row: any) {
+  try {
+    await confirmDialog({ body: '确定删除此入库记录？' })
+    await dieOrderApi.remove(row.id)
+    MessagePlugin.success('删除成功')
+    loadData()
+  } catch (error) {
+    if (error !== 'cancel') {
+      showDetailedError('删除牙板入库记录', error)
+    }
+  }
+}
+
+async function handleDeleteUse(row: any) {
+  try {
+    await confirmDialog({ body: '确定删除此领用记录？' })
+    await dieUseApi.remove(row.id)
+    MessagePlugin.success('删除成功')
+    loadData()
+  } catch (error) {
+    if (error !== 'cancel') {
+      showDetailedError('删除牙板领用记录', error)
     }
   }
 }

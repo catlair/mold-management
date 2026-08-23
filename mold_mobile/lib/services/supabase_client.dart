@@ -3,11 +3,9 @@
 /// 移动端通过官方 SDK + key 读取云端（与桌面端双写同一真源），
 /// 拉取结果写入本地 SQLite 供只读浏览；本地保留副本（云端不可用时可离线查看）。
 ///
-/// PWA（Web）安全加固分流：Web 端用 anon key + Supabase Auth（登录后带 JWT），
-/// 非 Web 端沿用 secret key 直连现状。
+/// 全平台（APK/PWA）统一：anon key 初始化 + 员工账号登录（登录后带 JWT，受 RLS 约束）。
 library;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart' hide SupabaseClient;
 
 import 'connectivity_service.dart';
@@ -68,10 +66,9 @@ class SupabaseClient {
 
   String get _url => credential.url.trim().replaceAll(RegExp(r'/+$'), '');
 
-  /// Web（PWA）用 anon key（build_pwa.ps1 注入），非 Web 用 secret key 现状。
-  String get _key => kIsWeb
-      ? const String.fromEnvironment('SUPABASE_ANON_KEY').trim()
-      : credential.secretKey.trim();
+  /// 全平台（APK/PWA）统一用 anon/publishable key 初始化 + 员工账号登录
+  /// （supabase_flutter 的 Supabase.initialize 拒绝 secret key）。
+  String get _key => const String.fromEnvironment('SUPABASE_ANON_KEY').trim();
 
   /// 初始化官方 SDK（全局单例，已初始化则复用）。
   Future<void> ensureInitialized() async {
