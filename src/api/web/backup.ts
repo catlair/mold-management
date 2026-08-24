@@ -1,0 +1,70 @@
+// Web 版备份降级：桌面端完整备份（ZIP 数据包）依赖文件系统，浏览器用 IndexedDB 快照替代。
+// 提供「导出当前全部业务数据为 JSON」与「从 JSON 恢复」，供 DataBackup 页在 Web 端使用。
+import { webGetAll, webTableEn } from './crud'
+
+export interface WebBackupData {
+  app: 'mold-management'
+  version: string
+  exportedAt: string
+  tables: Record<string, unknown[]>
+}
+
+/** 导出全部业务表数据为 JSON（不含附件二进制）。 */
+export async function webExportBackup(): Promise<WebBackupData> {
+  const tables: Record<string, unknown[]> = {}
+  for (const [cn, en] of Object.entries(webTableEn)) {
+    try {
+      tables[cn] = await webGetAll(cn)
+    } catch {
+      tables[cn] = []
+    }
+    void en
+  }
+  return {
+    app: 'mold-management',
+    version: '0.2.1',
+    exportedAt: new Date().toISOString(),
+    tables,
+  }
+}
+
+/** 解析备份 JSON 文件（返回结构化数据供恢复）。 */
+export function webParseBackup(file: File): Promise<WebBackupData> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result)) as WebBackupData
+        if (data?.app !== 'mold-management' || !data?.tables) {
+          reject(new Error('不是有效的备份文件'))
+          return
+        }
+        resolve(data)
+      } catch (e) {
+        reject(e)
+      }
+    }
+    reader.onerror = () => reject(new Error('读取备份文件失败'))
+    reader.readAsText(file)
+  })
+}
+
+/** 从备份数据恢复（upsert 到 Supabase，last-write-wins）。返回每表恢复条数。 */
+export async function webRestoreBackup(data: WebBackupData): Promise<Record<string, number>> {
+  const { getSupabase } = await import('./supabaseClient')
+  const summary: Record<string, number> = {}
+  for (const [cn, rows] of Object.entries(data.tables)) {
+    const en = webTableEn[cn]
+    if (!en || !Array.isArray(rows) || rows.length === 0) continue
+    // 分批 upsert（避免单请求过大）
+    for (let i = 0; i < rows.length; i += 200) {
+      const batch = rows.slice(i, i + 200).map((row) => ({
+        ...(row as Record<string, unknown>),
+        updated_at: new Date().toISOString(),
+      }))
+      await getSupabase().from(en).upsert(batch)
+    }
+    summary[cn] = rows.length
+  }
+  return summary
+}

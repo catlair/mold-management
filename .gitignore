@@ -75,6 +75,7 @@ generated-images/
 
 # Tencent Cloud EdgeOne
 .env
+.env.web
 .edgeone/*
 .tef_dist/*
 
@@ -84,4 +85,11 @@ _tmp_*
 
 # Flutter Web / Cloudflare 构建缓存
 mold_mobile/.wrangler/
+
+# PC Web 化：本地工具 / 构建产物 / 临时错误 / agent 计划
+.tools/
+build.err
+core/target/
+core/pkg/
+.codebuddy/plans/
   

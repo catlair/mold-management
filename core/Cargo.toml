@@ -1,0 +1,27 @@
+[package]
+name = "mold-core"
+version = "0.1.0"
+edition = "2021"
+description = "螺丝管理核心计算库（纯逻辑，无 IO）：同时供 Tauri 原生链接与 Web WASM 调用"
+
+# 本机 wasm-opt 与 wasm-pack 0.15 存在兼容问题（报 error validating input），
+# 禁用 wasm-opt 优化步骤（release profile 已带 opt-level=s/lto/strip，体积已优化）。
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+
+# Web（WASM）目标才启用 wasm-bindgen 的 JS 互操作。
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
