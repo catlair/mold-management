@@ -158,39 +158,50 @@ export async function webQueryWhere(
   return (data ?? []).map(normalizeRow)
 }
 
-// ========== 系统设置（system_settings 表） ==========
+// ========== 系统设置（浏览器本地存储实现，无需云端 system_settings 表） ==========
+// allow_delete / die_machine_types / punch_specs 等属于本机偏好配置，与 Tauri 端
+// 本地 SQLite 的 system_settings 等价——直接存浏览器 localStorage 即可，不依赖 Supabase。
+
+const SETTINGS_PREFIX = 'mold_system_'
+
+// 与 src-tauri/src/app_config.rs 的默认值保持一致，保证下拉初始非空。
+const WEB_SETTING_DEFAULTS: Record<string, string> = {
+  die_machine_types: JSON.stringify(['003', '3/16', '1/4', '6R']),
+  punch_specs: JSON.stringify(['12*15', '14*15', '18*18']),
+}
 
 export interface WebSystemSetting {
   key: string
   value: string
 }
 
-/** 读取单个系统设置（不存在返回 null）。 */
+/** 读取单个系统设置（不存在返回默认值或 null）。 */
 export async function webGetSetting(key: string): Promise<string | null> {
-  const { data, error } = await getSupabase()
-    .from('system_settings')
-    .select('value')
-    .eq('key', key)
-    .maybeSingle()
-  if (error) throw error
-  return data ? String(data.value ?? '') : null
+  try {
+    const stored = localStorage.getItem(SETTINGS_PREFIX + key)
+    if (stored !== null) return stored
+  } catch {
+    // 隐私模式 / 存储不可用时忽略，回退默认值
+  }
+  return WEB_SETTING_DEFAULTS[key] ?? null
 }
 
-/** 写入单个系统设置（upsert）。 */
+/** 写入单个系统设置（本地覆盖默认值）。 */
 export async function webSetSetting(key: string, value: string): Promise<void> {
-  const { error } = await getSupabase().from('system_settings').upsert(
-    { key, value, updated_at: new Date().toISOString() },
-    { onConflict: 'key' },
-  )
-  if (error) throw error
+  try {
+    localStorage.setItem(SETTINGS_PREFIX + key, value)
+  } catch {
+    // 忽略存储失败
+  }
 }
 
 /** 批量读取多个设置。 */
 export async function webGetSettings(keys: string[]): Promise<Record<string, string>> {
-  const { data, error } = await getSupabase().from('system_settings').select('key,value').in('key', keys)
-  if (error) throw error
   const out: Record<string, string> = {}
-  for (const row of data ?? []) out[row.key] = String(row.value ?? '')
+  for (const k of keys) {
+    const v = await webGetSetting(k)
+    if (v !== null) out[k] = v
+  }
   return out
 }
 
