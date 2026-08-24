@@ -95,6 +95,7 @@ export const pageTableCatalog: PageTableDefinition[] = [
         column('plating', '电镀', { defaultSortable: true, defaultFilterable: true }),
         column('customer', '客户名', { defaultSortable: true }),
         column('externalId', '外部ID', { defaultSortable: true }),
+        column('customerInventoryCode', '客户库存码', { defaultSortable: true }),
         column('remark', '备注'),
         column('附件', '附件', { canSort: false, canFilter: false }),
         operationColumn,

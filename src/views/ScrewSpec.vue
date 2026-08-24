@@ -65,6 +65,7 @@
         <ConfigurableTable field="plating" title="电镀" width="120" sortable :filters="platingFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="customer" title="客户名" width="120" sortable :filters="customerFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="externalId" title="外部ID" width="120" sortable />
+        <ConfigurableTable field="customerInventoryCode" title="客户库存码" width="120" sortable />
         <ConfigurableTable field="remark" title="备注" width="140" />
         <ConfigurableTable title="附件" width="100" align="center">
           <template #default="{ row }">
@@ -194,6 +195,11 @@
           <t-col :xs="12" :sm="4" :md="4" :lg="3">
             <t-form-item label="外部ID">
               <SpecInput v-model="form.externalId" placeholder="如 A-001" />
+            </t-form-item>
+          </t-col>
+          <t-col :xs="12" :sm="4" :md="4" :lg="3">
+            <t-form-item label="客户库存码">
+              <SpecInput v-model="form.customerInventoryCode" placeholder="客户方物料码（选填）" />
             </t-form-item>
           </t-col>
           <t-col :span="12">
@@ -566,7 +572,7 @@ const platingFilters = computed(() => buildFilters(tableData.value, 'plating'))
 const customerFilters = computed(() => buildFilters(tableData.value, 'customer'))
 
 const form = ref<any>({
-  id: '', customer: '', externalId: '', name: '', headType: '',
+  id: '', customer: '', externalId: '', customerInventoryCode: '', name: '', headType: '',
   punch: [], threadType: '', die: [], headSize: '', headHeight: '',
   length: '', threadDiameter: '', shankLength: '', wireMaterial: '', plating: '', remark: ''
 })
@@ -816,7 +822,7 @@ function handleAttachmentChanged(count: number) {
 function handleAdd() {
   isEdit.value = false
   form.value = {
-    id: '', customer: '', externalId: '', name: '', headType: '',
+    id: '', customer: '', externalId: '', customerInventoryCode: '', name: '', headType: '',
     punch: [], threadType: '', die: [], headSize: '', headHeight: '',
     length: '', threadDiameter: '', shankLength: '', wireMaterial: '', plating: '', remark: ''
   }

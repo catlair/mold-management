@@ -292,6 +292,7 @@ class _ScrewCard extends StatelessWidget {
     final fields = <(String, String)>[
       if (_s('customer').isNotEmpty) ('客户', _s('customer')),
       if (_s('externalId').isNotEmpty) ('外部ID', _s('externalId')),
+      if (_s('customerInventoryCode').isNotEmpty) ('客户库存码', _s('customerInventoryCode')),
       // 冲头/牙板始终显示：
       // '无'=不需要(以后不变)→"无需冲头/无需牙板"，避免"无"被误读为需要但未配置；
       // 空=未选择(以后会改)→"未选择"。

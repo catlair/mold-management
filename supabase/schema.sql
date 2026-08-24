@@ -105,6 +105,7 @@ create table if not exists public.screw_spec (
     "id"              text primary key,
     "customer"        text,
     "externalId"      text,
+    "customerInventoryCode" text,
     "name"            text,
     "headType"        text,
     "punch"           text,

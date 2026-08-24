@@ -22,6 +22,7 @@ class Tables {
     ColumnDef('内部ID', 'id'),
     ColumnDef('客户名', 'customer'),
     ColumnDef('外部ID', 'externalId'),
+    ColumnDef('客户库存码', 'customerInventoryCode'),
     ColumnDef('螺丝名称', 'name'),
     ColumnDef('螺丝头型', 'headType'),
     ColumnDef('冲头', 'punch'),

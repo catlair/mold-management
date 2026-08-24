@@ -64,7 +64,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
 
   /// 普通文本输入（键盘直接输入）。
   static const List<String> _plainTextKeys = [
-    'externalId', 'remark',
+    'externalId', 'customerInventoryCode', 'remark',
   ];
 
   /// 公差尺寸字段：使用公差虚拟键盘（SpecInputField）。
@@ -236,6 +236,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     return {
       'customer': _customer.trim(),
       'externalId': _texts['externalId']!.text.trim(),
+      'customerInventoryCode': _texts['customerInventoryCode']!.text.trim(),
       'name': norm(_nameValue),
       'headType': _headType.trim(),
       // 主表 punch 列退役：只保留「无=无需冲头 / 空=未选择」，冲头源在关联表（对齐 PC 端）。
@@ -279,6 +280,7 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
               _toleranceField('threadDiameter'),
               _toleranceField('shankLength'),
               _textField(_texts['externalId']!, label: '外部ID', hint: '如 A-001'),
+              _textField(_texts['customerInventoryCode']!, label: '客户库存码', hint: '客户方物料码（选填）'),
             ]),
             const SizedBox(height: 10),
             _fieldCard([
