@@ -6,26 +6,46 @@ import { isTauriEnvironment } from '../api'
 /**
  * 统一全屏逻辑：状态、切换、ESC 退出、退出按钮
  * 供各管理页面共用，避免重复实现。
- * 非 Tauri 环境（浏览器 mock 预览）下静默降级，不调用 Tauri API、不弹报错。
+ * - Tauri 环境：使用窗口原生全屏（getCurrentWindow().setFullscreen）。
+ * - 浏览器环境（PC Web）：使用原生 Fullscreen API；监听 fullscreenchange
+ *   同步状态，ESC 退出由浏览器原生处理。
  */
 export function useFullscreen() {
   const isFullscreen = ref(false)
   const isTauri = isTauriEnvironment()
 
+  // 浏览器环境：监听原生全屏状态变化（进入/ESC 退出都会触发）
+  function onFullscreenChange() {
+    isFullscreen.value = !!document.fullscreenElement
+  }
+
   async function toggleFullscreen() {
-    if (!isTauri) return
     const next = !isFullscreen.value
-    isFullscreen.value = next
+    if (isTauri) {
+      isFullscreen.value = next
+      try {
+        await getCurrentWindow().setFullscreen(next)
+      } catch (error) {
+        isFullscreen.value = !next
+        showDetailedError(next ? '进入全屏' : '退出全屏', error)
+      }
+      return
+    }
+    // 浏览器环境：使用原生 Fullscreen API
     try {
-      await getCurrentWindow().setFullscreen(next)
+      if (next) {
+        await document.documentElement.requestFullscreen()
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      }
     } catch (error) {
-      isFullscreen.value = !next
       showDetailedError(next ? '进入全屏' : '退出全屏', error)
     }
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && isFullscreen.value) {
+    // ESC 仅在 Tauri 下手动切换；浏览器原生 ESC 已能退出全屏
+    if (e.key === 'Escape' && isTauri && isFullscreen.value) {
       toggleFullscreen()
     }
   }
@@ -37,12 +57,15 @@ export function useFullscreen() {
       } catch (error) {
         showDetailedError('读取全屏状态', error)
       }
+    } else {
+      document.addEventListener('fullscreenchange', onFullscreenChange)
     }
     document.addEventListener('keydown', onKeydown)
   })
 
   onUnmounted(() => {
     document.removeEventListener('keydown', onKeydown)
+    document.removeEventListener('fullscreenchange', onFullscreenChange)
   })
 
   return { isFullscreen, toggleFullscreen }
