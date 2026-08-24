@@ -56,6 +56,7 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
             ("内部ID", "id"),
             ("客户名", "customer"),
             ("外部ID", "externalId"),
+            ("客户库存码", "customerInventoryCode"),
             ("螺丝名称", "name"),
             ("螺丝头型", "headType"),
             ("冲头", "punch"),

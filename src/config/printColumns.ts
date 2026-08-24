@@ -69,21 +69,25 @@ export const screwSpecPrintColumns: PrintColumn[] = [
   { field: 'customer', label: '客户名', shortLabel: '客户', align: 'center', width: '11mm' },
   {
     field: 'externalIdRemark',
-    label: '外部ID/备注',
-    shortLabel: '外部ID/备注',
+    label: '客户库存码/外部ID/备注',
+    shortLabel: '客户库存码/外部ID/备注',
     align: 'center',
     width: '16mm',
     format: row => {
-      // 优先使用打印预处理的外部 ID 简写（_extShort：按客户去公共前后缀），否则完整显示
-      const hasShort = row?._extShort != null && row._extShort !== ''
-      const externalId = hasShort
-        ? String(row._extShort)
-        : row?.externalId == null
-          ? ''
-          : String(row.externalId)
+      const cust = row?.customerInventoryCode == null ? '' : String(row.customerInventoryCode)
+      // 客户库存码优先：填写则用它替代外部ID（不并入外部ID），否则退回外部ID
+      const externalId = (() => {
+        const hasShort = row?._extShort != null && row._extShort !== ''
+        return hasShort
+          ? String(row._extShort)
+          : row?.externalId == null
+            ? ''
+            : String(row.externalId)
+      })()
+      const main = cust ? cust : externalId
       const remark = row?.remark == null ? '' : String(row.remark)
-      if (externalId && remark) return `${externalId} / ${remark}`
-      return externalId || remark
+      if (main && remark) return `${main} / ${remark}`
+      return main || remark
     },
   },
   { field: '_attachmentCount', label: '附件', shortLabel: '附件', align: 'center', width: '11mm', format: row => String(row?._attachmentCount || 0) },
