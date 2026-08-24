@@ -210,6 +210,38 @@ npx wrangler deploy                                               # 发布主站
 2. `wrangler deploy` 后用无痕窗口打开 cy.thefish.icu（避开旧 Service Worker 缓存）；
 3. 登录 → 各业务表有数据 → 「关于」页构建指纹（版本+git 哈希）为最新。
 
+## 5.5 PC Web 版（Vue + Cloudflare Pages）
+
+PC 端 Vue 应用（`src/`）可构建为生产 Web 版，浏览器直连 Supabase 云端真源（非 mock），与 Tauri 桌面端共用同一套前端代码与业务逻辑：
+
+- **数据层**：浏览器分支经 `src/api/web/` 用 supabase-js 直连（登录/CRUD/附件/Excel/AI SSE），核心库存计算走 Rust WASM（`core/` 库，失败回退 TS）。
+- **访问地址**：**https://cyweb.thefish.icu**（独立域名，由 Cloudflare Pages 静态托管，不经 Workers 逻辑）。
+- **与 PWA 区别**：PWA（cy.thefish.icu）是 Flutter 移动端 Web 版；PC Web（cyweb.thefish.icu）是 PC Vue 桌面版同款界面。
+
+### 构建 + 部署
+
+```powershell
+# 项目根目录
+powershell -ExecutionPolicy Bypass -File scripts\deploy-web.ps1   # 构建 dist + 部署到 Pages
+```
+
+首次使用需在 CF Dashboard：
+1. 创建 Pages 项目 `mold-pc-web`；
+2. Pages 项目 → Settings → Custom domains 添加 **cyweb.thefish.icu**（CF 自动加 DNS + SSL，绑定后立即生效）；
+3. 之后每次发布只需重跑 `deploy-web.ps1`。
+
+### 本地调试 / 构建
+
+- 本地起 Web 版：`npm run dev:web`（`--mode web` 注入 `.env.web` 的 Supabase URL + publishable key）；
+- 仅构建不部署：`npm run build:web`（产物 `dist/`）；
+- 云端配置来源：根目录 `.env.web`（只含 `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`，**不含账号密码/secret**，gitignore 已忽略）。
+
+### PC Web 改动后的自检顺序
+
+1. `npm run build:web` 类型检查 + 构建通过；
+2. `npm run dev:web` 本地浏览器验证登录页、业务页数据、库存（WASM）、AI 对话、附件、Excel 导出；
+3. `scripts\deploy-web.ps1` 部署后无痕窗口打开 cyweb.thefish.icu 冒烟。
+
 ## 6. 常见问题速查
 
 | 症状 | 原因 | 处理 |

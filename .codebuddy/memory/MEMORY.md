@@ -12,6 +12,27 @@
 - **发布**：`scripts/publish-update.ps1`。关键坑：`.dev` 的新格式 `SUPABASE_SECRET_KEY`（sb_secret_ 前缀）**不能**作 Storage API Bearer（报 Invalid Compact JWS），发布脚本用 Management API `api-keys` 取 legacy `service_role` JWT 上传；bucket 用 database/query SQL 幂等创建。上传 json cacheControl=0，exe/apk=31536000。
 - **worker.js /updates 路由**：exe/apk 用 caches.default + cache.put 缓存（immutable），json 每次回源（no-cache），404 不下沉 SPA fallback。
 
+## PC Vue Web 化（2026-08-24 完成，0.2.1 → 0.2.1 验证可部署）
+- **架构**：PC Vue（src/）浏览器模式从「前端 mock」改为「一律直连 Supabase 云端真源」，要假数据接入假后端链接；Tauri 桌面端走 `invoke` 不受影响（isTauri 分支优先）。
+- **核心复用**：新建 `core/` Rust 核心计算库（库存计算，crud 计算逻辑）→ 编译 `wasm32-unknown-unknown` + `cdylib` + `rlib`（同一份源码两用：Tauri 原生 rlib、Web WASM）。
+- **Web 数据层** `src/api/web/`：supabaseClient（auth/会话）、crud（业务表 + 关联表 + system_settings + operation_log，next_id RPC）、stock（调 WASM，失败回退 TS）、attachments（Storage mold-attachments + attachments_meta）、excel（SheetJS 导入/导出/分组/箱标，EXPORT_GROUPS 复刻 Rust 端）、agent（SSE 流式 + CF 代理 X-Provider 头，移植 Flutter agent_service）、backup（IndexedDB 快照降级）。
+- **桥接**：`src/api/index.ts` 浏览器分支全部改为 web 直连，删除前端 mock（generateMockRows、createMockApi、mockAttachments、writeMockLog 等约 250 行）。`createWebApi` 内部用 webGetAll/webAdd/webUpdate + webLogOperation，Tauri 分支与 isTauri 判断保持原样。
+- **WASM 工具链**：wasm-pack v0.15.0 下载到 `.tools/wasm-pack/`（本地工具，不污染项目）。`core/build-wasm.ps1` 一键构建（target=web，禁用 wasm-opt 兼容问题）。`core/pkg/` 是 wasm 产物。`vite-plugin-wasm` 用 `createRequire` 加载避开 verbatimModuleSyntax 互操作问题。
+- **vite 配置**：`vite.config.ts` 加 wasm 插件；`.env.web` 注入 VITE_SUPABASE_URL + publishable key（不含 secret/账号密码，安全）。`package.json` 加 `dev:web` / `build:web` 脚本。
+- **部署**：`scripts/deploy-web.ps1` 构建 + wrangler pages deploy 到 mold-pc-web Pages 项目。**访问地址 https://cyweb.thefish.icu**（独立自定义域名，CF Pages 绑定，不经 Workers；2026-08-24 从子路径 /web/* 反代改为独立域名，worker.js 的 /web 反代已移除）。首次需用户在 CF Dashboard 创建 mold-pc-web Pages 项目并在 Custom domains 绑定 cyweb.thefish.icu。
+- **关键坑**：
+  - `.dev` 的新格式 `SUPABASE_SECRET_KEY`（sb_secret_ 前缀）已被 0.2.0 移除内置（auth_email/auth_password 为空串），所有登录必须手动输入。**不要再向 .dev 注入账号密码**。
+  - vite-plugin-wasm 在 `verbatimModuleSyntax: true` 下默认导入类型报错，用 `createRequire` 加载。
+  - wasm-bindgen `JsError::from(String)` 在 0.2 不支持，改用 `JsValue::from_str(&e)`。
+  - wasm-opt 与 wasm-pack 0.15 有兼容性 bug，`[package.metadata.wasm-pack.profile.release] wasm-opt = false` 绕过。
+  - 浏览器分支删除 mock 后 `writeMockLog`、`createMockApi` 等内部引用仍在，TS noUnusedLocals 报未使用；mock 函数相互依赖的内部引用不算「未使用」，所以删除要从最外层逐步剔除。
+- **保留移动端记忆**：Flutter PWA（mold_mobile）本身就是生产 Web（cy.thefish.icu），数据直连 Supabase，**之前作为「已有 Web」存在**。本次新增的是 PC Vue Web（cy.thefish.icu/web/）—— Tauri 同款 UI/UX 的浏览器版本。
+- **桌面端**：tauri-plugin-updater（前端 @tauri-apps/plugin-updater）。签名私钥 `src-tauri/updater.key`（gitignore，公钥在 tauri.conf.json plugins.updater.pubkey）。生成命令：`node node_modules/@tauri-apps/cli/tauri.js signer generate -w src-tauri/updater.key --password ''`（npx 不可用）。build_desktop.ps1 自动注入 TAURI_SIGNING_PRIVATE_KEY。update.json endpoint=`https://cy.thefish.icu/updates/update.json`。
+- **PC 交互**：App.vue 启动静默 checkAndPrompt(true)；首次大弹窗（useUpdater.ts），点稍后 → localStorage `updater_dismissed_version` → 同版本后续只显示顶部小提示条（10s 自动收）；Settings.vue「软件更新」手动检查。非 Tauri 环境全静默。
+- **移动端 APK**：more_page.dart 关于卡片「检查更新」（仅 !kIsWeb），update_check_service.dart 拉 mobile.json + compareVersions（split('-')[0] 兼容 APP_VERSION=0.2.1-<hash>）。PWA 靠 Service Worker 缓存破冰自动更新，零改动。
+- **发布**：`scripts/publish-update.ps1`。关键坑：`.dev` 的新格式 `SUPABASE_SECRET_KEY`（sb_secret_ 前缀）**不能**作 Storage API Bearer（报 Invalid Compact JWS），发布脚本用 Management API `api-keys` 取 legacy `service_role` JWT 上传；bucket 用 database/query SQL 幂等创建。上传 json cacheControl=0，exe/apk=31536000。
+- **worker.js /updates 路由**：exe/apk 用 caches.default + cache.put 缓存（immutable），json 每次回源（no-cache），404 不下沉 SPA fallback。
+
 ## 业务数据格式（务必先看真实数据，禁止臆造前缀/格式）
 - **螺丝规格名称**格式：`{牙径} X {长度}[后缀]`，如 `4.2 X 13`、`2.6 x 12`、`3 X10`、`6390 3.5 X 38`。**无 M 前缀、无牙距**。乘号符号可为 `*`/`X`/`x`/`×`。`ScrewSpec.vue` 的 name placeholder 即 `如 4.2 X 13`。
 - **牙板名称**格式：`[M]{直径}[-{牙距}][*{长度}][后缀]`，M 与牙距/乘号均可省略。真实样例：`M3-24`、`M1.7-48*6`、`M4.2-18X16`、`M6-2.6*45F`、`M2.5-0.45B`、`M4.2-14*19 D/W`、`6*16点焊`（无 M、无牙距，仅 `{直径}*{长度}{后缀}`）、`ST4.2*45`（非 M）。
