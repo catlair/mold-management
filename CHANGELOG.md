@@ -7,6 +7,28 @@
 
 ---
 
+## v0.2.3（2026-08-25）
+
+### 桌面端
+- **修复同步永久转圈/无响应**：`auth_bearer` Mutex 重入死锁根因修复；records/sync_cmds 等命令改 async + spawn_blocking，网络不再阻塞主线程
+- **云端推送改造**：本地写先入 outbox 队列再由单一后台线程有序 drain，消除乱序覆盖与退出丢变更窗口；outbox 增加批次上限与连续失败熔断，`remain` 计数修正
+- **登录会话加固**：token 刷新加锁去竞态，网络瞬断不再误清会话登出；刷新后的 token 持久化，减少重复登录
+- **删除级联事务化**：主记录+关联表+库存汇总一次性事务清理，失败可安全重试；请求增加 connect_timeout(8s)
+- **updater 修复**：重新生成 minisign 密钥对（旧 rsign 格式无法被 Tauri v2 解析，自动更新历史上从未可用），构建注入非空密码自动签名
+
+### 桌面 Web 端（cyweb / pc.cy.thefish.icu）
+- **离线可写**：IndexedDB 本地缓存 + 水位增量同步 + localStorage outbox 离线队列，`OL-` 临时 ID 联网后自动换号并重写外键引用（idMap 持久化）
+- **Excel 与桌面端统一**：导入导出下沉 mold_core（WASM，calamine + rust_xlsxwriter 同源解析），导入改整表替换；导出分组键与桌面端对齐（修复全部分组报「未知导出分组」）
+- **错误处理修正**：云端写冲突/权限拒绝即时报错（不再误报离线成功静默覆盖）；导入结果按表展示成功/失败数；文件选择取消正确返回；同步前快照回滚同时重置水位
+
+### 移动端
+- **密钥安全**：Supabase service key 与 AI apiKey 迁移至 flutter_secure_storage（修复迁移后明文残留回写），secure storage 异常不再导致配置丢失
+- 重复规格检测横幅随输入实时刷新；外链打开失败给出提示
+
+### 工具链
+- 备份恢复：整表列集校验 + SHA256 完整性验证前置；schema.sql 触发器幂等化；publish-update 对显式指定的 APK 路径缺失改为硬失败
+- 四端版本号统一至 0.2.3（移动端 build 号 +8）
+
 ## v0.2.2（2026-08-24）
 
 ### 桌面端 / 桌面 Web 端
