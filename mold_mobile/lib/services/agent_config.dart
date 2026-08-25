@@ -12,6 +12,8 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'error_log.dart';
+
 /// OpenCode Zen 网关地址（免费版/需 Key 版共用，对齐 PC 端 OPENCODE_ZEN_BASE）。
 const String kOpenCodeZenBase = 'https://opencode.ai/zen/v1';
 
@@ -328,47 +330,83 @@ class AgentConfigStore {
       await _saveAll(sp, [def]);
       return [def];
     }
+    List<AgentConfig> list;
     try {
-      final list = (jsonDecode(raw) as List<dynamic>)
+      // 只有 JSON 解析失败（数据损坏）才回退默认配置；安全存储的读写错误
+      // 在下方单独兜底，避免瞬时故障把用户已配置的端点整体重置、随后一次
+      // 保存用默认值覆盖真实配置。
+      list = (jsonDecode(raw) as List<dynamic>)
           .map((e) => AgentConfig.fromJson(e is Map ? Map<String, dynamic>.from(e) : {}))
           .where((c) => c.endpoint.isNotEmpty || c.model.isNotEmpty)
           .toList();
-      // 迁移 + 回填：旧版 JSON 内明文 apiKey 迁入安全存储并清除明文（P0-4 升级兼容）；
-      // 再从安全存储回填各配置的真实 apiKey。
-      var migrated = false;
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].apiKey.isNotEmpty) {
-          await _secure.write(key: _apiKeySecureKey(list[i].id), value: list[i].apiKey);
-          list[i] = list[i].copyWith(apiKey: '');
-          migrated = true;
-        }
-        final key = await _secure.read(key: _apiKeySecureKey(list[i].id));
-        if (key != null && key.isNotEmpty) {
-          list[i] = list[i].copyWith(apiKey: key);
-        }
-      }
-      if (migrated) {
-        await sp.setString(_kConfigs, jsonEncode(list.map((c) => c.toJson()).toList()));
-      }
-      if (list.isEmpty) {
-        final def = _defaultConfig;
-        await _saveAll(sp, [def]);
-        return [def];
-      }
-      return list;
-    } catch (_) {
+    } catch (e) {
+      await ErrorLog.instance.write('agent-config-load', e);
       return [_defaultConfig];
     }
+    // 迁移 + 回填：旧版 JSON 内明文 apiKey 迁入安全存储并清除明文（P0-4 升级兼容）；
+    // 再从安全存储回填各配置的真实 apiKey 到内存列表。
+    var migrated = false;
+    final sanitized = <AgentConfig>[]; // 落盘副本：apiKey 清空，与内存列表分离
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c.apiKey.isNotEmpty) {
+        try {
+          await _secure.write(key: _apiKeySecureKey(c.id), value: c.apiKey);
+          c = c.copyWith(apiKey: '');
+          migrated = true;
+        } catch (e) {
+          // 写安全存储失败：保留原样（含明文）待下次启动重试迁移，
+          // 避免抹掉唯一的 Key；不因此重置整份配置。
+          await ErrorLog.instance.write('agent-config-migrate', e);
+          sanitized.add(c);
+          continue;
+        }
+      }
+      sanitized.add(c);
+      try {
+        final key = await _secure.read(key: _apiKeySecureKey(c.id));
+        if (key != null && key.isNotEmpty) {
+          list[i] = c.copyWith(apiKey: key);
+        }
+      } catch (e) {
+        // 读安全存储失败：该配置本次视为未填 Key（由 UI 提示），
+        // 端点/模型等其余配置照常生效，不重置整个配置列表。
+        await ErrorLog.instance.write('agent-config-load', e);
+      }
+    }
+    if (migrated) {
+      // 持久化「脱敏」副本而非内存列表，确保明文不会回写 shared_preferences。
+      try {
+        await sp.setString(
+            _kConfigs, jsonEncode(sanitized.map((c) => c.toJson()).toList()));
+      } catch (e) {
+        // 落盘失败不影响本次使用；下次启动会再次尝试迁移（写安全存储幂等）。
+        await ErrorLog.instance.write('agent-config-migrate', e);
+      }
+    }
+    if (list.isEmpty) {
+      final def = _defaultConfig;
+      await _saveAll(sp, [def]);
+      return [def];
+    }
+    return list;
   }
 
   Future<void> _saveAll(SharedPreferences sp, List<AgentConfig> configs) async {
-    // apiKey 单独存安全存储，避免明文落盘到 shared_preferences。
-    for (final c in configs) {
-      if (c.apiKey.isNotEmpty) {
-        await _secure.write(key: _apiKeySecureKey(c.id), value: c.apiKey);
-      } else {
-        await _secure.delete(key: _apiKeySecureKey(c.id));
+    // 先写安全存储、再落盘脱敏 JSON：任一安全存储写入/删除失败时抛出明确异常，
+    // 此时 shared_preferences 尚未改动——旧配置（不含明文的 JSON）仍在，
+    // 既不会丢失端点配置，也不会留下「半更新」的中间态。
+    try {
+      for (final c in configs) {
+        if (c.apiKey.isNotEmpty) {
+          await _secure.write(key: _apiKeySecureKey(c.id), value: c.apiKey);
+        } else {
+          await _secure.delete(key: _apiKeySecureKey(c.id));
+        }
       }
+    } catch (e) {
+      await ErrorLog.instance.write('agent-config-save', e);
+      throw StateError('保存 AI 配置失败：安全存储不可用（$e）');
     }
     // 配置 JSON 内 apiKey 留空，回源时从安全存储回填。
     final sanitized = configs.map((c) => c.copyWith(apiKey: '')).toList();

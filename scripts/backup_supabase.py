@@ -91,6 +91,7 @@ def backup_all(keep=30):
             json.dump(rows, f, ensure_ascii=False)
         manifest["tables"][table] = len(rows)
         manifest["total_rows"] += len(rows)
+        manifest.setdefault("columns", {})[table] = _union_columns(rows)
         digest = hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         manifest["sha256"][table] = digest
         print("  %-24s %6d 行" % (table, len(rows)))
@@ -125,6 +126,18 @@ def _quote_literal(value):
     return "'" + text.replace("'", "''") + "'"
 
 
+def _union_columns(rows):
+    """取所有行键的并集（保持首次出现顺序），避免仅凭首行定列导致漏列/丢列。"""
+    cols = []
+    seen = set()
+    for row in rows:
+        for k in row.keys():
+            if k not in seen:
+                seen.add(k)
+                cols.append(k)
+    return cols
+
+
 def restore(snapshot_path, dry_run=False):
     """从快照恢复云端（整表替换，谨慎）。
 
@@ -133,6 +146,10 @@ def restore(snapshot_path, dry_run=False):
       * 值转义改用 _quote_literal（标准 SQL 字面量，正确处理单引号/布尔/数字），
         替代原先脆弱的 str(v).replace("'","''")。
       * 新增 --dry-run：只统计并列出各表将恢复的行数，不写入云端。
+      * 恢复前先对照 manifest 校验各表 JSON 的 SHA256 摘要，损坏/被篡改即整体中止，
+        且全部校验通过之前不会出现覆盖确认提示。
+      * INSERT 列集取该表全部行键的并集并与 manifest 记录的列集比对，
+        不一致即中止；个别行缺列时警告并按 NULL 补齐。
     """
     if not os.path.isdir(snapshot_path):
         raise SystemExit("快照目录不存在: %s" % snapshot_path)
@@ -140,20 +157,65 @@ def restore(snapshot_path, dry_run=False):
     if not os.path.exists(manifest_path):
         raise SystemExit("快照缺少 manifest.json")
     manifest = json.load(open(manifest_path, encoding="utf-8"))
+    recorded_sha = manifest.get("sha256") or {}
+    recorded_cols = manifest.get("columns") or {}
 
-    blocks = []
-    total = 0
+    # 第一遍：校验摘要与列集，收集全部问题后再决定是否继续（不边查边写 SQL）。
+    tables_data = {}
+    errors = []
     for table in BUSINESS_TABLES:
         json_path = os.path.join(snapshot_path, table + ".json")
         if not os.path.exists(json_path):
             print("  跳过（无快照文件）: %s" % table)
             continue
-        rows = json.load(open(json_path, encoding="utf-8"))
+        try:
+            rows = json.load(open(json_path, encoding="utf-8"))
+        except ValueError as e:
+            errors.append("%s: 快照文件损坏无法解析（%s）" % (table, e))
+            continue
+        actual = hashlib.sha256(
+            json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()
+        expect = recorded_sha.get(table)
+        if expect is not None and expect != actual:
+            errors.append(
+                "%s: SHA256 校验失败（manifest %s… / 实际 %s…），文件可能被篡改或损坏"
+                % (table, str(expect)[:12], actual[:12])
+            )
+            continue
+        cols = _union_columns(rows)
+        expect_cols = recorded_cols.get(table)
+        if expect_cols is not None and sorted(expect_cols) != sorted(cols):
+            errors.append(
+                "%s: 列集与 manifest 记录不一致（manifest: %s / 实际并集: %s）"
+                % (table, sorted(expect_cols), sorted(cols))
+            )
+            continue
+        tables_data[table] = (rows, cols)
+
+    if errors:
+        print("快照校验失败，共 %d 处问题，已中止（未写入云端）：" % len(errors))
+        for e in errors:
+            print("  - %s" % e)
+        raise SystemExit(1)
+
+    blocks = []
+    total = 0
+    for table in BUSINESS_TABLES:
+        if table not in tables_data:
+            continue
+        rows, cols = tables_data[table]
         total += len(rows)
         if not rows:
             blocks.append("DELETE FROM public.%s;" % _quote_ident(table))
             continue
-        cols = list(rows[0].keys())
+        missing_rows = [i for i, row in enumerate(rows) if any(c not in row for c in cols)]
+        if missing_rows:
+            miss = sorted({c for i in missing_rows for c in cols if c not in rows[i]})
+            print(
+                "  警告: 表 %s 有 %d 行缺少列 [%s]，缺失值将按 NULL 恢复"
+                % (table, len(missing_rows), ",".join(miss))
+            )
         col_list = ",".join(_quote_ident(c) for c in cols)
         val_rows = []
         for row in rows:
@@ -168,11 +230,8 @@ def restore(snapshot_path, dry_run=False):
     if dry_run:
         print("[DRY-RUN] 未写入云端，各表将恢复行数：")
         for table in BUSINESS_TABLES:
-            json_path = os.path.join(snapshot_path, table + ".json")
-            if os.path.exists(json_path):
-                n = len(json.load(open(json_path, encoding="utf-8")))
-                if n:
-                    print("  %-24s %6d 行" % (table, n))
+            if table in tables_data and tables_data[table][0]:
+                print("  %-24s %6d 行" % (table, len(tables_data[table][0])))
         return
 
     confirm = input("确认覆盖云端全部业务表？输入 YES 继续: ")

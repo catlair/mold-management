@@ -130,14 +130,14 @@ function createWebApi(sheetName: string) {
       } catch {
         /* 保留 id */
       }
-      await webDeleteImpl(sheetName, id)
+      const deleted = await webDeleteImpl(sheetName, id)
       webLogOperationImpl({
         table_name: sheetName,
         operation: 'delete',
         record_id: id,
         summary: `删除 ${sheetName}：${name}`,
       }).catch(() => {})
-      return true
+      return deleted
     },
   }
 }

@@ -97,17 +97,23 @@ $signature = (Get-Content $sigFile -Raw).Trim()
 Write-Output "[publish] 安装包：$($setupExe.Name)，签名已读取（$($signature.Length) 字符）"
 
 # ---------- 预计算 APK 文件名（早于 update.json，使其可带顶层 apkUrl） ----------
+$defaultApkPath = Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"
 $exeUrlName = "mold-management-setup-$version-x64.exe"
 $apkUrlName = ""
 $apkExists = $false
-if ($ApkPath -or (Test-Path (Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"))) {
-    if (-not $ApkPath) {
-        $ApkPath = Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"
+if ($ApkPath) {
+    # 调用者显式传入 -ApkPath 却不存在 → 硬失败（静默降级会发布残缺清单，误导双端用户）
+    if (-not (Test-Path $ApkPath)) {
+        Write-Error "-ApkPath 指定的文件不存在：$ApkPath"
+        exit 1
     }
-    if (Test-Path $ApkPath) {
-        $apkUrlName = "mold-management-arm64-$version.apk"
-        $apkExists = $true
-    }
+} elseif (Test-Path $defaultApkPath) {
+    # 未显式指定时才允许自动探测默认路径；探测不到降级为仅桌面端（见下方警告）
+    $ApkPath = $defaultApkPath
+}
+if ($ApkPath -and (Test-Path $ApkPath)) {
+    $apkUrlName = "mold-management-arm64-$version.apk"
+    $apkExists = $true
 }
 
 # ---------- 生成 update.json（Tauri 2 静态清单） ----------
@@ -138,7 +144,7 @@ if ($apkExists) {
     } | ConvertTo-Json -Depth 3
     Write-Output "[publish] APK：$ApkPath → $apkUrlName"
 } else {
-    Write-Warning "未找到 APK，仅发布桌面端（mobile.json 不上传）"
+    Write-Warning "未找到 APK（未显式指定 -ApkPath），仅发布桌面端（mobile.json 不上传）"
 }
 
 # ---------- 上传函数 ----------

@@ -568,47 +568,111 @@ pub fn delete_row(file_path: &str, sheet_name: &str, id: &str) -> Result<bool, S
     Ok(deleted)
 }
 
-/// 按列值级联删除多行（用于主记录删除时清理关联表孤儿行）。
-/// 与 delete_row 一致：删除前先查匹配行，对每行推送云端删除 + 记录操作日志，再执行删除。
-pub fn delete_rows_where(
+/// 主记录删除时的级联清理目标：(关联表, 关联列)。
+/// 与 records.rs 历史级联逻辑一致；螺丝规格表另需 attachments::delete_for_screw
+/// （附件索引为文件存储，无法进 SQLite 事务，由调用方在删除前云端先行处理）。
+fn relation_cascades(sheet_name: &str) -> &'static [(&'static str, &'static str)] {
+    match sheet_name {
+        "螺丝规格表" => &[
+            ("冲头-螺丝规格关联", "screwSpecId"),
+            ("牙板-螺丝规格关联", "screwSpecId"),
+        ],
+        "冲头信息表" => &[("冲头-螺丝规格关联", "punchId")],
+        "牙板信息表" => &[("牙板-螺丝规格关联", "dieId")],
+        "主模具信息表" => &[("主模具-线材关联", "mainMoldId")],
+        "剪刀信息表" => &[("剪刀-线材关联", "scissorId")],
+        "上冲信息表" => &[("上冲-线材关联", "upperPunchId")],
+        _ => &[],
+    }
+}
+
+/// 主记录删除时需同步清理的库存汇总孤儿行：(库存汇总表, 按键列)。
+/// 库存汇总表无 id 列（系统按 <类型>ID 列重算的本地缓存），列名与 SHEETS/
+/// calculate_stock 的 item_id_key 一致。云端汇总整表由库存重算覆盖，无需逐行推送。
+fn stock_summary_cascade(sheet_name: &str) -> Option<(&'static str, &'static str)> {
+    match sheet_name {
+        "冲头信息表" => Some(("冲头库存汇总", "punchId")),
+        "牙板信息表" => Some(("牙板库存汇总", "dieId")),
+        "皮带信息表" => Some(("皮带库存汇总", "beltId")),
+        "主模具信息表" => Some(("主模具库存汇总", "mainMoldId")),
+        "剪刀信息表" => Some(("剪刀库存汇总", "scissorId")),
+        "上冲信息表" => Some(("上冲库存汇总", "upperPunchId")),
+        _ => None,
+    }
+}
+
+/// 删除单条记录并级联清理（同一事务原子提交）：
+/// 主行 + 关联表孤儿行 + 库存汇总孤儿行一次提交，任一步失败整体回滚，
+/// 避免「主行已删而级联失败」的不一致中间状态。
+/// 主行不存在时仍执行级联清理（修复此前重试因 deleted=false 永久跳过清理的问题）。
+/// 提交成功后对主行与被删关联行推送云端删除（失败自动入 outbox 待重试）。
+pub fn delete_row_cascade(
     file_path: &str,
     sheet_name: &str,
-    column: &str,
-    value: &str,
-) -> Result<usize, String> {
+    id: &str,
+) -> Result<bool, String> {
     let _guard = lock_excel()?;
     let mut conn = db::connect(file_path)?;
-    let rows = db::get_all(&conn, sheet_name)?
-        .into_iter()
-        .filter(|r| r.get(column).map(|v| v == value).unwrap_or(false))
-        .collect::<Vec<_>>();
-    if rows.is_empty() {
-        return Ok(0);
-    }
+    let existing = db::get_by_id(&conn, sheet_name, id)?;
+    // 全部级联删除与操作日志在同一事务内：提交前任何一步失败都不落库。
     let tx = conn
         .transaction()
         .map_err(|e| format!("开启写入事务失败: {}", e))?;
-    for row in &rows {
-        let rid = row.get("id").cloned().unwrap_or_default();
+    let deleted = db::delete_row(&tx, sheet_name, id)?;
+    if deleted {
+        let name = existing
+            .as_ref()
+            .map(record_display_name)
+            .unwrap_or_else(|| id.to_string());
         let _ = log::log_operation(
             &tx,
             sheet_name,
             "delete",
-            &rid,
-            &format!("级联删除 {}（{} = {}）", sheet_name, column, value),
+            id,
+            &format!("删除 {}：{}", sheet_name, name),
         );
     }
-    let deleted = db::delete_where(&tx, sheet_name, column, value)?;
-    tx.commit().map_err(|e| format!("提交级联删除事务失败: {}", e))?;
-    for row in &rows {
-        let rid = row.get("id").cloned().unwrap_or_default();
-        // 后台异步推送删除（不阻塞本地；失败自动入 outbox 待重试）。
+    // 级联删除关联表孤儿行（先收集待删行 id 供日志与云端补推）。
+    let mut cloud_deletes: Vec<(String, String)> = Vec::new();
+    for (rel_sheet, column) in relation_cascades(sheet_name) {
+        let rows: Vec<String> = db::get_all(&tx, rel_sheet)?
+            .into_iter()
+            .filter(|r| r.get(*column).map(|v| v == id).unwrap_or(false))
+            .filter_map(|r| r.get("id").cloned())
+            .collect();
+        for rid in &rows {
+            let _ = log::log_operation(
+                &tx,
+                rel_sheet,
+                "delete",
+                rid,
+                &format!("级联删除 {}（{} = {}）", rel_sheet, column, id),
+            );
+        }
+        let affected = db::delete_where(&tx, rel_sheet, column, id)?;
+        if affected > 0 {
+            cloud_deletes.extend(
+                rows.into_iter()
+                    .map(|rid| (rel_sheet.to_string(), rid)),
+            );
+        }
+    }
+    // 库存汇总孤儿行同事务清理（无 id 列的系统缓存表，不推送云端）。
+    if let Some((stock_sheet, column)) = stock_summary_cascade(sheet_name) {
+        db::delete_where(&tx, stock_sheet, column, id)?;
+    }
+    tx.commit().map_err(|e| format!("提交删除事务失败: {}", e))?;
+    if deleted {
+        cloud_deletes.push((sheet_name.to_string(), id.to_string()));
+    }
+    // 后台异步推送云端删除（不阻塞本地；入 outbox 由后台线程串行补推）。
+    for (sheet, rid) in &cloud_deletes {
         crate::supabase::push_change_async(
             file_path.to_string(),
-            sheet_name.to_string(),
+            sheet.clone(),
             "delete".to_string(),
             HashMap::new(),
-            rid,
+            rid.clone(),
         );
     }
     Ok(deleted)

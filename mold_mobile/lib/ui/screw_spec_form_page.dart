@@ -5,6 +5,8 @@
 ///  - 名称必填；重复检测仅提示不阻止（用户可强制保存）
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
@@ -572,7 +574,8 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   }
 }
 
-/// 重复检测横幅：进入页面与提交时各检测一次（不随击键实时查库，避免卡顿）。
+/// 重复检测横幅：进入页面时检测一次；表单内容变化后轻量防抖再检测
+/// （不随击键实时查库，避免卡顿）。提交时的检测由页面另行执行。
 class _DuplicateBanner extends StatefulWidget {
   final Map<String, String> candidate;
   final bool isEdit;
@@ -588,14 +591,44 @@ class _DuplicateBanner extends StatefulWidget {
 }
 
 class _DuplicateBannerState extends State<_DuplicateBanner> {
-  // future 在 initState 创建一次，父级 setState 重建本 widget 时（类型/位置不变）
-  // Element 复用、initState 不重跑，故不会每次击键都查数据库。
-  late final Future<ScrewSpecDuplicate> _future;
+  late Future<ScrewSpecDuplicate> _future;
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     _future = _buildFuture();
+  }
+
+  @override
+  void didUpdateWidget(_DuplicateBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 父级重建复用 Element，initState 不重跑；candidate 变化后旧 future 的
+    // 结果已过期（假阳性滞留/新重复不出现），需重新检测。防抖避免父级
+    // 高频重建时频繁查库。
+    if (!_sameCandidate(oldWidget.candidate, widget.candidate) ||
+        oldWidget.isEdit != widget.isEdit ||
+        oldWidget.existingId != widget.existingId) {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(milliseconds: 400), () {
+        if (!mounted) return; // 防抖回调晚于 dispose 时不再 setState
+        setState(() => _future = _buildFuture());
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  bool _sameCandidate(Map<String, String> a, Map<String, String> b) {
+    if (a.length != b.length) return false;
+    for (final e in a.entries) {
+      if (b[e.key] != e.value) return false;
+    }
+    return true;
   }
 
   Future<ScrewSpecDuplicate> _buildFuture() async {

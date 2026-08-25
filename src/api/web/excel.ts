@@ -1,20 +1,15 @@
 // Web 端 Excel 导出/导入（改用 exceljs 以获得与桌面端一致的中文表头 + 样式）。
 // 列定义（表头/字段/顺序）统一来自 src/config/exportSheets.ts，与桌面端 SHEETS 对齐。
 import ExcelJS from 'exceljs'
-import { EXPORT_SHEETS } from '../../config/exportSheets'
+import { EXPORT_SHEETS, EXPORT_GROUP_SHEETS } from '../../config/exportSheets'
 import { toShortCode } from '../../utils/punchName'
 import { webGetAll, tableOf } from './crud'
 import { getSupabase } from './supabaseClient'
 import { setTableRows } from './cache'
 
-// 与桌面端 EXPORT_GROUPS 对齐（分组 -> 业务表名）。
-export const GROUP_SHEETS: Record<string, string[]> = {
-  螺丝生产线: ['螺丝规格表', '冲头信息表', '冲头入库记录', '冲头领用记录', '冲头-螺丝规格关联', '冲头库存汇总', '牙板信息表', '牙板入库记录', '牙板领用记录', '牙板-螺丝规格关联', '牙板库存汇总'],
-  皮带线: ['皮带信息表', '皮带入库记录', '皮带使用记录', '皮带库存汇总'],
-  主模具线: ['主模具信息表', '主模具入库记录', '主模具使用记录', '主模具-线材关联', '主模具库存汇总'],
-  剪刀线: ['剪刀信息表', '剪刀入库记录', '剪刀使用记录', '剪刀-线材关联', '剪刀库存汇总'],
-  上冲线: ['上冲信息表', '上冲入库记录', '上冲使用记录', '上冲-线材关联', '上冲库存汇总'],
-}
+// 分组定义统一在 src/config/exportSheets.ts（与桌面端 excel.rs EXPORT_GROUPS 对齐）；
+// 此处按旧名字再导出，兼容既有引用。
+export const GROUP_SHEETS: Record<string, string[]> = EXPORT_GROUP_SHEETS
 
 // 兼容旧引用（不再被新导出逻辑使用）。
 export const COL_HEADER_CN: Record<string, string> = {

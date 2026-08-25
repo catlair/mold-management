@@ -140,34 +140,14 @@ pub(crate) async fn delete_record(
 ) -> Result<bool, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let deleted = excel::delete_row(&path, &sheet_name, &id)?;
-        if deleted {
-            match sheet_name.as_str() {
-                "螺丝规格表" => {
-                    attachments::delete_for_screw(&path, &id)?;
-                    // 级联清理该螺丝规格关联的冲头/牙板关联表孤儿行
-                    excel::delete_rows_where(&path, "冲头-螺丝规格关联", "screwSpecId", &id)?;
-                    excel::delete_rows_where(&path, "牙板-螺丝规格关联", "screwSpecId", &id)?;
-                }
-                "冲头信息表" => {
-                    excel::delete_rows_where(&path, "冲头-螺丝规格关联", "punchId", &id)?;
-                }
-                "牙板信息表" => {
-                    excel::delete_rows_where(&path, "牙板-螺丝规格关联", "dieId", &id)?;
-                }
-                "主模具信息表" => {
-                    excel::delete_rows_where(&path, "主模具-线材关联", "mainMoldId", &id)?;
-                }
-                "剪刀信息表" => {
-                    excel::delete_rows_where(&path, "剪刀-线材关联", "scissorId", &id)?;
-                }
-                "上冲信息表" => {
-                    excel::delete_rows_where(&path, "上冲-线材关联", "upperPunchId", &id)?;
-                }
-                _ => {}
-            }
+        // 附件云端先行（附件索引为文件存储，无法与 SQLite 同事务）：
+        // 云端附件删除失败时在此中止，本地主记录保留，用户重试即可续删；
+        // 反过来先删主行会因重试时 deleted=false 永久跳过附件清理。
+        if sheet_name == "螺丝规格表" {
+            attachments::delete_for_screw(&path, &id)?;
         }
-        Ok(deleted)
+        // 主行 + 关联表 + 库存汇总在同一事务内原子删除并级联清理。
+        excel::delete_row_cascade(&path, &sheet_name, &id)
     })
     .await
     .map_err(|e| format!("执行删除失败: {}", e))?
