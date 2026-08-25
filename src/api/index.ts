@@ -31,6 +31,13 @@ import {
   webSaveAgentConfigs as webSaveAgentConfigsImpl,
   webSetCurrentAgentConfig as webSetCurrentAgentConfigImpl,
   webApplyAgentChanges as webApplyAgentChangesImpl,
+  webGetAutoBackupConfig as webGetAutoBackupConfigImpl,
+  webSetAutoBackupConfig as webSetAutoBackupConfigImpl,
+  webCreateBackup as webCreateBackupImpl,
+  webListBackups as webListBackupsImpl,
+  webToggleBackupLock as webToggleBackupLockImpl,
+  webDeleteBackup as webDeleteBackupImpl,
+  webRestoreSnapshot as webRestoreSnapshotImpl,
 } from './web'
 
 export type AttachmentKind = 'image' | 'pdf'
@@ -155,9 +162,9 @@ export function createApi(sheetName: string) {
       const recordId = (created && (created.id ?? '')) || ''
       // 写入操作日志（Tauri 模式此前漏写，导致日志页为空）
       invoke('log_operation', {
-        table_name: sheetName,
+        tableName: sheetName,
         operation: 'add',
-        record_id: recordId,
+        recordId,
         summary: `新增 ${sheetName}：${name}`,
       }).catch(() => {})
       return created
@@ -177,9 +184,9 @@ export function createApi(sheetName: string) {
         .map(([k, v]) => `${k}: ${String((before && before[k]) ?? '') || '空'}→${String(v ?? '') || '空'}`)
       const summary = `修改 ${sheetName}：${curName}${changes.length ? `（${changes.join('；')}）` : ''}`
       invoke('log_operation', {
-        table_name: sheetName,
+        tableName: sheetName,
         operation: 'update',
-        record_id: id,
+        recordId: id,
         summary,
       }).catch(() => {})
       return updated
@@ -194,9 +201,9 @@ export function createApi(sheetName: string) {
       }
       const deleted = await invoke<boolean>('delete_record', { sheetName, id })
       invoke('log_operation', {
-        table_name: sheetName,
+        tableName: sheetName,
         operation: 'delete',
-        record_id: id,
+        recordId: id,
         summary: `删除 ${sheetName}：${name}`,
       }).catch(() => {})
       return deleted
@@ -586,23 +593,73 @@ export const settingsApi = isTauri()
       setDataPath: async () => ({ success: true, filePath: '' }),
     }
 
-// 备份 API（Web 端降级：IndexedDB 快照或空操作）
+// 备份 API（Web 端：IndexedDB 快照实现自动备份与备份记录；桌面端走 Rust 文件系统 ZIP 备份）
+function formatWebBackupTime(ms: number): string {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+const WEB_BACKUP_REASON_LABEL: Record<string, string> = {
+  manual: '手动备份',
+  startup: '启动备份',
+  scheduled: '定时备份',
+  pre_restore: '恢复前备份',
+}
+
 export const backupApi = isTauri()
   ? {
       backup: () => invoke<any>('backup_data'),
       getConfig: () => invoke<any>('get_backup_config'),
       setConfig: (backupCount: number, backupPath: string | null) => invoke<any>('set_backup_config', { backupCount, backupPath }),
       list: () => invoke<any[]>('list_backups'),
-      toggleLock: (index: number) => invoke<{ success: boolean; locked: boolean }>('toggle_backup_lock', { index }),
+      toggleLock: (index: number | string) => invoke<{ success: boolean; locked: boolean }>('toggle_backup_lock', { index }),
+      deleteBackup: async () => ({ success: false, message: '桌面端请在备份目录中管理备份文件' }),
       restore: (backupPath: string) => invoke<{ success: boolean }>('restore_backup', { backupPath }),
     }
   : {
-      backup: async () => ({ success: false, message: 'Web 版以云端为真源，无需本地备份' }),
-      getConfig: async () => ({ backupCount: 10, backupPath: null, defaultBackupDir: '', effectiveBackupDir: '' }),
-      setConfig: async () => ({ success: true }),
-      list: async () => [] as any[],
-      toggleLock: async () => ({ success: true, locked: false }),
-      restore: async () => ({ success: false }),
+      backup: async () => {
+        const r = await webCreateBackupImpl('manual')
+        return { success: !!r.ok && !r.skipped, skipped: r.skipped === true, message: r.message ?? '' }
+      },
+      getConfig: async () => {
+        const c = webGetAutoBackupConfigImpl()
+        return {
+          enabled: c.enabled,
+          intervalHours: c.intervalHours,
+          keepCount: c.keepCount,
+          backupCount: c.keepCount,
+          backupPath: null,
+          defaultBackupDir: '',
+          effectiveBackupDir: '',
+        }
+      },
+      setConfig: async (patch: { enabled?: boolean; intervalHours?: number; keepCount?: number }) => {
+        webSetAutoBackupConfigImpl(patch ?? {})
+        return { success: true }
+      },
+      list: async () =>
+        (await webListBackupsImpl()).map((b) => ({
+          id: b.id,
+          backup_time: formatWebBackupTime(b.createdAt),
+          backup_reason: WEB_BACKUP_REASON_LABEL[b.reason] ?? b.reason,
+          backup_md5: b.checksum,
+          locked: b.locked,
+          row_count: b.rowCount,
+          table_count: b.tableCount,
+        })),
+      toggleLock: async (id: number | string) => ({
+        success: true,
+        locked: await webToggleBackupLockImpl(String(id)),
+      }),
+      deleteBackup: async (id: number | string) => {
+        await webDeleteBackupImpl(String(id))
+        return { success: true }
+      },
+      restore: async (id: number | string) => {
+        const summary = await webRestoreSnapshotImpl(String(id))
+        return { success: true, summary }
+      },
     }
 
 // 删除权限 API（浏览器直连 system_settings 表）
@@ -917,9 +974,9 @@ export const operationLogApi = isTauri()
         const items: OperationLogEntry[] = (data ?? []).map((row) => ({
           id: Number(row['id'] ?? 0),
           ts: Number(row['ts'] ?? 0),
-          tableName: String(row['table_name'] ?? ''),
+          tableName: String(row['tableName'] ?? row['table_name'] ?? ''),
           operation: (String(row['operation'] ?? '') as OperationLogEntry['operation']),
-          recordId: String(row['record_id'] ?? ''),
+          recordId: String(row['recordId'] ?? row['record_id'] ?? ''),
           summary: String(row['summary'] ?? ''),
           user: String(row['user'] ?? '匿名用户'),
           platform: String(row['platform'] ?? 'Web'),
