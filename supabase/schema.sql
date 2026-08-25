@@ -545,37 +545,57 @@ on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------------
 -- 12. 操作日志表（桌面 Web 端 webLogOperation 写入；桌面端用本地 SQLite、移动端用本地日志，均不写云端）
---     修复 0.2.2：此前 schema 未定义该表，桌面 Web 端操作日志一直写入失败被静默吞掉。
+--     注意：云端实际列为驼峰命名（tableName/recordId），与 Rust log.rs 云端推送键一致，
+--     各端写入/读取均按驼峰；此处建表语句与云端保持一致，避免新部署漂移。
 -- ---------------------------------------------------------------------------
 create table if not exists public.operation_log (
     "id"         bigserial primary key,
-    "table_name" text not null,
+    "ts"         bigint not null default (extract(epoch from now()))::bigint,
+    "tableName"  text not null,
     "operation"  text not null,
-    "record_id"  text,
-    "summary"    text,
-    "user"       text,
-    "platform"   text,
+    "recordId"   text,
+    "summary"    text not null default '',
+    "user"       text not null default '匿名用户',
+    "platform"   text not null default '',
     "device"     text,
-    "ts"         bigint not null default (extract(epoch from now()))::bigint
+    "created_at" timestamptz not null default now()
 );
 alter table public.operation_log enable row level security;
 
 -- 操作日志的 user/platform 由服务端触发器填充，防止客户端伪造（P0-1）。
--- user 一律取当前认证邮箱（真实操作者）；platform 依据 device 前缀推断。
+-- user 一律取当前认证账号的「显示名」（auth.users.raw_user_meta_data->'display'，
+-- 缺省回退邮箱本地部分）；未登录的 service_role 写入保留客户端提供的 user。
+-- 需要读 auth.users，故 security definer；固定逻辑无用户输入，锁定 search_path。
 create or replace function public.oplog_fill_actor()
 returns trigger
 language plpgsql
+security definer
+set search_path = public, auth
 as $$
+declare
+    disp text;
 begin
-    new.user := coalesce(auth.email(), 'system');
-    if new.device is not null and new.device <> '' then
-        new.platform := case
-            when new.device like 'web-%'   then 'Web'
-            when new.device like 'tauri-%' then 'Desktop'
-            when new.device like 'apk-%'   then 'APK'
-            when new.device like 'pwa-%'   then 'PWA'
-            else new.platform
-        end;
+    if auth.uid() is not null then
+        select u.raw_user_meta_data->>'display' into disp
+        from auth.users u where u.id = auth.uid();
+        new."user" := coalesce(nullif(disp, ''), split_part(coalesce(auth.email(), ''), '@', 1), 'system');
+        if coalesce(new."user", '') = '' then
+            new."user" := 'system';
+        end if;
+    elsif coalesce(new."user", '') = '' then
+        new."user" := '匿名用户';
+    end if;
+    if coalesce(new."platform", '') = '' then
+        -- 客户端未提供平台时，按设备 ID 前缀推断
+        if new."device" like 'webpwa-%' then
+            new."platform" := 'Web(PWA)';
+        elsif new."device" like 'web-%' then
+            new."platform" := 'Web';
+        elsif new."device" like 'tauri-%' then
+            new."platform" := '桌面';
+        elsif new."device" like 'apk-%' then
+            new."platform" := 'Android';
+        end if;
     end if;
     return new;
 end;

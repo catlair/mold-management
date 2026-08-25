@@ -508,15 +508,20 @@ export interface WebOperationLogInput {
   device?: string
 }
 
-/** 写操作日志（ts 由云端生成，Unix 秒）。 */
+/** 写操作日志（ts 由云端生成，Unix 秒）。云端列名为驼峰（tableName/recordId），此处做键名映射。 */
 export async function webLogOperation(input: WebOperationLogInput): Promise<void> {
   try {
-    const payload: Record<string, unknown> = { ...input }
+    const payload: Record<string, unknown> = {
+      tableName: input.table_name,
+      operation: input.operation,
+      recordId: input.record_id,
+      summary: input.summary,
+    }
     // 让云端生成 ts，避免本地时钟偏差。
-    delete payload['ts']
-    if (!payload.user) payload.user = '匿名用户'
-    if (!payload.platform) payload.platform = 'Web'
-    if (!payload.device) payload.device = `web-${randomDeviceId()}`
+    if (!input.user) payload.user = '匿名用户'
+    else payload.user = input.user
+    payload.platform = input.platform || 'Web'
+    payload.device = input.device || randomDeviceId()
     await getSupabase().from('operation_log').insert(payload)
   } catch {
     // 日志写失败不影响业务

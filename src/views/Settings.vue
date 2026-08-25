@@ -13,13 +13,30 @@
             <template #icon><t-icon name="refresh" /></template>
             从云端同步数据
           </t-button>
+          <t-button
+            variant="outline"
+            :disabled="webPending === 0"
+            :loading="webPushing"
+            @click="handleWebPushPending"
+          >
+            <template #icon><t-icon name="upload" /></template>
+            推送待同步数据{{ webPending > 0 ? `（${webPending}）` : '' }}
+          </t-button>
           <t-button variant="outline" theme="warning" :loading="webRollbacking" @click="handleRollbackSync">
             <template #icon><t-icon name="rollback" /></template>
             回滚上次同步前快照
           </t-button>
         </div>
+        <t-alert
+          v-if="webPending > 0"
+          class="web-pending-alert"
+          :title="`有 ${webPending} 条本地变更尚未推送到云端（离线期间的增删改已排队，点「推送待同步数据」或任意一次同步成功后自动补推）`"
+          theme="warning"
+          :close-btn="false"
+        />
         <div class="action-desc">
           <p>从 Supabase 云端拉取全部业务数据到本地浏览器（首次全量，之后按更新时间增量；手动同步为全量）。列表页读取本地缓存，同步后可看到其他设备的最新变更。</p>
+          <p>断网时的增删改会先保存到本机并排队，「推送待同步数据」只上推不拉取；推送成功后其他设备即可看到。</p>
         </div>
       </div>
     </t-card>
@@ -348,13 +365,44 @@ import {
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 import { checkAndPrompt } from '../composables/useUpdater'
 import { isTauriEnvironment } from '../api'
-import { webSyncFromSupabase } from '../api/web/sync'
+import { webSyncFromSupabase, webPushPending } from '../api/web/sync'
+import { pendingCount } from '../api/web/outbox'
 import { restoreSyncBackup } from '../api/web/cache'
 
 
 const isWeb = !isTauriEnvironment()
 const webSyncing = ref(false)
 const webRollbacking = ref(false)
+// 待同步队列（离线写入的本地变更）：显示积压条数 + 手动补推按钮
+const webPending = ref(0)
+const webPushing = ref(false)
+
+function loadWebPending() {
+  webPending.value = pendingCount()
+}
+
+async function handleWebPushPending() {
+  if (webPending.value === 0) {
+    MessagePlugin.info('没有待推送的本地变更')
+    return
+  }
+  webPushing.value = true
+  try {
+    const result = await webPushPending()
+    loadWebPending()
+    if (result.flushed > 0 && result.remaining > 0) {
+      MessagePlugin.warning(`已推送 ${result.flushed} 条到云端，仍有 ${result.remaining} 条待重试（云端不可用或拒绝）`)
+    } else if (result.flushed > 0) {
+      MessagePlugin.success(`已推送 ${result.flushed} 条本地变更到云端`)
+    } else {
+      MessagePlugin.warning('推送失败：云端不可用或拒绝了变更，请检查网络后重试')
+    }
+  } catch (error) {
+    showDetailedError('推送待同步数据', error, '请确认网络与云端可用。')
+  } finally {
+    webPushing.value = false
+  }
+}
 
 async function handleWebSync() {
   webSyncing.value = true
