@@ -347,7 +347,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog, alertDialog } from '../utils/dialog'
 import { save, open } from '@tauri-apps/plugin-dialog'
@@ -509,6 +509,10 @@ const webdavForm = ref({
 })
 
 onMounted(async () => {
+  if (isWeb) {
+    loadWebPending()
+    window.addEventListener('mold:data-synced', loadWebPending)
+  }
   try {
     const result = await settingsApi.getDataPath()
     dataPath.value = result as string
@@ -518,6 +522,10 @@ onMounted(async () => {
   await loadBackupConfig()
   await loadBackups()
   await loadWebdavConfig()
+})
+
+onBeforeUnmount(() => {
+  if (isWeb) window.removeEventListener('mold:data-synced', loadWebPending)
 })
 
 async function loadWebdavConfig() {
@@ -1001,6 +1009,11 @@ async function handleSelectPath() {
 .action-desc p {
   margin: 0;
 }
+
+.web-pending-alert {
+  margin-bottom: 10px;
+}
+
 
 .path-config {
   display: flex;
