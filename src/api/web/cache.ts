@@ -174,6 +174,42 @@ export async function removeRowsWhere(
   }
 }
 
+/** 把表中 column 等于 oldValue 的行改写为 newValue（离线 OL- 换号后修正本地外键引用）。 */
+export async function replaceRefsWhere(
+  table: string,
+  column: string,
+  oldValue: string,
+  newValue: string,
+): Promise<void> {
+  const db = await openDB()
+  if (!db) return
+  try {
+    const tx = db.transaction(STORE, 'readwrite')
+    const store = tx.objectStore(STORE)
+    const current = await new Promise<StoreEntry | undefined>((resolve, reject) => {
+      const req = store.get(table)
+      req.onsuccess = () => resolve(req.result as StoreEntry | undefined)
+      req.onerror = () => reject(req.error)
+    })
+    if (!current) return
+    let changed = false
+    const rows = current.rows.map((r) => {
+      const row = r as Record<string, unknown>
+      if (sameId(row?.[column], oldValue)) {
+        changed = true
+        return { ...row, [column]: newValue }
+      }
+      return r
+    })
+    if (changed) {
+      store.put({ table, rows, savedAt: Date.now() } as StoreEntry)
+    }
+    await txDone(tx)
+  } catch {
+    // 静默
+  }
+}
+
 /** 删除本地存在但 id 不在给定集合中的行（增量同步对账云端已删除的行）。 */
 export async function deleteRowsNotIn(table: string, ids: Set<string>): Promise<void> {
   const db = await openDB()
@@ -239,7 +275,8 @@ export async function saveSyncBackup(): Promise<string | null> {
     if (!all || all.length === 0) return null
     const tables: Record<string, unknown[]> = {}
     for (const e of all) {
-      if (e.rows.length > 0) tables[e.table] = e.rows
+      // 空表也要入快照：否则回滚时（store.clear 后按快照重建）会误删「云端本来就是空」的表。
+      tables[e.table] = e.rows
     }
     const id = `sync-${Date.now()}`
     const tx = db.transaction(BACKUP_STORE, 'readwrite')
@@ -311,6 +348,18 @@ export async function restoreSyncBackup(): Promise<{
       rowCount += rows.length
     }
     await txDone(tx)
+    // 回滚后必须清空增量水位（last_sync_at:*，与 sync.ts 前缀一致，此处不 import 以避免循环依赖）：
+    // 否则残留的新水位会让下次增量同步跳过快照之后的数据，回滚掉的内容永远补不回来。
+    try {
+      const stale: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith('last_sync_at:')) stale.push(k)
+      }
+      for (const k of stale) localStorage.removeItem(k)
+    } catch {
+      // 存储不可用时忽略（下次 force 全量同样能补齐）
+    }
     return {
       snapshotId: latest.id,
       tableCount: Object.keys(latest.tables).length,

@@ -470,7 +470,8 @@ pub(crate) fn sync_lock() -> &'static std::sync::Mutex<()> {
 /// - 旧版全局 `last_sync_at` 仅作为升级后的首次迁移起点
 /// 删除很少见：不做删除对账，云端已删的行由「手动拉取云端到本地」全量同步清理。
 pub(crate) fn sync_from_cloud(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
-    let _guard = sync_lock().lock().map_err(|e| format!("获取同步锁失败: {}", e))?;
+    // 锁中毒（某次同步 panic）不应永久卡死后续所有同步：直接接管锁继续执行。
+    let _guard = sync_lock().lock().unwrap_or_else(|p| p.into_inner());
     sync_from_cloud_inner(client, file_path)
 }
 

@@ -7,6 +7,7 @@
 
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender};
 
 /// outbox 表名（独立于业务表，仅本地存在）。
 pub const OUTBOX_TABLE: &str = "sync_outbox";
@@ -46,6 +47,7 @@ fn now_rfc3339() -> String {
 
 /// 写入一条待重试变更：同一 (sheet, op, record_id) 已存在则更新 payload 与时间，
 /// 避免同一行反复失败时队列无限增长。payload 为序列化的行（delete 时为空 JSON）。
+/// `error` 为本次入队原因；正常写入入队时传空串（尚无失败），重放失败时由 retry_all 更新。
 pub fn enqueue(
     conn: &Connection,
     sheet_name: &str,
@@ -128,7 +130,7 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
 
     let total = items.len();
     let mut ok = 0usize;
-    let mut remain = 0usize;
+    let mut failed = 0usize;
     let mut consecutive_failures = 0usize;
     let now = now_rfc3339();
     for (seq, sheet, op, id, payload, retries) in items {
@@ -163,7 +165,7 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
                     ),
                     params![&err, now, seq],
                 );
-                remain += 1;
+                failed += 1;
                 consecutive_failures += 1;
                 // 熔断：云端连续失败（典型场景=本机到云端不可达）时立即停止本轮重放，
                 // 避免队列几百条 × 每条 8s 超时 = 数小时空转，UI 一直显示「正在从云端同步」。
@@ -172,7 +174,7 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
                     eprintln!(
                         "[outbox] 云端连续 {} 条推送失败，停止本轮重放（剩余 {} 条待重试）",
                         consecutive_failures,
-                        total - ok - remain
+                        total - ok - failed
                     );
                     break;
                 }
@@ -184,7 +186,60 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
         &format!("DELETE FROM {OUTBOX_TABLE} WHERE retries > ?1"),
         params![MAX_RETRIES],
     );
+    // 剩余条数按数据库实际统计：包含熔断跳过、失败保留、超批次上限未尝试的条目，
+    // 保证 UI 展示的队列深度不因中途停止而低估。
+    let remain = pending_count(&conn);
     Ok((ok, remain))
+}
+
+/// 全局唯一后台排水线程的唤醒通道：None 表示线程尚未懒启动。
+/// 线程退出（panic）后 Sender 失效，发送静默失败；变更仍留在 outbox，
+/// 由下次启动/手动重放兜底，不丢数据。
+static DRAIN_TX: std::sync::Mutex<Option<Sender<String>>> = std::sync::Mutex::new(None);
+
+/// 唤醒后台排水线程处理 outbox（懒启动，进程内始终只有一个排水线程）。
+/// 写入方在入队成功后调用：入队（持久化）先于唤醒发生，排水按 FIFO 消费，
+/// 保证同一条记录的先后变更按本地写入顺序到达云端。
+pub fn wake_drain(file_path: &str) {
+    let mut guard = DRAIN_TX
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if guard.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let spawned = std::thread::Builder::new()
+            .name("outbox-drain".to_string())
+            .spawn(move || drain_loop(rx));
+        match spawned {
+            Ok(_) => *guard = Some(tx),
+            Err(e) => {
+                eprintln!("[outbox] 启动后台推送线程失败: {}", e);
+                return;
+            }
+        }
+    }
+    if let Some(tx) = guard.as_ref() {
+        let _ = tx.send(file_path.to_string());
+    }
+}
+
+/// 排水线程主循环：逐批重放 outbox 直到清空，或本轮无法推进为止
+/// （全部失败/触发熔断时 sent == 0，停止等待下次唤醒/启动重试，避免空转）。
+fn drain_loop(rx: Receiver<String>) {
+    while let Ok(file_path) = rx.recv() {
+        loop {
+            match retry_all(&file_path) {
+                Ok((sent, remain)) => {
+                    if remain == 0 || sent == 0 {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[outbox] 后台重放失败: {}", e);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

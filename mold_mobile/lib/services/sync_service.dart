@@ -113,6 +113,8 @@ class SyncService extends ChangeNotifier {
   }
 
   static const _kSupabaseUrl = 'supabase_url';
+  /// 旧版明文 Key 在 shared_preferences 里的键（迁移后应删除）。
+  static const _kSupabaseKeyLegacy = 'supabase_key';
   static const _kSupabaseKeySecure = 'supabase_secret_key';
 
   /// 敏感凭据使用平台安全存储（Android Keystore / iOS Keychain / Web localStorage），
@@ -120,17 +122,23 @@ class SyncService extends ChangeNotifier {
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
 
   /// 读取已保存的 Supabase 凭据；无则返回 null。
-  /// 兼容迁移：旧版明文 shared_preferences('supabase_key') 自动迁移到安全存储并清除明文。
+  /// 兼容迁移：旧版明文 shared_preferences(_kSupabaseKeyLegacy) 自动迁移到
+  /// 安全存储并清除明文；即使安全存储已持有值，也会清掉残留的旧版明文键
+  /// （覆盖「上次迁移只做了一半」的场景）。
   Future<SupabaseCredential?> loadSupabaseCredential() async {
     final sp = await _sp;
     final url = sp.getString(_kSupabaseUrl);
     var key = await _secure.read(key: _kSupabaseKeySecure);
-    if ((key == null || key.isEmpty) && sp.containsKey('supabase_key')) {
-      key = sp.getString('supabase_key');
-      if (key != null && key.isNotEmpty) {
+    if (key == null || key.isEmpty) {
+      final legacy = sp.getString(_kSupabaseKeyLegacy);
+      if (legacy != null && legacy.isNotEmpty) {
+        key = legacy;
         await _secure.write(key: _kSupabaseKeySecure, value: key);
-        await sp.remove('supabase_key');
       }
+    }
+    // 部分迁移兜底：只要安全存储确认持有值（或刚迁入），就删除旧版明文残留。
+    if (sp.containsKey(_kSupabaseKeyLegacy)) {
+      await sp.remove(_kSupabaseKeyLegacy);
     }
     if (url == null || key == null || key.isEmpty) return null;
     return SupabaseCredential(url: url, secretKey: key);

@@ -388,7 +388,8 @@ async function handleRollbackSync() {
       MessagePlugin.info('暂无可回滚的快照（尚未进行过全量同步）')
       return
     }
-    const time = new Date(result.snapshotId.replace('sync-', '')).toLocaleString()
+    // snapshotId 形如 sync-1724580000000（Unix 毫秒），必须转数字再构造 Date，否则 Invalid Date
+    const time = new Date(Number(result.snapshotId.replace('sync-', ''))).toLocaleString()
     MessagePlugin.success(`已回滚到 ${time} 的快照（${result.tableCount} 表 ${result.rowCount} 行）`)
     // 通知各列表页刷新本地数据
     window.dispatchEvent(new CustomEvent('mold:data-synced', { detail: { total: result.rowCount } }))

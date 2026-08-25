@@ -581,6 +581,8 @@ begin
 end;
 $$;
 
+-- 幂等：先清理本脚本曾创建的触发器再重建，保证本文件可在 SQL 编辑器中重复执行。
+drop trigger if exists trig_operation_log_fill_actor on public.operation_log;
 create trigger trig_operation_log_fill_actor
 before insert on public.operation_log
 for each row execute function public.oplog_fill_actor();

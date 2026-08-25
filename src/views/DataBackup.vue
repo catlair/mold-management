@@ -1020,7 +1020,8 @@ async function handleImport() {
   if (isWeb) {
     importing.value = true
     try {
-      const file = await pickWebFile('.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      // 仅支持 .xlsx（ExcelJS/WASM 解析均不读旧版 .xls）
+      const file = await pickWebFile('.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       if (!file) return
       const sheets = await parseXlsxFile(file)
       if (sheets.length === 0) {
@@ -1089,10 +1090,25 @@ async function confirmImport() {
       const pickSet = new Set(selectedSheets.value.map((s) => s.table))
       const toImport = all.filter((s) => pickSet.has(s.sheetName))
       const stats = await importXlsxRows(toImport)
-      const statsText = Object.entries(stats)
-        .map(([name, count]) => `${name}: ${count} 条`)
+      // 每表汇总：成功/失败条数；任一失败则不能按纯成功提示
+      const totalOk = stats.reduce((n, s) => n + s.ok, 0)
+      const totalFailed = stats.reduce((n, s) => n + s.failed, 0)
+      const statsText = stats
+        .map((s) => `${s.sheet}: 共 ${s.total} 条，成功 ${s.ok}，失败 ${s.failed}`)
         .join('\n')
-      await alertDialog({ body: `导入成功！\n\n${statsText}`, header: '导入结果', theme: 'success' })
+      if (totalFailed > 0) {
+        await alertDialog({
+          body: `导入完成：成功 ${totalOk} 条，失败 ${totalFailed} 条（失败表已保留原数据）。\n\n${statsText}`,
+          header: '导入结果',
+          theme: 'warning',
+        })
+      } else {
+        await alertDialog({
+          body: `导入成功！共 ${totalOk} 条。\n\n${statsText}`,
+          header: '导入结果',
+          theme: 'success',
+        })
+      }
       window.location.reload()
       return
     }

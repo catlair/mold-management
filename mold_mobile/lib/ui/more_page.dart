@@ -154,8 +154,7 @@ class _MorePageState extends State<MorePage> {
           FilledButton(
             onPressed: () async {
               Navigator.of(ctx).pop();
-              await launchUrl(Uri.parse(info.apkUrl),
-                  mode: LaunchMode.externalApplication);
+              await _openExternal(info.apkUrl);
             },
             child: const Text('去下载'),
           ),
@@ -386,8 +385,7 @@ class _MorePageState extends State<MorePage> {
                       onTap: _exeDownload == null
                           ? null
                           : () async {
-                              await launchUrl(Uri.parse(_exeDownload!.exeUrl),
-                                  mode: LaunchMode.externalApplication);
+                              await _openExternal(_exeDownload!.exeUrl);
                             },
                     ),
                     _divider(),
@@ -410,8 +408,7 @@ class _MorePageState extends State<MorePage> {
                     onTap: _apkDownload == null
                         ? null
                         : () async {
-                            await launchUrl(Uri.parse(_apkDownload!.apkUrl),
-                                mode: LaunchMode.externalApplication);
+                            await _openExternal(_apkDownload!.apkUrl);
                           },
                   ),
                 ],
@@ -637,6 +634,18 @@ class _MorePageState extends State<MorePage> {
     );
     if (!mounted) return;
     _toast('已强制刷新完成');
+  }
+
+  /// 打开外部链接（下载页/安装包直链）：launchUrl 抛异常或返回 false 时
+  /// 用页面统一的 toast 给出提示，避免点击后毫无反应。
+  Future<void> _openExternal(String url) async {
+    try {
+      final ok = await launchUrl(Uri.parse(url),
+          mode: LaunchMode.externalApplication);
+      if (!ok && mounted) _toast('无法打开链接，请检查网络或浏览器');
+    } catch (_) {
+      if (mounted) _toast('无法打开链接，请检查网络或浏览器');
+    }
   }
 
   void _toast(String msg) {

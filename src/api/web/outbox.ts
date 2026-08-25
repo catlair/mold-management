@@ -22,8 +22,10 @@ function readAll(): PendingOp[] {
 function writeAll(ops: PendingOp[]): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(ops))
-  } catch {
-    // 忽略写入失败
+  } catch (e) {
+    // 写入失败（配额不足/隐私模式）必须暴露：静默吞掉会让离线数据「看似成功」实则丢失。
+    console.error('[outbox] 本地待同步队列写入失败（存储空间不足或存储不可用）', e)
+    throw new Error('本地队列写入失败（存储空间不足）')
   }
 }
 
@@ -70,4 +72,29 @@ export function getPendingOps(): PendingOp[] {
 /** 写回待同步操作（flush 后保留失败项，供下次重试）。 */
 export function setPendingOps(ops: PendingOp[]): void {
   writeAll(ops)
+}
+
+// ========== OL- 换号映射（idMap）持久化 ==========
+// 离线新增的 OL- 临时 ID 在补推成功后会换正式号；映射必须跨会话持久保存，
+// 否则下次 flush 时队列里仍指向旧 OL- 的关联行无法改写外键，云端/本地出现悬挂引用。
+
+const ID_MAP_KEY = 'mold:idmap'
+
+/** 读取持久化的 OL- → 正式 ID 映射（flush 开始时加载）。 */
+export function loadIdMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(ID_MAP_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** 持久化 OL- → 正式 ID 映射（每次换号后立即写入，防止中途失败丢失）。 */
+export function saveIdMap(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(ID_MAP_KEY, JSON.stringify(map))
+  } catch {
+    // 映射写失败不阻断补推（最坏情况：本地缓存里的旧引用待下次全量同步对账修复）
+  }
 }

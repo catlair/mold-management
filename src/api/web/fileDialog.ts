@@ -8,11 +8,25 @@ export function pickWebFile(accept: string): Promise<File | null> {
     input.type = 'file'
     input.accept = accept
     input.style.display = 'none'
-    input.onchange = () => {
-      const file = input.files?.[0] ?? null
+    let settled = false
+    let focusTimer = 0
+    const settle = (file: File | null) => {
+      if (settled) return
+      settled = true
+      window.removeEventListener('focus', onFocus)
+      clearTimeout(focusTimer)
       input.remove()
       resolve(file)
     }
+    // 用户取消系统对话框：现代浏览器（Chrome 113+ 等）会派发 cancel 事件。
+    input.oncancel = () => settle(null)
+    input.onchange = () => settle(input.files?.[0] ?? null)
+    // 兜底：不支持 cancel 事件的浏览器，对话框关闭回到页面后仍未选文件视为取消；
+    // 若用户实际选择了文件，change 会先于 focus 兜底定时器到达。
+    const onFocus = () => {
+      focusTimer = window.setTimeout(() => settle(input.files?.[0] ?? null), 300)
+    }
+    window.addEventListener('focus', onFocus)
     document.body.appendChild(input)
     input.click()
   })

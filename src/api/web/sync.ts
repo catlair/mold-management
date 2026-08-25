@@ -10,7 +10,7 @@ import { ref } from 'vue'
 import { getSupabase } from './supabaseClient'
 import { webTableEn, pushPendingOp } from './crud'
 import { setTableRows, upsertTableRows, deleteRowsNotIn, saveSyncBackup } from './cache'
-import { getPendingOps, setPendingOps } from './outbox'
+import { getPendingOps, setPendingOps, loadIdMap } from './outbox'
 
 /** 模块级数据版本：同步完成后自增，供 UI 订阅刷新。 */
 export const dataVersion = ref(0)
@@ -117,7 +117,8 @@ const REL_TABLES = new Set([
 async function flushOfflineQueue(): Promise<{ flushed: number; remaining: number }> {
   const ops = getPendingOps()
   if (ops.length === 0) return { flushed: 0, remaining: 0 }
-  const idMap: Record<string, string> = {}
+  // 加载历史换号映射（跨会话持久化）：本次队列里指向旧 OL- 的关联行才能正确改写外键
+  const idMap = loadIdMap()
   // 主表（非关联）优先，关联表靠后，确保关联行指向的离线主表已先换号
   const sorted = [
     ...ops.filter((o) => !REL_TABLES.has(o.table)),
@@ -138,21 +139,14 @@ async function flushOfflineQueue(): Promise<{ flushed: number; remaining: number
 }
 
 /**
- * 从 Supabase 云端同步业务表到本地 IndexedDB 持库。
- * @param opts.force 强制全量（默认 false：无水位表全量、有水位表增量）
- * @param opts.onProgress 进度回调（显示同步进度/表名）
- * @returns 同步统计；若已有同步进行中返回空统计。
+ * 执行一轮同步（全量或增量 + 补推离线队列）。
+ * @param force 强制全量（默认 false：无水位表全量、有水位表增量）
  */
-export async function webSyncFromSupabase(opts?: {
-  force?: boolean
-  onProgress?: (msg: string) => void
-}): Promise<WebSyncResult> {
-  // C-5：并发触发（登录 + 启动同步 + 手动同步）共享同一 Promise，
-  // 避免重复执行空跑或产生「同步 0 条」误报。
-  if (syncPromise) return syncPromise
-  const force = opts?.force ?? false
-  const onProgress = opts?.onProgress
-  syncPromise = (async () => {
+async function runSyncRound(
+  force: boolean,
+  onProgress?: (msg: string) => void,
+): Promise<WebSyncResult> {
+  return (async () => {
     try {
       // C-2：force 全量同步前先备份当前本地持库，误操作可回滚。
       if (force) {
@@ -243,6 +237,37 @@ export async function webSyncFromSupabase(opts?: {
       // 无需额外清理：syncPromise 在 await 完成后置空。
     }
   })()
+}
+
+/**
+ * 从 Supabase 云端同步业务表到本地 IndexedDB 持库。
+ * @param opts.force 强制全量（默认 false：无水位表全量、有水位表增量）
+ * @param opts.onProgress 进度回调（显示同步进度/表名）
+ * @returns 同步统计；已有同步进行中时非 force 请求共享进行中的 Promise，
+ *          force 请求则在当前轮结束后补跑一次完整强制同步。
+ */
+export async function webSyncFromSupabase(opts?: {
+  force?: boolean
+  onProgress?: (msg: string) => void
+}): Promise<WebSyncResult> {
+  // C-5：并发触发（登录 + 启动同步 + 手动同步）共享同一 Promise，
+  // 避免重复执行空跑或产生「同步 0 条」误报。
+  if (syncPromise) {
+    if (!opts?.force) return syncPromise
+    // force 撞上进行中的同步：不能只返回旧轮结果（可能只是增量），
+    // 先等当前轮落定，再完整执行一次强制全量。
+    // 多个排队的 force 共享同一轮补跑：先醒来的那个启动新轮并占用 syncPromise，
+    // 其余醒来时发现已有进行中的同步则直接共享其结果。
+    await syncPromise.catch(() => undefined)
+    if (syncPromise) return syncPromise
+    syncPromise = runSyncRound(true, opts?.onProgress)
+    try {
+      return await syncPromise
+    } finally {
+      syncPromise = null
+    }
+  }
+  syncPromise = runSyncRound(opts?.force ?? false, opts?.onProgress)
   try {
     return await syncPromise
   } finally {

@@ -139,6 +139,27 @@ export async function webDeleteAttachment(meta: WebAttachmentMeta): Promise<void
   await client.from('attachments_meta').delete().eq('id', meta.id)
 }
 
+/**
+ * 级联删除某螺丝规格的全部附件（元数据 + Storage 对象）。
+ * 对齐桌面端 records.rs delete_for_screw：删除规格时同步清理其附件，不留孤儿。
+ */
+export async function webCascadeDeleteScrewAttachments(screwSpecId: string): Promise<void> {
+  const client = getSupabase()
+  const metas = await webListAttachments(screwSpecId)
+  if (metas.length === 0) return
+  // 先删 Storage 对象（尽力而为：失败仅告警，避免残留对象阻断元数据清理）
+  const paths = metas.map((m) => m.relativePath).filter((p) => p.length > 0)
+  if (paths.length > 0) {
+    const { error } = await client.storage.from(WEB_ATTACHMENT_BUCKET).remove(paths)
+    if (error) console.warn(`[attachments] 清理 Storage 对象失败 ${screwSpecId}`, error)
+  }
+  const { error: delErr } = await client
+    .from('attachments_meta')
+    .delete()
+    .eq('screwSpecId', screwSpecId)
+  if (delErr) throw delErr
+}
+
 /** 更新附件元数据（如标注、排序、显示名）。 */
 export async function webUpdateAttachmentMeta(id: string, patch: Partial<WebAttachmentMeta>): Promise<void> {
   await getSupabase().from('attachments_meta').update(patch).eq('id', id)
