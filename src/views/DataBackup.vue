@@ -60,6 +60,47 @@
 
     <t-alert v-if="isWeb" theme="info" title="浏览器版本：数据备份/恢复采用 JSON 备份（Supabase 云端为真源），并支持基于浏览器 IndexedDB 的自动备份与备份记录（仅存于本机）。桌面端专属的「数据文件配置」与 WebDAV 同步不可用。Excel 导入/导出与完整数据包备份可用。" class="webdav-alert" />
 
+    <t-card v-if="isWeb" class="settings-card">
+      <template #header>
+        <div class="card-header">
+          <t-icon name="cloud" />
+          <span>云端数据同步</span>
+        </div>
+      </template>
+      <div class="action-group">
+        <div class="action-buttons">
+          <t-button theme="primary" :loading="webSyncing" @click="handleWebSync">
+            <t-icon name="refresh" />
+            从云端同步数据
+          </t-button>
+          <t-button
+            variant="outline"
+            :disabled="webPending === 0"
+            :loading="webPushing"
+            @click="handleWebPushPending"
+          >
+            <t-icon name="upload" />
+            推送待同步数据{{ webPending > 0 ? `（${webPending}）` : '' }}
+          </t-button>
+          <t-button variant="outline" theme="warning" :loading="webRollbacking" @click="handleRollbackSync">
+            <t-icon name="rollback" />
+            回滚上次同步前快照
+          </t-button>
+        </div>
+        <t-alert
+          v-if="webPending > 0"
+          class="web-pending-alert"
+          :title="`有 ${webPending} 条本地变更尚未推送到云端（离线期间的增删改已排队，点「推送待同步数据」或任意一次同步成功后自动补推）`"
+          theme="warning"
+          :close-btn="false"
+        />
+        <div class="action-desc">
+          <p>从 Supabase 云端拉取全部业务数据到本地浏览器（首次全量，之后按更新时间增量；手动同步为全量并自动补推本地待同步变更）。列表页读取本地缓存，同步后可看到其他设备的最新变更。</p>
+          <p>断网时的增删改会先保存到本机并排队，「推送待同步数据」只上推不拉取；推送成功后其他设备即可看到。「回滚」将本地缓存退回最近一次全量同步之前的状态，不影响云端。</p>
+        </div>
+      </div>
+    </t-card>
+
     <t-card v-if="!isWeb" class="settings-card">
       <template #header>
         <div class="card-header">
@@ -467,7 +508,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog, alertDialog } from '../utils/dialog'
@@ -493,6 +534,9 @@ import { isTauriEnvironment } from '../api'
 import { pickWebFile, downloadBlob } from '../api/web/fileDialog'
 import { webExportBackup, webParseBackup, webRestoreBackup } from '../api/web/backup'
 import { exportGroupXlsx, parseXlsxFile, importXlsxRows } from '../api/web/excel'
+import { webSyncFromSupabase, webPushPending } from '../api/web/sync'
+import { pendingCount } from '../api/web/outbox'
+import { restoreSyncBackup } from '../api/web/cache'
 
 
 const isWeb = !isTauriEnvironment()
@@ -510,6 +554,79 @@ const backups = ref<any[]>([])
 // Web 端自动备份配置（IndexedDB 快照；配置存 localStorage）
 const savingWebBackupConfig = ref(false)
 const webBackupForm = ref({ enabled: true, intervalHours: 12, keepCount: 10 })
+// Web 端云端同步：手动全量拉取 / 仅推送待同步队列 / 回滚同步前快照
+const webSyncing = ref(false)
+const webPushing = ref(false)
+const webRollbacking = ref(false)
+const webPending = ref(0)
+
+function loadWebPending() {
+  webPending.value = pendingCount()
+}
+
+async function handleWebSync() {
+  webSyncing.value = true
+  try {
+    const result = await webSyncFromSupabase({ force: true })
+    MessagePlugin.success(`同步完成，共 ${result.total} 条数据`)
+  } catch (error) {
+    showDetailedError('从云端同步数据', error)
+  } finally {
+    loadWebPending()
+    webSyncing.value = false
+  }
+}
+
+async function handleWebPushPending() {
+  if (webPending.value === 0) {
+    MessagePlugin.info('没有待推送的本地变更')
+    return
+  }
+  webPushing.value = true
+  try {
+    const result = await webPushPending()
+    if (result.flushed > 0 && result.remaining > 0) {
+      MessagePlugin.warning(`已推送 ${result.flushed} 条到云端，仍有 ${result.remaining} 条待重试（云端不可用或拒绝）`)
+    } else if (result.flushed > 0) {
+      MessagePlugin.success(`已推送 ${result.flushed} 条本地变更到云端`)
+    } else {
+      MessagePlugin.warning('推送失败：云端不可用或拒绝了变更，请检查网络后重试')
+    }
+  } catch (error) {
+    showDetailedError('推送待同步数据', error, '请确认网络与云端可用。')
+  } finally {
+    loadWebPending()
+    webPushing.value = false
+  }
+}
+
+async function handleRollbackSync() {
+  try {
+    await confirmDialog({
+      header: '回滚本地数据',
+      body: '将本地持库回滚到最近一次「从云端同步」之前的状态，可撤销误操作导致的同步覆盖。云端数据不受影响。',
+      confirmText: '确认回滚',
+      cancelText: '取消',
+    })
+  } catch {
+    return
+  }
+  webRollbacking.value = true
+  try {
+    const result = await restoreSyncBackup()
+    if (!result) {
+      MessagePlugin.info('暂无可回滚的快照（尚未进行过全量同步）')
+      return
+    }
+    const time = new Date(Number(result.snapshotId.replace('sync-', ''))).toLocaleString()
+    MessagePlugin.success(`已回滚到 ${time} 的快照（${result.tableCount} 表 ${result.rowCount} 行）`)
+    window.dispatchEvent(new CustomEvent('mold:data-synced', { detail: { total: result.rowCount } }))
+  } catch (error) {
+    showDetailedError('回滚本地数据', error)
+  } finally {
+    webRollbacking.value = false
+  }
+}
 const importDialogVisible = ref(false)
 const importSourcePath = ref('')
 const webExcelFile = ref<File | null>(null)
@@ -604,6 +721,8 @@ onMounted(async () => {
     // 浏览器版本：无桌面文件系统/WebDAV，但有 IndexedDB 自动备份与备份记录
     await loadWebBackupConfig()
     await loadBackups()
+    loadWebPending()
+    window.addEventListener('mold:data-synced', loadWebPending)
     return
   }
   try {
@@ -1294,6 +1413,10 @@ async function handleSelectPath() {
     if (!isUserCancellation(error)) showDetailedError('切换数据文件', error)
   }
 }
+
+onBeforeUnmount(() => {
+  if (isWeb) window.removeEventListener('mold:data-synced', loadWebPending)
+})
 </script>
 
 <style scoped>
@@ -1387,6 +1510,10 @@ async function handleSelectPath() {
 
 .action-desc p {
   margin: 0;
+}
+
+.web-pending-alert {
+  margin-bottom: 10px;
 }
 
 .path-config {
