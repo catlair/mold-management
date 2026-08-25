@@ -267,10 +267,19 @@ export async function webSyncFromSupabase(opts?: {
       syncPromise = null
     }
   }
-  syncPromise = runSyncRound(opts?.force ?? false, opts?.onProgress)
+   syncPromise = runSyncRound(opts?.force ?? false, opts?.onProgress)
   try {
     return await syncPromise
   } finally {
     syncPromise = null
   }
+}
+
+/**
+ * 仅补推本地待同步队列（不拉取云端）。供「推送待同步数据」手动按钮使用。
+ * 若有同步进行中则先等其落定，避免与同步轮内的 flush 并发重复推送同一批 op。
+ */
+export async function webPushPending(): Promise<{ flushed: number; remaining: number }> {
+  if (syncPromise) await syncPromise.catch(() => undefined)
+  return flushOfflineQueue()
 }
