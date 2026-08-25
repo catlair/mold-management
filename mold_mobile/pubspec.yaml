@@ -14,7 +14,9 @@ dependencies:
   # 中文本地化（时间选择器等系统组件汉化）
   flutter_localizations:
     sdk: flutter
-  # 本地 SQLite（云端 Supabase 拉取后落本地供离线浏览）
+  # TDesign Flutter 组件库（UI 试水分支：与 PC 端 TDesign 设计语言统一）
+  tdesign_flutter: ^0.2.7
+# 本地 SQLite（云端 Supabase 拉取后落本地供离线浏览）
   sqflite: ^2.3.0
   path: ^1.9.0
   # 应用目录

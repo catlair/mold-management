@@ -23,6 +23,7 @@ import '../services/update_check_service.dart'
 import 'login_page.dart';
 import '../main.dart' show HomeShell;
 import 'supabase_settings_page.dart';
+import 'tdesign_demo_page.dart';
 import 'theme.dart';
 import 'font_size.dart';
 import '../services/page_refresh_service.dart';
@@ -305,6 +306,25 @@ class _MorePageState extends State<MorePage> {
                   onTap: () {
                     // Web 端整页 reload 绕开 HTTP 缓存；原生端软重绘。
                     forceRefreshPage();
+                  },
+                ),
+                _divider(),
+                // UI 试水：TDesign Flutter 组件演示页（分支 feat/mobile-tdesign-ui，评估后可移除）
+                ListTile(
+                  leading: Icon(Icons.style_outlined, color: kSecondary),
+                  title: Text('TDesign 组件试水',
+                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    '新 UI 库观感评估（螺丝规格示例页）',
+                    style: TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                  trailing: Icon(Icons.chevron_right,
+                      color: kTextDim, size: 20),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const TDesignDemoPage()),
+                    );
                   },
                 ),
               ],
