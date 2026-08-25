@@ -47,6 +47,46 @@ class _TDesignDemoPageState extends State<TDesignDemoPage> {
     super.dispose();
   }
 
+  /// 按应用配色定制的 TDesign 令牌（仅暗色需要覆盖；浅色用官方默认）。
+  TDThemeData _tdTheme(bool dark) {
+    final TDThemeData base = TDThemeData.defaultData();
+    if (!dark) return base;
+    Color soft(Color c, double a) => c.withValues(alpha: a);
+    return base.copyWithTDThemeData('mold-dark', colorMap: <String, Color>{
+      // 背景/容器：对齐应用卡片体系
+      'bgColorPage': kBg,
+      'bgColorContainer': kCard,
+      'bgColorSecondaryContainer': kSurface,
+      'bgColorContainerHover': kSurface,
+      'bgColorContainerActive': kCard,
+      'whiteColor1': kCard,
+      // 品牌 → 应用主色
+      'brandNormalColor': kPrimary,
+      'brandHoverColor': kPrimary,
+      'brandActiveColor': kPrimary,
+      'brandFocusColor': kPrimary,
+      'brandDisabledColor': soft(kPrimary, 0.35),
+      'brandLightColor': soft(kPrimary, 0.16),
+      'brandColorLightHover': soft(kPrimary, 0.24),
+      // 语义色 → 应用语义色
+      'successNormalColor': kOk,
+      'successLightColor': soft(kOk, 0.18),
+      'warningNormalColor': kWarn,
+      'warningLightColor': soft(kWarn, 0.18),
+      'errorNormalColor': kDanger,
+      'errorLightColor': soft(kDanger, 0.16),
+      // 文字：暗色下改浅色系
+      'fontGyColor1': kText,
+      'fontGyColor2': kTextDim,
+      'fontGyColor3': kTextDim,
+      'fontGyColor4': kTextDim,
+      // 分隔线/中性面
+      'grayColor1': kSurface,
+      'grayColor2': kBorder,
+      'grayColor3': kBorder,
+    });
+  }
+
   void _toast(String msg) {
     TDToast.showText(msg, context: context);
   }
@@ -69,9 +109,11 @@ class _TDesignDemoPageState extends State<TDesignDemoPage> {
 
   @override
   Widget build(BuildContext context) {
-    // TDTheme 提供组件级主题令牌；这里用官方默认主题（含暗色联动），品牌色可后续再定制。
+    // 暗色模式：把 TDesign 令牌整体映射到应用配色（消除白卡黑字割裂感）；
+    // 浅色模式：沿用官方默认主题（视觉已验证可接受）。
+    final bool dark = identical(kBg, kBgDark);
     return TDTheme(
-      data: TDThemeData.defaultData(),
+      data: _tdTheme(dark),
       child: Scaffold(
         backgroundColor: kBg,
         appBar: TDNavBar(
