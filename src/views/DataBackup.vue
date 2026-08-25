@@ -58,7 +58,7 @@
       </div>
     </t-card>
 
-    <t-alert v-if="isWeb" theme="info" title="浏览器版本的数据备份/恢复采用 JSON 备份（Supabase 云端为真源）。以下桌面端专属功能不可用：数据文件配置、WebDAV 同步、自动备份、备份记录。Excel 导入/导出与完整数据包备份可用。" class="webdav-alert" />
+    <t-alert v-if="isWeb" theme="info" title="浏览器版本：数据备份/恢复采用 JSON 备份（Supabase 云端为真源），并支持基于浏览器 IndexedDB 的自动备份与备份记录（仅存于本机）。桌面端专属的「数据文件配置」与 WebDAV 同步不可用。Excel 导入/导出与完整数据包备份可用。" class="webdav-alert" />
 
     <t-card v-if="!isWeb" class="settings-card">
       <template #header>
@@ -312,14 +312,15 @@
       </div>
     </t-card>
 
-    <t-card v-if="!isWeb" class="settings-card">
+    <t-card class="settings-card">
       <template #header>
         <div class="card-header">
           <t-icon name="time" />
           <span>自动备份配置</span>
+          <t-tag v-if="isWeb" size="small" theme="info" class="header-status-tag">IndexedDB 本机存储</t-tag>
         </div>
       </template>
-      <div class="backup-config">
+      <div v-if="!isWeb" class="backup-config">
         <t-form label-width="120px">
           <t-form-item label="备份目录">
             <div class="backup-path-row">
@@ -341,8 +342,51 @@
           </t-form-item>
         </t-form>
       </div>
+      <div v-else class="backup-config">
+        <t-form label-width="120px">
+          <t-form-item label="自动备份">
+            <t-switch v-model="webBackupForm.enabled" />
+          </t-form-item>
+          <t-form-item label="备份间隔">
+            <t-input-number
+              v-model="webBackupForm.intervalHours"
+              :min="1"
+              :max="744"
+              :step="1"
+              theme="column"
+              suffix="小时"
+            />
+          </t-form-item>
+          <t-form-item label="保留份数">
+            <t-input-number
+              v-model="webBackupForm.keepCount"
+              :min="1"
+              :max="200"
+              :step="1"
+              theme="column"
+              suffix="份"
+            />
+          </t-form-item>
+          <t-form-item label="备份策略">
+            <t-tag theme="success">登录同步成功后自动备份</t-tag>
+            <t-tag theme="success" class="backup-policy-tag">按间隔自动备份</t-tag>
+          </t-form-item>
+        </t-form>
+        <div class="action-buttons backup-action">
+          <t-button theme="primary" variant="outline" :loading="savingWebBackupConfig" @click="handleSaveWebBackupConfig">
+            <t-icon name="check" />
+            保存配置
+          </t-button>
+        </div>
+      </div>
       <div class="action-desc">
-        <p>每次备份生成一个单文件 ZIP（包含 Excel 与全部附件），备份记录按保留份数自动清理。</p>
+        <template v-if="!isWeb">
+          <p>每次备份生成一个单文件 ZIP（包含 Excel 与全部附件），备份记录按保留份数自动清理。</p>
+        </template>
+        <template v-else>
+          <p>快照保存到浏览器 IndexedDB（仅本机），包含全部业务表数据（不含附件）；内容未变化时自动跳过，超出保留份数自动清理最旧的未锁定记录。</p>
+          <p>清除浏览器站点数据会删除这些快照，重要节点请配合「导出完整数据包」留存文件副本。</p>
+        </template>
       </div>
       <div class="action-buttons backup-action">
         <t-button theme="primary" @click="handleBackupNow" :loading="backingUp">
@@ -352,7 +396,7 @@
       </div>
     </t-card>
 
-    <t-card v-if="!isWeb" class="settings-card backup-records-card">
+    <t-card class="settings-card backup-records-card">
       <template #header>
         <div class="card-header">
           <t-icon name="document-update" />
@@ -364,7 +408,21 @@
         <ConfigurableTTable table-id="settings.backups" :data="backups" :fit="true" class="backup-table" max-height="400">
           <ConfigurableTable field="backup_time" title="备份时间" width="24%" min-width="140" show-overflow="tooltip" />
           <ConfigurableTable field="backup_reason" title="备份原因" width="18%" min-width="100" show-overflow="tooltip" />
-          <ConfigurableTable field="backup_md5" title="MD5" width="34%" min-width="200" show-overflow="tooltip" />
+          <ConfigurableTable
+            field="backup_md5"
+            :title="isWeb ? '校验值' : 'MD5'"
+            :width="isWeb ? '20%' : '34%'"
+            min-width="120"
+            show-overflow="tooltip"
+          />
+          <ConfigurableTable
+            v-if="isWeb"
+            field="row_count"
+            title="数据行数"
+            width="12%"
+            min-width="80"
+            align="center"
+          />
           <ConfigurableTable title="锁定" width="10%" min-width="64" align="center">
             <template #default="{ row, rowIndex }">
               <t-button size="small" :theme="row.locked ? 'warning' : 'default'" link @click="handleToggleLock(rowIndex)">
@@ -374,7 +432,10 @@
           </ConfigurableTable>
           <ConfigurableTable title="操作" width="14%" min-width="96" class-name="operation-column backup-operation-column" header-class-name="operation-column backup-operation-column">
             <template #default="{ row }">
-              <t-button size="small" theme="warning" @click="handleRestore(row)">恢复</t-button>
+              <t-space size="small">
+                <t-button size="small" theme="warning" @click="handleRestore(row)">恢复</t-button>
+                <t-button v-if="isWeb && !row.locked" size="small" theme="danger" variant="outline" @click="handleDeleteBackup(row)">删除</t-button>
+              </t-space>
             </template>
           </ConfigurableTable>
         </ConfigurableTTable>
@@ -446,6 +507,9 @@ const dataPath = ref('')
 const backupCount = ref(10)
 const backupConfig = ref<any>({})
 const backups = ref<any[]>([])
+// Web 端自动备份配置（IndexedDB 快照；配置存 localStorage）
+const savingWebBackupConfig = ref(false)
+const webBackupForm = ref({ enabled: true, intervalHours: 12, keepCount: 10 })
 const importDialogVisible = ref(false)
 const importSourcePath = ref('')
 const webExcelFile = ref<File | null>(null)
@@ -536,7 +600,12 @@ async function handleAllowDeleteChange(value: boolean) {
 
 onMounted(async () => {
   await authSession.init()
-  if (isWeb) return // 浏览器版本无桌面端文件系统/WebDAV/本地备份，跳过桌面专属加载
+  if (isWeb) {
+    // 浏览器版本：无桌面文件系统/WebDAV，但有 IndexedDB 自动备份与备份记录
+    await loadWebBackupConfig()
+    await loadBackups()
+    return
+  }
   try {
     const result = await settingsApi.getDataPath()
     dataPath.value = result as string
@@ -550,6 +619,44 @@ onMounted(async () => {
   await loadSupabaseOutbox()
   await loadAllowDelete()
 })
+
+async function loadWebBackupConfig() {
+  try {
+    const config = await backupApi.getConfig()
+    webBackupForm.value = {
+      enabled: config.enabled !== false,
+      intervalHours: Number(config.intervalHours) || 12,
+      keepCount: Number(config.keepCount) || 10,
+    }
+  } catch (error) {
+    showDetailedError('加载自动备份配置', error)
+  }
+}
+
+async function handleSaveWebBackupConfig() {
+  const form = webBackupForm.value
+  if (!Number.isFinite(form.intervalHours) || form.intervalHours < 1) {
+    MessagePlugin.warning('备份间隔至少为 1 小时')
+    return
+  }
+  if (!Number.isFinite(form.keepCount) || form.keepCount < 1) {
+    MessagePlugin.warning('保留份数至少为 1')
+    return
+  }
+  savingWebBackupConfig.value = true
+  try {
+    await (backupApi.setConfig as (patch: { enabled: boolean; intervalHours: number; keepCount: number }) => Promise<any>)({
+      enabled: form.enabled,
+      intervalHours: Math.round(form.intervalHours),
+      keepCount: Math.round(form.keepCount),
+    })
+    MessagePlugin.success(form.enabled ? '自动备份配置已保存' : '已关闭自动备份')
+  } catch (error) {
+    showDetailedError('保存自动备份配置', error)
+  } finally {
+    savingWebBackupConfig.value = false
+  }
+}
 
 async function loadSupabaseConfig() {
   try {
@@ -794,7 +901,10 @@ async function loadBackups() {
 
 async function handleToggleLock(index: number) {
   try {
-    const result = await backupApi.toggleLock(index)
+    const row = backups.value[index]
+    const result = isWeb && row?.id != null
+      ? await backupApi.toggleLock(row.id)
+      : await backupApi.toggleLock(index)
     if (result.success) {
       backups.value[index].locked = result.locked
       MessagePlugin.success(result.locked ? '已锁定' : '已解锁')
@@ -832,7 +942,40 @@ async function handleBackupNow() {
   }
 }
 
+async function handleDeleteBackup(backup: any) {
+  try {
+    await confirmDialog({
+      body: `确定要删除此备份吗？\n${backup.backup_time}（${backup.backup_reason}）\n\n删除后不可恢复。`,
+      header: '确认删除备份',
+      theme: 'danger',
+      confirmText: '确定删除',
+      cancelText: '取消',
+    })
+    await backupApi.deleteBackup(backup.id)
+    MessagePlugin.success('备份已删除')
+    await loadBackups()
+  } catch (error) {
+    if (!isUserCancellation(error)) showDetailedError('删除备份记录', error)
+  }
+}
+
 async function handleRestore(backup: any) {
+  if (isWeb) {
+    try {
+      await confirmDialog({
+        body: `确定要恢复此备份吗？\n${backup.backup_time}（${backup.backup_reason}）\n\n快照将按主键合并回云端与本地（不会删除快照之后新增的数据）；恢复前会自动备份当前数据。`,
+        header: '确认恢复',
+        confirmText: '确定恢复',
+        cancelText: '取消',
+      })
+      await backupApi.restore(backup.id)
+      MessagePlugin.success('恢复成功')
+      window.location.reload()
+    } catch (error) {
+      if (!isUserCancellation(error)) showDetailedError('恢复数据备份', error)
+    }
+    return
+  }
   try {
     await confirmDialog({
       body: `确定要恢复此备份吗？\n${backup.file_path}\n\n当前数据将自动备份。`,

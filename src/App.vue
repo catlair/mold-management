@@ -128,6 +128,8 @@ import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
 import { updateBanner, checkAndPrompt, hideUpdateBanner, applyUpdate } from './composables/useUpdater'
 import { checkForUpdates } from './utils/updater'
+import { isTauriEnvironment } from './api'
+import { initWebAutoBackup } from './api/web/autoBackup'
 
 // 全屏能力全局注入：页面通过 inject 获取，无需各自实现
 const { isFullscreen, toggleFullscreen } = useFullscreen()
@@ -148,6 +150,8 @@ onMounted(() => {
   }
   // 启动后静默检查更新（后台异步，不阻塞首屏；仅 Tauri 环境）。
   checkAndPrompt(true)
+  // Web 端：启动 IndexedDB 自动备份（首轮同步成功后创建启动备份 + 定时备份）。
+  if (!isTauriEnvironment()) initWebAutoBackup()
 })
 
 // 启动后自动从云端同步数据时，Rust 侧会广播 sync-status 事件。
