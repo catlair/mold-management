@@ -564,7 +564,6 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
       style: TextStyle(color: kText),
       maxLines: multiline ? 3 : 1,
       decoration: InputDecoration(labelText: label, hintText: hint),
-      onChanged: (_) => setState(() {}),
       validator: validator,
       // 点击输入框外部（选择器/空白处）时收起焦点与键盘。
       onTapOutside: (_) =>
@@ -573,8 +572,8 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   }
 }
 
-/// 重复检测横幅：实时展示重复提示（不阻止保存）。
-class _DuplicateBanner extends StatelessWidget {
+/// 重复检测横幅：进入页面与提交时各检测一次（不随击键实时查库，避免卡顿）。
+class _DuplicateBanner extends StatefulWidget {
   final Map<String, String> candidate;
   final bool isEdit;
   final String? existingId;
@@ -585,16 +584,33 @@ class _DuplicateBanner extends StatelessWidget {
   });
 
   @override
+  State<_DuplicateBanner> createState() => _DuplicateBannerState();
+}
+
+class _DuplicateBannerState extends State<_DuplicateBanner> {
+  // future 在 initState 创建一次，父级 setState 重建本 widget 时（类型/位置不变）
+  // Element 复用、initState 不重跑，故不会每次击键都查数据库。
+  late final Future<ScrewSpecDuplicate> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _buildFuture();
+  }
+
+  Future<ScrewSpecDuplicate> _buildFuture() async {
+    final rows = await DbService.instance.rowsOf(Tables.screwSpec);
+    return detectScrewSpecDuplicate(
+      widget.candidate,
+      rows,
+      excludeId: widget.isEdit ? (widget.existingId ?? '') : '',
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<ScrewSpecDuplicate>(
-      future: () async {
-        final rows = await DbService.instance.rowsOf(Tables.screwSpec);
-        return detectScrewSpecDuplicate(
-          candidate,
-          rows,
-          excludeId: isEdit ? (existingId ?? '') : '',
-        );
-      }(),
+      future: _future,
       builder: (context, snap) {
         final dup = snap.data;
         if (dup == null || !dup.hasDuplicate) {

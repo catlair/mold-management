@@ -1,11 +1,17 @@
 # 更新日志
 
-本项目为双端架构：**PC 桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）与 **移动端**（Flutter，`mold_mobile/`）。
-自 v0.1.7 起双端版本号保持一致，以**移动端**为主版本演进，桌面端跟随。
+本项目为四端架构：**桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）、**移动端**（Flutter APK，`mold_mobile/`）、**移动 Web 端**（Flutter PWA，cy.thefish.icu）、**桌面 Web 端**（Vue PC Web，cyweb.thefish.icu）。
+自 v0.1.7 起四端版本号保持一致，以**移动端**为主版本演进，其余端跟随。
 
 版本格式：`vX.Y.Z`（移动端 build 号见 `mold_mobile/pubspec.yaml` 的 `+N`）。
 
 ---
+
+## v0.2.2（2026-08-24）
+
+### 桌面端 / 桌面 Web 端
+- **Excel 导出两端对齐**：桌面端 `db.rs` 改为按列名取数（不再按位置），修复新增字段后数据与表头错位；桌面 Web 端改用 exceljs 重写导出（深蓝加粗居中表头、数据行居中+边框+隔行底色、冻结首行、自适应列宽、全中文表头，并聚合 punch 列），导出效果与桌面端一致
+- **依赖治理**：移除未被源码引用的 Vue2 图标包 `tdesign-icons-vue`，改用 Vue3 的 `tdesign-icons-vue-next`，消除 `npm install` 的 peer 冲突（之后不再需要 `--legacy-peer-deps`）
 
 ## v0.2.1（2026-08-23）
 
@@ -16,7 +22,7 @@
 
 ### 移动端
 - **APK 检查更新**：「更多 → 关于」新增「检查更新」入口，联网比对最新版本，有新版弹窗展示版本与说明并提供「去下载」（跳转浏览器下载 APK）；无新版提示已是最新
-- PWA 沿用现有 Service Worker 缓存破冰机制，发布即自动更新
+- 移动 Web 端（PWA）沿用现有 Service Worker 缓存破冰机制，发布即自动更新
 
 ## v0.1.8（2026-08-16）
 
@@ -32,7 +38,7 @@
   - 牙板搜索增加**线径**目标（名称或线径命中即可）
 
 ### 桌面端
-- **PC 数据存储优化**（首次双端统一版本）：
+- **桌面端数据存储优化**（首次四端统一版本）：
   - 性能：`get_by_id` 走 SQL 索引、`update_row` 不再预读全表、`generate_id` 用 SQL 聚合
   - 可靠性：新增/修改/删除写入包**事务**原子提交；Supabase 双写失败入 **outbox 重试队列**（启动自动重放 + 界面「补推待同步」按钮）
   - 存储：WAL checkpoint 收敛（快照/备份前 + 退出时），控制 `-wal` 文件膨胀

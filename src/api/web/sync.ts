@@ -1,0 +1,251 @@
+// Web 端同步编排：从 Supabase 云端拉取业务表数据填充/更新本地 IndexedDB 持库，
+// 对齐移动端 sync_service.dart 的「逐表 updated_at 水位增量」模型 + 桌面端 auto_pull_supabase 的启动同步。
+//
+// - 首次（无水位）或 force：整表全量拉取 → setTableRows 整表替换，水位 = 该表 max(updated_at)（空表用 epoch）。
+// - 已有水位：逐表 select('*').gt('updated_at', 水位) 增量 → upsertTableRows；空拉取不推进水位。
+// - 整轮成功后统一推进水位（中途失败重试时不会因水位已推进而漏拉）。
+// - 完成：dataVersion++，广播 `mold:data-synced`（供列表页刷新）与 `mold:sync-status`（供 App sync-bar）。
+// - 并发保护：isSyncing 标志防止重复触发；瞬时网络错误整轮重试 3 次退避。
+import { ref } from 'vue'
+import { getSupabase } from './supabaseClient'
+import { webTableEn, pushPendingOp } from './crud'
+import { setTableRows, upsertTableRows, deleteRowsNotIn, saveSyncBackup } from './cache'
+import { getPendingOps, setPendingOps } from './outbox'
+
+/** 模块级数据版本：同步完成后自增，供 UI 订阅刷新。 */
+export const dataVersion = ref(0)
+
+const WATERMARK_PREFIX = 'last_sync_at:'
+const EPOCH = '1970-01-01T00:00:00.000Z'
+const MAX_RETRY = 3
+
+/** C-5：进行中的同步 Promise，并发触发共享，避免重复执行与「同步 0 条」误报。 */
+let syncPromise: Promise<WebSyncResult> | null = null
+
+export interface WebSyncResult {
+  total: number
+  fullTables: number
+  incrementalTables: number
+  tableCounts: Record<string, number>
+}
+
+function readWatermark(tableEn: string): string | null {
+  try {
+    return localStorage.getItem(WATERMARK_PREFIX + tableEn)
+  } catch {
+    return null
+  }
+}
+
+function writeWatermark(tableEn: string, v: string, force = false): void {
+  try {
+    // C-3：仅允许水位前进，禁止回退（时钟异常 / 增量 max 小于旧水位时保持旧值）。
+    // force 场景（整体 force 同步 / 首轮全量）允许重置为当前实际值。
+    if (!force) {
+      const cur = readWatermark(tableEn)
+      if (cur && v < cur) return
+    }
+    localStorage.setItem(WATERMARK_PREFIX + tableEn, v)
+  } catch {
+    // 存储不可用时忽略（下次全量即可补齐）
+  }
+}
+
+function maxUpdatedAt(rows: unknown[]): string {
+  let max = EPOCH
+  for (const r of rows) {
+    const u = (r as Record<string, unknown>)?.updated_at
+    if (typeof u === 'string' && u > max) max = u
+  }
+  return max
+}
+
+function toRows(data: unknown[]): unknown[] {
+  return data.map((r) => {
+    const o: Record<string, string> = {}
+    for (const [k, v] of Object.entries(r as Record<string, unknown>)) {
+      o[k] = v === null || v === undefined ? '' : String(v)
+    }
+    return o
+  })
+}
+
+interface PullResult {
+  count: number
+  full: boolean
+  /** 需要推进的新水位；增量空拉取时为 null（保持旧水位）。 */
+  watermark: string | null
+}
+
+async function pullTable(cn: string, en: string, force: boolean): Promise<PullResult> {
+  const watermark = readWatermark(en)
+  const full = force || !watermark
+  let q = getSupabase().from(en).select('*')
+  if (!full) q = q.gt('updated_at', watermark as string)
+  const { data, error } = await q
+  if (error) throw error
+  const rows = toRows(data ?? [])
+  if (full) {
+    await setTableRows(cn, rows)
+    return { count: rows.length, full: true, watermark: maxUpdatedAt(rows) }
+  }
+  if (rows.length > 0) {
+    await upsertTableRows(cn, rows)
+  }
+  // 增量模式对账：云端已删除的行不会出现在增量拉取中，需单独比对全量 id 清理本地孤儿行。
+  try {
+    const { data: idRows, error: idErr } = await getSupabase().from(en).select('id')
+    if (!idErr && idRows) {
+      const cloudIds = new Set((idRows as { id: unknown }[]).map((r) => String(r.id)))
+      await deleteRowsNotIn(cn, cloudIds)
+    }
+  } catch {
+    // 对账失败不影响主增量同步
+  }
+  return { count: rows.length, full: false, watermark: rows.length > 0 ? maxUpdatedAt(rows) : null }
+}
+
+// 离线待同步队列的有序补推：先主表后关联表，保证外键 OL- 已在 idMap 中换成正式 ID。
+const REL_TABLES = new Set([
+  '冲头-螺丝规格关联',
+  '牙板-螺丝规格关联',
+  '主模具-线材关联',
+  '剪刀-线材关联',
+  '上冲-线材关联',
+])
+
+async function flushOfflineQueue(): Promise<{ flushed: number; remaining: number }> {
+  const ops = getPendingOps()
+  if (ops.length === 0) return { flushed: 0, remaining: 0 }
+  const idMap: Record<string, string> = {}
+  // 主表（非关联）优先，关联表靠后，确保关联行指向的离线主表已先换号
+  const sorted = [
+    ...ops.filter((o) => !REL_TABLES.has(o.table)),
+    ...ops.filter((o) => REL_TABLES.has(o.table)),
+  ]
+  const remaining: typeof ops = []
+  let flushed = 0
+  for (const op of sorted) {
+    try {
+      await pushPendingOp(op, idMap)
+      flushed += 1
+    } catch {
+      remaining.push(op)
+    }
+  }
+  setPendingOps(remaining)
+  return { flushed, remaining: remaining.length }
+}
+
+/**
+ * 从 Supabase 云端同步业务表到本地 IndexedDB 持库。
+ * @param opts.force 强制全量（默认 false：无水位表全量、有水位表增量）
+ * @param opts.onProgress 进度回调（显示同步进度/表名）
+ * @returns 同步统计；若已有同步进行中返回空统计。
+ */
+export async function webSyncFromSupabase(opts?: {
+  force?: boolean
+  onProgress?: (msg: string) => void
+}): Promise<WebSyncResult> {
+  // C-5：并发触发（登录 + 启动同步 + 手动同步）共享同一 Promise，
+  // 避免重复执行空跑或产生「同步 0 条」误报。
+  if (syncPromise) return syncPromise
+  const force = opts?.force ?? false
+  const onProgress = opts?.onProgress
+  syncPromise = (async () => {
+    try {
+      // C-2：force 全量同步前先备份当前本地持库，误操作可回滚。
+      if (force) {
+        try {
+          onProgress?.('同步前备份本地数据…')
+          await saveSyncBackup()
+        } catch {
+          // 备份失败不阻断同步
+        }
+      }
+      const entries = Object.entries(webTableEn)
+      let lastError: unknown = null
+      let result: WebSyncResult | null = null
+      for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
+        try {
+          onProgress?.('正在从云端同步数据…')
+          const tableCounts: Record<string, number> = {}
+          const watermarks: Record<string, string> = {}
+          const fullTablesSet = new Set<string>()
+          let total = 0
+          let fullTables = 0
+          let incrementalTables = 0
+          for (const [cn, en] of entries) {
+            onProgress?.(`正在同步「${cn}」…`)
+            const r = await pullTable(cn, en, force)
+            tableCounts[cn] = r.count
+            total += r.count
+            if (r.full) {
+              fullTables++
+              fullTablesSet.add(en)
+            } else {
+              incrementalTables++
+            }
+            if (r.watermark) watermarks[en] = r.watermark
+          }
+          // 整轮成功后统一推进水位，避免中途失败重试时漏拉。
+          // C-3：增量表仅允许水位前进；整体 force / 首轮全量表允许重置为当前实际值。
+          for (const [en, wm] of Object.entries(watermarks)) {
+            writeWatermark(en, wm, force || fullTablesSet.has(en))
+          }
+          result = { total, fullTables, incrementalTables, tableCounts }
+          lastError = null
+          break
+        } catch (e) {
+          lastError = e
+          if (attempt < MAX_RETRY - 1) {
+            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+          }
+        }
+      }
+      if (lastError) {
+        window.dispatchEvent(
+          new CustomEvent('mold:sync-status', {
+            detail: { status: 'error', message: '从云端同步失败，请检查网络后重试' },
+          }),
+        )
+        throw lastError
+      }
+      // 同步成功后补推离线期间产生的本地待同步变更（联网即自动上云）。
+      try {
+        const { flushed, remaining } = await flushOfflineQueue()
+        if (flushed > 0) {
+          window.dispatchEvent(
+            new CustomEvent('mold:sync-status', {
+              detail: {
+                status: 'done',
+                message: `已补推 ${flushed} 条离线变更${remaining > 0 ? `，${remaining} 条待重试` : ''}`,
+              },
+            }),
+          )
+        }
+      } catch {
+        // 补推失败不阻塞主流程
+      }
+      dataVersion.value++
+      window.dispatchEvent(
+        new CustomEvent('mold:data-synced', {
+          detail: { total: result!.total, tableCounts: result!.tableCounts },
+        }),
+      )
+      window.dispatchEvent(
+        new CustomEvent('mold:sync-status', {
+          detail: { status: 'done', message: `已从云端同步 ${result!.total} 条数据` },
+        }),
+      )
+      return result!
+    } finally {
+      // 无需额外清理：syncPromise 在 await 完成后置空。
+    }
+  })()
+  try {
+    return await syncPromise
+  } finally {
+    syncPromise = null
+  }
+}

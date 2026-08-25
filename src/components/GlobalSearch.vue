@@ -106,6 +106,7 @@ import {
   screwSpecApi, punchApi, dieApi, beltApi, mainMoldApi, scissorApi, upperPunchApi, punchLinkApi, dieLinkApi
 } from '../api'
 import { settleNamedRequests, showBatchErrors } from '../utils/errorFeedback'
+import { useSyncRefresh } from '../composables/useSyncRefresh'
 
 const router = useRouter()
 const visible = ref(false)
@@ -152,6 +153,11 @@ async function loadAllData(): Promise<{ data: any[][]; failures: any[] }> {
 function invalidateSearchCache() {
   dataCache = null
 }
+
+// 云端同步完成后失效搜索缓存，保证下次搜索读到最新本地持库数据。
+useSyncRefresh(() => {
+  invalidateSearchCache()
+})
 
 // ─── 搜索历史 ────────────────────────────────────────
 const HISTORY_KEY = 'mold-management.search-history'

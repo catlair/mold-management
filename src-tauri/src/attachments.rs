@@ -217,6 +217,21 @@ fn resolve_stored_path(root: &Path, relative_path: &str) -> Result<PathBuf, Stri
     Ok(canonical_candidate)
 }
 
+/// 路径白名单校验：相对路径不得为绝对路径、不得包含 `..` 组件（防目录逃逸）。
+/// 与 resolve_stored_path 的 canonical 校验互补，可在不依赖文件系统存在的前提下前置拦截。
+fn is_safe_relative(relative_path: &str) -> bool {
+    let p = Path::new(relative_path);
+    if p.is_absolute() {
+        return false;
+    }
+    for comp in p.components() {
+        if let std::path::Component::ParentDir = comp {
+            return false;
+        }
+    }
+    true
+}
+
 pub fn list(data_file_path: &str, screw_spec_id: &str) -> Result<Vec<ScrewAttachment>, String> {
     let root = attachment_root(data_file_path)?;
     let mut items: Vec<_> = load_index(&root)?
@@ -497,11 +512,16 @@ fn download_to_local(root: &Path, attachment: &ScrewAttachment) -> Result<(), St
     if !client.is_configured() {
         return Err("云端未配置，无法下载附件".into());
     }
+    // 路径白名单前置校验：relative_path 来自云端数据，必须相对且不含 `..` / 绝对路径，
+    // 否则既不下载也不创建任何目录（避免 TOCTOU：先 create_dir_all 越界目录再校验失败）。
+    if !is_safe_relative(&attachment.relative_path) {
+        return Err("附件路径无效".to_string());
+    }
     let bytes = client
         .download_attachment(&attachment.screw_spec_id, &attachment.id)
         .map_err(|e| format!("从云端下载附件失败: {e}"))?;
     let path = root.join(&attachment.relative_path);
-    // 安全校验：落盘路径必须仍在附件根目录内（relative_path 来自云端数据）
+    // 安全校验：落盘路径必须仍在附件根目录内（双保险，canonical 校验）
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建附件目录失败: {e}"))?;

@@ -47,6 +47,7 @@ import { computed, ref, onMounted } from 'vue'
 import { stockCalcApi } from '../api'
 import { showDetailedError } from '../utils/errorFeedback'
 import StockTable from '../components/StockTable.vue'
+import { useSyncRefresh } from '../composables/useSyncRefresh'
 
 const activeTab = ref('punch')
 const punchStock = ref<any[]>([])
@@ -70,7 +71,7 @@ const activeStockCount = computed(() => {
   return stockByTab[activeTab.value]?.length ?? 0
 })
 
-onMounted(async () => {
+async function loadData() {
   loading.value = true
   try {
     const result = await stockCalcApi.calculateAll()
@@ -85,7 +86,10 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadData)
+useSyncRefresh(loadData)
 </script>
 
 <style scoped>

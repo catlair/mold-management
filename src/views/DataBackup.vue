@@ -58,7 +58,9 @@
       </div>
     </t-card>
 
-    <t-card class="settings-card">
+    <t-alert v-if="isWeb" theme="info" title="浏览器版本的数据备份/恢复采用 JSON 备份（Supabase 云端为真源）。以下桌面端专属功能不可用：数据文件配置、WebDAV 同步、自动备份、备份记录。Excel 导入/导出与完整数据包备份可用。" class="webdav-alert" />
+
+    <t-card v-if="!isWeb" class="settings-card">
       <template #header>
         <div class="card-header">
           <t-icon name="folder" />
@@ -85,7 +87,7 @@
       </div>
     </t-card>
 
-    <t-card class="settings-card webdav-card">
+    <t-card v-if="!isWeb" class="settings-card webdav-card">
       <template #header>
         <div class="card-header">
           <t-icon name="link" />
@@ -184,7 +186,7 @@
       </div>
     </t-card>
 
-    <t-card class="settings-card webdav-card">
+    <t-card v-if="!isWeb" class="settings-card webdav-card">
       <template #header>
         <div class="card-header">
           <t-icon name="desktop" />
@@ -293,7 +295,7 @@
       </div>
     </t-card>
 
-    <t-card class="settings-card">
+    <t-card v-if="!isWeb" class="settings-card">
       <template #header>
         <div class="card-header">
           <t-icon name="delete" />
@@ -310,7 +312,7 @@
       </div>
     </t-card>
 
-    <t-card class="settings-card">
+    <t-card v-if="!isWeb" class="settings-card">
       <template #header>
         <div class="card-header">
           <t-icon name="time" />
@@ -350,7 +352,7 @@
       </div>
     </t-card>
 
-    <t-card class="settings-card backup-records-card">
+    <t-card v-if="!isWeb" class="settings-card backup-records-card">
       <template #header>
         <div class="card-header">
           <t-icon name="document-update" />
@@ -426,8 +428,13 @@ import {
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 import { useAuthSession } from '../composables/useAuthSession'
+import { isTauriEnvironment } from '../api'
+import { pickWebFile, downloadBlob } from '../api/web/fileDialog'
+import { webExportBackup, webParseBackup, webRestoreBackup } from '../api/web/backup'
+import { exportGroupXlsx, parseXlsxFile, importXlsxRows } from '../api/web/excel'
 
 
+const isWeb = !isTauriEnvironment()
 
 const exportGroups = EXPORT_GROUPS
 const exportingGroup = ref('')
@@ -441,6 +448,7 @@ const backupConfig = ref<any>({})
 const backups = ref<any[]>([])
 const importDialogVisible = ref(false)
 const importSourcePath = ref('')
+const webExcelFile = ref<File | null>(null)
 const availableSheets = ref<ExcelSheetInfo[]>([])
 const selectedSheets = ref<ExcelSheetSelection[]>([])
 const webdavSaving = ref(false)
@@ -528,6 +536,7 @@ async function handleAllowDeleteChange(value: boolean) {
 
 onMounted(async () => {
   await authSession.init()
+  if (isWeb) return // 浏览器版本无桌面端文件系统/WebDAV/本地备份，跳过桌面专属加载
   try {
     const result = await settingsApi.getDataPath()
     dataPath.value = result as string
@@ -879,6 +888,24 @@ async function resetBackupDir() {
 }
 
 async function handleExportPackage() {
+  // Web 端：导出 JSON 备份（webExportBackup），不依赖 Tauri 文件系统。
+  if (isWeb) {
+    packageExporting.value = true
+    try {
+      const data = await webExportBackup()
+      const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
+      downloadBlob(
+        new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+        `mold-data-${timestamp}.json`,
+      )
+      MessagePlugin.success(`已导出 ${Object.keys(data.tables).length} 个业务表（JSON 备份）`)
+    } catch (error) {
+      showDetailedError('导出数据备份', error)
+    } finally {
+      packageExporting.value = false
+    }
+    return
+  }
   packageExporting.value = true
   try {
     const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
@@ -887,7 +914,10 @@ async function handleExportPackage() {
       filters: [{ name: '模具完整数据包', extensions: ['moldpkg'] }]
     })
     if (!filePath) return
-    await dataApi.exportPackage(filePath)
+    const exportResult = await dataApi.exportPackage(filePath)
+    if (!exportResult?.success) {
+      throw new Error('导出失败：当前环境不支持或云端未配置（完整数据包导出仅桌面端可用）')
+    }
     MessagePlugin.success('完整数据包导出成功')
   } catch (error) {
     if (!isUserCancellation(error)) showDetailedError('导出完整数据包', error)
@@ -897,6 +927,34 @@ async function handleExportPackage() {
 }
 
 async function handleImportPackage() {
+  // Web 端：从 JSON 备份恢复（webRestoreBackup）。
+  if (isWeb) {
+    packageImporting.value = true
+    try {
+      const file = await pickWebFile('.json,application/json')
+      if (!file) return
+      const data = await webParseBackup(file)
+      await confirmDialog({
+        body: `将从备份恢复 ${Object.keys(data.tables).length} 个业务表（按主键 upsert，覆盖本地已同步的同 id 数据）。确定继续？`,
+        header: '确认导入备份',
+        confirmText: '确定导入',
+        cancelText: '取消',
+      })
+      const summary = await webRestoreBackup(data)
+      const total = Object.values(summary).reduce((n, c) => n + c, 0)
+      await alertDialog({
+        body: `备份恢复成功！共恢复 ${total} 条数据。`,
+        header: '导入结果',
+        theme: 'success',
+      })
+      window.location.reload()
+    } catch (error) {
+      if (!isUserCancellation(error)) showDetailedError('导入数据备份', error)
+    } finally {
+      packageImporting.value = false
+    }
+    return
+  }
   packageImporting.value = true
   try {
     const filePath = await open({
@@ -912,6 +970,9 @@ async function handleImportPackage() {
       cancelText: '取消',
     })
     const result = await dataApi.importPackage(filePath as string)
+    if (!result?.success) {
+      throw new Error('导入失败：当前环境不支持或云端未配置（完整数据包导入仅桌面端可用）')
+    }
     const statsText = Object.entries(result.stats)
       .map(([name, count]) => `${name}: ${count} 条`)
       .join('\n')
@@ -931,6 +992,14 @@ async function handleImportPackage() {
 async function handleExportGroup(groupId: string) {
   exportingGroup.value = groupId
   try {
+    if (isWeb) {
+      // Web 端：直接生成并下载 Blob（不经过 Tauri save）。
+      const blob = await exportGroupXlsx(groupId)
+      const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
+      downloadBlob(blob, `${groupId}-${timestamp}.xlsx`)
+      MessagePlugin.success(`「${groupId}」导出成功`)
+      return
+    }
     const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
     const filePath = await save({
       defaultPath: `${groupId}-${timestamp}.xlsx`,
@@ -947,6 +1016,35 @@ async function handleExportGroup(groupId: string) {
 }
 
 async function handleImport() {
+  // Web 端：用浏览器文件选择替代 Tauri open。
+  if (isWeb) {
+    importing.value = true
+    try {
+      const file = await pickWebFile('.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      if (!file) return
+      const sheets = await parseXlsxFile(file)
+      if (sheets.length === 0) {
+        MessagePlugin.warning('Excel 中未识别到任何业务工作表（表名须为中文表名）')
+        return
+      }
+      importSourcePath.value = ''
+      webExcelFile.value = file
+      availableSheets.value = sheets.map((s) => ({
+        name: s.sheetName,
+        table: s.sheetName,
+        matchedByHeader: false,
+        rowCount: s.rows.length,
+        systemCalculated: false,
+      }))
+      selectedSheets.value = sheets.map((s) => ({ name: s.sheetName, table: s.sheetName }))
+      importDialogVisible.value = true
+    } catch (error) {
+      if (!isUserCancellation(error)) showDetailedError('读取 Excel 工作表', error)
+    } finally {
+      importing.value = false
+    }
+    return
+  }
   importing.value = true
   try {
     const filePath = await open({
@@ -983,6 +1081,21 @@ async function confirmImport() {
       confirmText: '确定导入',
       cancelText: '取消',
     })
+    if (isWeb) {
+      // Web 端：直接从已解析文件导入到 Supabase。
+      const file = webExcelFile.value
+      if (!file) throw new Error('未选择 Excel 文件')
+      const all = await parseXlsxFile(file)
+      const pickSet = new Set(selectedSheets.value.map((s) => s.table))
+      const toImport = all.filter((s) => pickSet.has(s.sheetName))
+      const stats = await importXlsxRows(toImport)
+      const statsText = Object.entries(stats)
+        .map(([name, count]) => `${name}: ${count} 条`)
+        .join('\n')
+      await alertDialog({ body: `导入成功！\n\n${statsText}`, header: '导入结果', theme: 'success' })
+      window.location.reload()
+      return
+    }
     const result = await dataApi.importExcelSheets(importSourcePath.value, selectedSheets.value)
     const statsText = Object.entries(result.stats)
       .map(([name, count]) => `${name}: ${count} 条`)

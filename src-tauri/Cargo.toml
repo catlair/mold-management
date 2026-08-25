@@ -1,6 +1,6 @@
 [package]
 name = "mold-management"
-version = "0.2.0"
+version = "0.2.3"
 description = "螺丝生产工厂模具出入库管理系统"
 authors = ["you"]
 edition = "2021"
@@ -17,6 +17,9 @@ tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-updater = "2"
+# 核心计算库（Excel 导出逻辑单一真源，与 Web WASM 共用）。
+# core 的 package name 为 mold-core（连字符），crate 名由依赖 key 定为 mold_core。
+mold_core = { package = "mold-core", path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 calamine = "0.26"

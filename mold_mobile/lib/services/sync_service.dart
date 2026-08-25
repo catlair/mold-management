@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/db_service.dart';
@@ -112,27 +113,39 @@ class SyncService extends ChangeNotifier {
   }
 
   static const _kSupabaseUrl = 'supabase_url';
-  static const _kSupabaseKey = 'supabase_key';
+  static const _kSupabaseKeySecure = 'supabase_secret_key';
+
+  /// 敏感凭据使用平台安全存储（Android Keystore / iOS Keychain / Web localStorage），
+  /// 不再以明文写入 shared_preferences（P0-4 加固）。
+  static const FlutterSecureStorage _secure = FlutterSecureStorage();
 
   /// 读取已保存的 Supabase 凭据；无则返回 null。
+  /// 兼容迁移：旧版明文 shared_preferences('supabase_key') 自动迁移到安全存储并清除明文。
   Future<SupabaseCredential?> loadSupabaseCredential() async {
     final sp = await _sp;
     final url = sp.getString(_kSupabaseUrl);
-    final key = sp.getString(_kSupabaseKey);
-    if (url == null || key == null) return null;
+    var key = await _secure.read(key: _kSupabaseKeySecure);
+    if ((key == null || key.isEmpty) && sp.containsKey('supabase_key')) {
+      key = sp.getString('supabase_key');
+      if (key != null && key.isNotEmpty) {
+        await _secure.write(key: _kSupabaseKeySecure, value: key);
+        await sp.remove('supabase_key');
+      }
+    }
+    if (url == null || key == null || key.isEmpty) return null;
     return SupabaseCredential(url: url, secretKey: key);
   }
 
   Future<void> saveSupabaseCredential(SupabaseCredential c) async {
     final sp = await _sp;
     await sp.setString(_kSupabaseUrl, c.url.trim());
-    await sp.setString(_kSupabaseKey, c.secretKey.trim());
+    await _secure.write(key: _kSupabaseKeySecure, value: c.secretKey.trim());
   }
 
   Future<void> clearSupabaseCredential() async {
     final sp = await _sp;
     await sp.remove(_kSupabaseUrl);
-    await sp.remove(_kSupabaseKey);
+    await _secure.delete(key: _kSupabaseKeySecure);
   }
 
   /// 从 Supabase 云端真源同步业务表到本地 SQLite。

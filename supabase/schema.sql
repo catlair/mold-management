@@ -62,6 +62,8 @@ begin
         when 'upper_punch' then 'upper_punch_info'
         when 'upper_punch_in' then 'upper_punch_in'
         when 'upper_punch_usage' then 'upper_punch_usage'
+        when 'main_mold_wire_rel' then 'main_mold_wire_rel'
+        when 'scissor_wire_rel' then 'scissor_wire_rel'
         when 'upper_punch_wire_rel' then 'upper_punch_wire_rel'
         else NULL
     end;
@@ -70,10 +72,13 @@ begin
     values (p_seq, p_prefix, 1)
     on conflict (seq_name) do update set prefix = excluded.prefix;
 
+    -- 行锁：并发分配请求串行化，避免两次 update 之间的竞态导致重复 ID。
+    perform 1 from public.id_sequences where seq_name = p_seq for update;
+
     select next_num into seq_val from public.id_sequences where seq_name = p_seq;
     target := coalesce(seq_val, 1);
 
-    -- 对齐业务表最大 id
+    -- 对齐业务表最大 id（自愈：本地回退生成过更大 id 后云端序列落后时，避免分配到已存在的旧号）
     if table_name is not null then
         like_pat := p_prefix || '%';
         qry := 'select coalesce(max((substring(id from ' || (length(p_prefix) + 1) || ') )::bigint), 0) from public.'
@@ -85,14 +90,11 @@ begin
         end if;
     end if;
 
+    -- 单次原子自增（基于锁内已确定的 target），'for update' 已保证并发安全。
     update public.id_sequences
-       set next_num = target
-     where seq_name = p_seq;
-
-    update public.id_sequences
-       set next_num = next_num + 1
+       set next_num = target + 1
      where seq_name = p_seq
-    returning next_num - 1 into n;
+    returning target into n;
 
     return p_prefix || lpad(n::text, 4, '0');
 end;
@@ -540,6 +542,48 @@ alter table public.attachments_meta enable row level security;
 insert into storage.buckets (id, name, public)
 values ('mold-attachments', 'mold-attachments', true)
 on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- 12. 操作日志表（桌面 Web 端 webLogOperation 写入；桌面端用本地 SQLite、移动端用本地日志，均不写云端）
+--     修复 0.2.2：此前 schema 未定义该表，桌面 Web 端操作日志一直写入失败被静默吞掉。
+-- ---------------------------------------------------------------------------
+create table if not exists public.operation_log (
+    "id"         bigserial primary key,
+    "table_name" text not null,
+    "operation"  text not null,
+    "record_id"  text,
+    "summary"    text,
+    "user"       text,
+    "platform"   text,
+    "device"     text,
+    "ts"         bigint not null default (extract(epoch from now()))::bigint
+);
+alter table public.operation_log enable row level security;
+
+-- 操作日志的 user/platform 由服务端触发器填充，防止客户端伪造（P0-1）。
+-- user 一律取当前认证邮箱（真实操作者）；platform 依据 device 前缀推断。
+create or replace function public.oplog_fill_actor()
+returns trigger
+language plpgsql
+as $$
+begin
+    new.user := coalesce(auth.email(), 'system');
+    if new.device is not null and new.device <> '' then
+        new.platform := case
+            when new.device like 'web-%'   then 'Web'
+            when new.device like 'tauri-%' then 'Desktop'
+            when new.device like 'apk-%'   then 'APK'
+            when new.device like 'pwa-%'   then 'PWA'
+            else new.platform
+        end;
+    end if;
+    return new;
+end;
+$$;
+
+create trigger trig_operation_log_fill_actor
+before insert on public.operation_log
+for each row execute function public.oplog_fill_actor();
 
 -- ---------------------------------------------------------------------------
 -- 12. updated_at 自动更新触发器（同步正确性的基石）

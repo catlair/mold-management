@@ -1,4 +1,4 @@
-# PC 端 Vue Web 版部署脚本（CF Pages + 独立自定义域名）。
+﻿# PC 端 Vue Web 版部署脚本（CF Pages + 独立自定义域名）。
 # 流程：构建 PC Web（注入 Supabase URL）→ wrangler pages deploy dist → 绑定自定义域名 cyweb.thefish.icu。
 #
 # 首次使用需在 Cloudflare Dashboard：

@@ -7,7 +7,7 @@
 
 ## 1. 项目一句话概述
 
-**螺丝生产工厂模具出入库管理系统**，双端架构：
+**螺丝生产工厂模具出入库管理系统**，桌面端与移动端架构：
 - **桌面端**：Rust (Tauri 2) + Vue 3 + Element Plus + vxe-table，数据真源在 **Supabase 云端**，本地 SQLite 副本
 - **移动端**：Flutter (Dart)，通过官方 `supabase_flutter` SDK 同步同一份云端数据
 
@@ -193,7 +193,7 @@ gh release create v0.2.0 mold-management-arm64.apk ^
 
 统一收拢在 `docs/` 下：
 
-- `docs/architecture-and-backup.md` — 双端架构、数据流、备份策略、同步时序
+- `docs/architecture-and-backup.md` — 桌面端与移动端架构、数据流、备份策略、同步时序
 - `docs/features/screw-attachments.md` — 螺丝附件与标注功能实施概览
 - `docs/features/punch-die-deduplication.md` — 冲头/牙板防重复设计
 - `docs/features/backup-table-layout.md` / `table-column-resize.md` / `fixed-operation-columns.md` / `table-row-hover.md` / `page-dark-theme.md` — 桌面端各功能实现说明

@@ -369,6 +369,7 @@ mode="print"
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
+import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
@@ -477,6 +478,7 @@ function runPrintAction() {
 onMounted(() => {
   loadData()
 })
+useSyncRefresh(loadData)
 
 const formRef = ref<FormInstanceFunctions>()
 const formRules = { name: [{ required: true, message: '请输入螺丝名称', trigger: 'blur' }] }

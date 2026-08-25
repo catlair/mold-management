@@ -838,12 +838,19 @@ export const agentApi = isTauri()
         if (input.active) webSetCurrentAgentConfigImpl(input.active)
         return { success: true }
       },
-      chat: async (question: string, history: { role: string; content: string }[]): Promise<AgentChatResult> => {
+      chat: async (
+        question: string,
+        history: { role: string; content: string }[],
+        pageContext = '',
+      ): Promise<AgentChatResult> => {
         const config = webGetCurrentAgentConfigImpl()
         if (!config) throw new Error('未配置 AI 接口，请在「API 配置」中创建配置')
         const messages = history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
         messages.push({ role: 'user', content: question })
-        const answer = await withAgentTimeout(webAgentStreamImpl(config, messages, () => {}), 'AI 对话')
+        const answer = await withAgentTimeout(
+          webAgentStreamImpl(config, messages, () => {}, undefined, pageContext),
+          'AI 对话',
+        )
         return { answer, changes: null }
       },
       applyChange: async (change: AgentChange) => {

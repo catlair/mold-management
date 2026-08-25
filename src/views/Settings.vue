@@ -1,5 +1,29 @@
 <template>
   <div class="settings-page">
+    <t-card v-if="isWeb" class="settings-card">
+      <template #header>
+        <div class="card-header">
+          <t-icon name="cloud" />
+          <span>云端数据同步</span>
+        </div>
+      </template>
+      <div class="action-group">
+        <div class="action-buttons">
+          <t-button theme="primary" :loading="webSyncing" @click="handleWebSync">
+            <template #icon><t-icon name="refresh" /></template>
+            从云端同步数据
+          </t-button>
+          <t-button variant="outline" theme="warning" :loading="webRollbacking" @click="handleRollbackSync">
+            <template #icon><t-icon name="rollback" /></template>
+            回滚上次同步前快照
+          </t-button>
+        </div>
+        <div class="action-desc">
+          <p>从 Supabase 云端拉取全部业务数据到本地浏览器（首次全量，之后按更新时间增量；手动同步为全量）。列表页读取本地缓存，同步后可看到其他设备的最新变更。</p>
+        </div>
+      </div>
+    </t-card>
+
     <t-card class="settings-card">
       <template #header>
         <div class="card-header">
@@ -323,7 +347,57 @@ import {
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 import { checkAndPrompt } from '../composables/useUpdater'
+import { isTauriEnvironment } from '../api'
+import { webSyncFromSupabase } from '../api/web/sync'
+import { restoreSyncBackup } from '../api/web/cache'
 
+
+const isWeb = !isTauriEnvironment()
+const webSyncing = ref(false)
+const webRollbacking = ref(false)
+
+async function handleWebSync() {
+  webSyncing.value = true
+  try {
+    // 手动同步用全量：可对账云端删除（增量拉不到被删除的行）。
+    const result = await webSyncFromSupabase({ force: true })
+    MessagePlugin.success(`同步完成，共 ${result.total} 条数据`)
+  } catch (error) {
+    showDetailedError('从云端同步数据', error)
+  } finally {
+    webSyncing.value = false
+  }
+}
+
+// C-2：force 全量同步前会自动备份本地持库；此按钮回滚到最近一次同步前快照（撤销误同步覆盖）。
+async function handleRollbackSync() {
+  try {
+    await confirmDialog({
+      header: '回滚本地数据',
+      body: '将本地持库回滚到最近一次「从云端同步」之前的状态，可撤销误操作导致的同步覆盖。云端数据不受影响。',
+      confirmText: '确认回滚',
+      cancelText: '取消',
+    })
+  } catch {
+    return
+  }
+  webRollbacking.value = true
+  try {
+    const result = await restoreSyncBackup()
+    if (!result) {
+      MessagePlugin.info('暂无可回滚的快照（尚未进行过全量同步）')
+      return
+    }
+    const time = new Date(result.snapshotId.replace('sync-', '')).toLocaleString()
+    MessagePlugin.success(`已回滚到 ${time} 的快照（${result.tableCount} 表 ${result.rowCount} 行）`)
+    // 通知各列表页刷新本地数据
+    window.dispatchEvent(new CustomEvent('mold:data-synced', { detail: { total: result.rowCount } }))
+  } catch (error) {
+    showDetailedError('回滚本地数据', error)
+  } finally {
+    webRollbacking.value = false
+  }
+}
 
 const checkingUpdate = ref(false)
 

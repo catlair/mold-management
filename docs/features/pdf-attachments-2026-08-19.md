@@ -6,7 +6,7 @@
 
 ## 背景
 
-移动端（Flutter PWA / APK）此前已实现 PDF 附件上传与预览（pdfx + Supabase Storage）。
+移动端（APK）/ 移动 Web 端（Flutter PWA）此前已实现 PDF 附件上传与预览（pdfx + Supabase Storage）。
 本轮在上一轮「PDF 预览图」基础上继续优化：
 
 1. **删除 / 修改需同步处理缩略图**（避免 R2 残留孤立图片）。
@@ -32,7 +32,7 @@
 - 动作：新建 `docs/features/pdf-attachments-2026-08-19.md`，汇总本轮 PDF 附件优化改动与文件清单。
 - 当时 git HEAD：`df2a758a`
 
-### 步骤 2：重新构建 PWA Web
+### 步骤 2：重新构建移动 Web 端（PWA）
 - 命令：`powershell -ExecutionPolicy Bypass -File mold_mobile/build_pwa.ps1 --release`
 - 效果：
   - 注入 `APP_VERSION=0.1.9-<git短哈希>`（构建时取 HEAD）

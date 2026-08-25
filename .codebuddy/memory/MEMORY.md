@@ -7,9 +7,13 @@
 ## 双端自动更新（2026-08-23 上线）
 - **架构**：更新文件存 Supabase Storage 公开 bucket `mold-updates`（持久源）→ 现有 CF Worker（cy.thefish.icu）`/updates/*` 反向代理 + Cache API 边缘缓存加速（**用户无 R2，不要再用 R2 方案**）。更新源 URL 一律 `https://cy.thefish.icu/updates/...`。
 - **桌面端**：tauri-plugin-updater（前端 @tauri-apps/plugin-updater）。签名私钥 `src-tauri/updater.key`（gitignore，公钥在 tauri.conf.json plugins.updater.pubkey）。生成命令：`node node_modules/@tauri-apps/cli/tauri.js signer generate -w src-tauri/updater.key --password ''`（npx 不可用）。build_desktop.ps1 自动注入 TAURI_SIGNING_PRIVATE_KEY。update.json endpoint=`https://cy.thefish.icu/updates/update.json`。
+- **⚠️ 2026-08-24 updater 密钥已重生成（0.2.1 起）**：原 updater.key 是 base64 包裹的 rsign 旧格式（URL-safe base64 含 `-`），Tauri v2 minisign 解析失败 → **历史上从未生成过 .sig，桌面自动更新从未可用**。已重新生成 minisign 密钥对，tauri.conf.json plugins.updater.pubkey 同步更新，发布 update.json 带签名自洽可用。
+  - **签名命令坑**：`signer sign` 的 `-k`/`-f` 有 env 默认值冲突（TAURI_SIGNING_PRIVATE_KEY/PATH）；正确姿势：`$env:TAURI_SIGNING_PRIVATE_KEY=[IO.File]::ReadAllText('src-tauri/updater.key').Trim()` 后再 `node ... signer sign -p "" <exe>`。
+  - **构建卡死坑（已解决）**：空密码私钥在 tauri build 打包阶段会弹交互式密码提示（`Decrypting updater signing key`，后台构建卡死无输出）。**已改用非空密码生成私钥**，密码存 `src-tauri/updater.key.pass`（gitignore），`build_desktop.ps1` 读入并注入 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，构建自动签名成功。**无人值守构建必须用非空密码私钥 + updater.key.pass**。
 - **PC 交互**：App.vue 启动静默 checkAndPrompt(true)；首次大弹窗（useUpdater.ts），点稍后 → localStorage `updater_dismissed_version` → 同版本后续只显示顶部小提示条（10s 自动收）；Settings.vue「软件更新」手动检查。非 Tauri 环境全静默。
 - **移动端 APK**：more_page.dart 关于卡片「检查更新」（仅 !kIsWeb），update_check_service.dart 拉 mobile.json + compareVersions（split('-')[0] 兼容 APP_VERSION=0.2.1-<hash>）。PWA 靠 Service Worker 缓存破冰自动更新，零改动。
 - **发布**：`scripts/publish-update.ps1`。关键坑：`.dev` 的新格式 `SUPABASE_SECRET_KEY`（sb_secret_ 前缀）**不能**作 Storage API Bearer（报 Invalid Compact JWS），发布脚本用 Management API `api-keys` 取 legacy `service_role` JWT 上传；bucket 用 database/query SQL 幂等创建。上传 json cacheControl=0，exe/apk=31536000。
+  - **本机构建环境（2026-08-24 起）**：Windows 构建机**未安装 Flutter**，移动端 APK 无法在此 `build`/`publish`。发布桌面+Web 前需先把 `mold_mobile/build/app/outputs/flutter-apk/app-release.apk`（若有，是陈旧旧版本）移走，否则 publish-update.ps1 会自动检测并误将其标为新版本上传（apkUrl/mobile.json 版本错乱）。Supabase Storage 主机（`xdujtbamwdvayishwzqi.supabase.co`）本机偶发不可达（HTTP 000，而 api.supabase.com 正常），上传失败重试即可（安装包仅 ~27MB，非 50MB 限制）。
 - **worker.js /updates 路由**：exe/apk 用 caches.default + cache.put 缓存（immutable），json 每次回源（no-cache），404 不下沉 SPA fallback。
 
 ## PC Vue Web 化（2026-08-24 完成，0.2.1 → 0.2.1 验证可部署）
@@ -27,11 +31,6 @@
   - wasm-opt 与 wasm-pack 0.15 有兼容性 bug，`[package.metadata.wasm-pack.profile.release] wasm-opt = false` 绕过。
   - 浏览器分支删除 mock 后 `writeMockLog`、`createMockApi` 等内部引用仍在，TS noUnusedLocals 报未使用；mock 函数相互依赖的内部引用不算「未使用」，所以删除要从最外层逐步剔除。
 - **保留移动端记忆**：Flutter PWA（mold_mobile）本身就是生产 Web（cy.thefish.icu），数据直连 Supabase，**之前作为「已有 Web」存在**。本次新增的是 PC Vue Web（cy.thefish.icu/web/）—— Tauri 同款 UI/UX 的浏览器版本。
-- **桌面端**：tauri-plugin-updater（前端 @tauri-apps/plugin-updater）。签名私钥 `src-tauri/updater.key`（gitignore，公钥在 tauri.conf.json plugins.updater.pubkey）。生成命令：`node node_modules/@tauri-apps/cli/tauri.js signer generate -w src-tauri/updater.key --password ''`（npx 不可用）。build_desktop.ps1 自动注入 TAURI_SIGNING_PRIVATE_KEY。update.json endpoint=`https://cy.thefish.icu/updates/update.json`。
-- **PC 交互**：App.vue 启动静默 checkAndPrompt(true)；首次大弹窗（useUpdater.ts），点稍后 → localStorage `updater_dismissed_version` → 同版本后续只显示顶部小提示条（10s 自动收）；Settings.vue「软件更新」手动检查。非 Tauri 环境全静默。
-- **移动端 APK**：more_page.dart 关于卡片「检查更新」（仅 !kIsWeb），update_check_service.dart 拉 mobile.json + compareVersions（split('-')[0] 兼容 APP_VERSION=0.2.1-<hash>）。PWA 靠 Service Worker 缓存破冰自动更新，零改动。
-- **发布**：`scripts/publish-update.ps1`。关键坑：`.dev` 的新格式 `SUPABASE_SECRET_KEY`（sb_secret_ 前缀）**不能**作 Storage API Bearer（报 Invalid Compact JWS），发布脚本用 Management API `api-keys` 取 legacy `service_role` JWT 上传；bucket 用 database/query SQL 幂等创建。上传 json cacheControl=0，exe/apk=31536000。
-- **worker.js /updates 路由**：exe/apk 用 caches.default + cache.put 缓存（immutable），json 每次回源（no-cache），404 不下沉 SPA fallback。
 
 ## 业务数据格式（务必先看真实数据，禁止臆造前缀/格式）
 - **螺丝规格名称**格式：`{牙径} X {长度}[后缀]`，如 `4.2 X 13`、`2.6 x 12`、`3 X10`、`6390 3.5 X 38`。**无 M 前缀、无牙距**。乘号符号可为 `*`/`X`/`x`/`×`。`ScrewSpec.vue` 的 name placeholder 即 `如 4.2 X 13`。
@@ -39,6 +38,17 @@
   - 直径提取**不依赖 M 前缀**（裸 `6*16点焊` 也取直径 6）。
   - 牙距仅当存在 `-数字` 时才有：`>10` 视为 TPI 换算 mm（`25.4/牙数`），`≤10` 视为 mm 直接使用，无牙距 → 排同直径末。
   - B 后缀（如 `M2.5-0.45B`）排在 *长度 之前。
+
+## PC 端缓存机制（2026-08-24，TTL 已重构为「本地持库 + 同步」）
+- **桌面端（Tauri）本来就是「本地 SQLite 为真源 + 云端同步」**，无需额外缓存（`get_all_records`→`db::get_all` 读本地 SQLite）。
+- **浏览器端（PC Web / cyweb.thefish.icu）与移动端 Web 一致的「本地持库 + 同步」模型**：
+  - `src/api/web/cache.ts`：原生 IndexedDB 整表持库（DB `mold-management-cache`，store `tables`，key=中文表名，value={table,rows,savedAt}），API `getTableRows/setTableRows/upsertTableRows/deleteTableRow/removeRowsWhere/clearAll`。**无 TTL、无 cacheInvalidate**（因 npm peer 冲突不用 idb 库）。
+  - `src/api/web/crud.ts`：`webGetAll/webGetById/webQueryWhere` **一律读本地持库**（不回源 Supabase）；写操作云端成功后**写透本地**。
+  - `src/api/web/sync.ts`：`webSyncFromSupabase({force,onProgress})` 逐表 `updated_at > 水位` 增量/全量同步（水位存 localStorage `last_sync_at:<en>`），完成后广播 `mold:data-synced`（页面刷新）与 `mold:sync-status`（sync-bar）。
+  - 触发：登录成功、Web 启动已登录（useAuthSession 联动）、Settings 手动同步（force 全量对账删除）。
+  - 页面刷新：`useSyncRefresh(loadData)` composable（ScrewSpec/Punch/Die/Belt/MainMold/Scissor/UpperPunch/Inventory/GlobalSearch 已接入）。
+  - **登出保留本地持库（离线只读）**；登录同步覆盖。**保持直连**：`webNextId`、`webTestConnection`、附件、系统设置。
+- 桌面端与浏览器端数据层双轨：桌面端 SQLite 读写，浏览器端 IndexedDB 持库+Supabase 同步，改动时两端语义都要对齐。
 
 ## 打印排序实现（2026-08-22）
 - 文件 `src/utils/specNameSort.ts`：导出 `parseScrewName`/`parseDieName`/`sortScrewSpecs`/`sortDies`，**两套规则严格分开不混用**。

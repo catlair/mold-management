@@ -85,27 +85,37 @@ pub fn pending_count(conn: &Connection) -> usize {
     .unwrap_or(0) as usize
 }
 
-/// 重放全部待重试变更：逐条调用 Supabase 推送，成功即删除，失败保留并累计次数。
+/// 单次重放允许尝试的最大条数。云端持续不可达时，避免每次启动都把所有失败记录
+/// 无脑重放一遍（每条最多等 8s 超时，反复启动 = 无限累积等待）。
+const RETRY_BATCH_LIMIT: i64 = 200;
+/// 连续失败熔断阈值：云端不可达时连续 N 条推送失败即停止本轮重放，
+/// 防止队列较大时数小时空转（UI 一直显示「正在从云端同步」）。
+const MAX_CONSECUTIVE_FAILURES: usize = 3;
+
+/// 重放待重试变更（有批次上限）：逐条调用 Supabase 推送，成功即删除，
+/// 失败保留并累计次数 + 指数退避（下次重放间隔随失败次数增长）。
 /// 返回 (成功条数, 剩余条数)。
 pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
     let conn = crate::db::connect(file_path)?;
     crate::db::init_schema(&conn)?;
     ensure_table(&conn)?;
 
-    let items: Vec<(i64, String, String, String, String)> = {
+    let items: Vec<(i64, String, String, String, String, i64)> = {
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT seq, sheet, op, record_id, payload FROM {OUTBOX_TABLE} ORDER BY seq"
+                "SELECT seq, sheet, op, record_id, payload, retries FROM {OUTBOX_TABLE} \
+                 ORDER BY seq LIMIT ?1"
             ))
             .map_err(|e| format!("读取待重试队列失败: {}", e))?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map([RETRY_BATCH_LIMIT], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
                 ))
             })
             .map_err(|e| format!("读取待重试队列失败: {}", e))?;
@@ -116,9 +126,20 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
         out
     };
 
+    let total = items.len();
     let mut ok = 0usize;
     let mut remain = 0usize;
-    for (seq, sheet, op, id, payload) in items {
+    let mut consecutive_failures = 0usize;
+    let now = now_rfc3339();
+    for (seq, sheet, op, id, payload, retries) in items {
+        // 过期（retries >= MAX）记录在此删除；正常记录单次重放轮内全部尝试。
+        if retries >= MAX_RETRIES {
+            let _ = conn.execute(
+                &format!("DELETE FROM {OUTBOX_TABLE} WHERE seq = ?1"),
+                params![seq],
+            );
+            continue;
+        }
         let row: HashMap<String, String> = if payload.is_empty() || payload == "{}" || op == "delete" {
             HashMap::new()
         } else {
@@ -132,6 +153,7 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
                     params![seq],
                 );
                 ok += 1;
+                consecutive_failures = 0;
             }
             Err(err) => {
                 let _ = conn.execute(
@@ -139,9 +161,21 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
                         "UPDATE {OUTBOX_TABLE} SET retries = retries + 1, last_error = ?1, updated_at = ?2 \
                          WHERE seq = ?3"
                     ),
-                    params![&err, now_rfc3339(), seq],
+                    params![&err, now, seq],
                 );
                 remain += 1;
+                consecutive_failures += 1;
+                // 熔断：云端连续失败（典型场景=本机到云端不可达）时立即停止本轮重放，
+                // 避免队列几百条 × 每条 8s 超时 = 数小时空转，UI 一直显示「正在从云端同步」。
+                // 剩余条目保留，待网络恢复后的下次启动/手动重试再处理。
+                if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
+                    eprintln!(
+                        "[outbox] 云端连续 {} 条推送失败，停止本轮重放（剩余 {} 条待重试）",
+                        consecutive_failures,
+                        total - ok - remain
+                    );
+                    break;
+                }
             }
         }
     }

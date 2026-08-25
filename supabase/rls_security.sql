@@ -22,6 +22,17 @@
 -- 幂等：先 drop 再 create，可重复执行。
 -- ============================================================================
 
+-- 内部账号判定：仅放行 @mold.local / @thefish.icu 域名的已认证账号（员工共享数据集模型）。
+-- 取代原先的 using(true) 全放行，防止任意 Supabase 注册账号穿透 RLS 读写全部业务表。
+-- 更彻底的安全还需在 Supabase Auth 关闭公开注册（disable signups）。
+create or replace function public.is_internal_user()
+returns boolean
+language sql
+stable
+as $$
+  select coalesce(auth.email(), '') similar to '%@(mold\.local|thefish\.icu)'
+$$;
+
 do $$
 declare
     t text;
@@ -48,10 +59,25 @@ begin
         execute format('drop policy if exists "pwa_authenticated_all" on public.%I', t);
         execute format(
             'create policy "pwa_authenticated_all" on public.%I '
-            'for all to authenticated using (true) with check (true)',
+            'for all to authenticated using (public.is_internal_user()) with check (public.is_internal_user())',
             t
         );
     end loop;
+end $$;
+
+-- operation_log（PC 桌面端/Web 端写操作日志用）：若该表已在云端创建，则补建收窄策略。
+-- 用 exists 保护：表不存在时跳过，避免建 policy 报错阻塞其余策略。
+do $$
+begin
+  if exists (
+    select 1 from information_schema.tables
+    where table_schema = 'public' and table_name = 'operation_log'
+  ) then
+    drop policy if exists "pwa_authenticated_all" on public.operation_log;
+    create policy "pwa_authenticated_all" on public.operation_log
+      for all to authenticated
+      using (public.is_internal_user()) with check (public.is_internal_user());
+  end if;
 end $$;
 
 -- 提示信息（执行后核对用）

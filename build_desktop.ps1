@@ -31,12 +31,22 @@ if (Test-Path $devFile) {
 # Tauri updater 签名私钥：只从本地 src-tauri/updater.key 读取并注入构建环境变量
 # （不落源码/命令历史；该文件已 gitignore，泄露私钥将导致更新校验失效）。
 $updaterKey = Join-Path $PSScriptRoot "src-tauri\updater.key"
+$updaterKeyPass = Join-Path $PSScriptRoot "src-tauri\updater.key.pass"
 if (Test-Path $updaterKey) {
     [System.Environment]::SetEnvironmentVariable(
         "TAURI_SIGNING_PRIVATE_KEY",
         [System.IO.File]::ReadAllText($updaterKey).Trim(),
         "Process"
     )
+    # updater 私钥密码：若存在 src-tauri/updater.key.pass 则读取，否则视为空密码。
+    # 注意：tauri bundler 对空密码会弹交互式密码提示，自动化构建会卡住。
+    # 若需要 CI/后台无人值守签名，请用非空密码生成私钥（signer generate -w updater.key --password 你的密码）
+    # 并把密码写入 updater.key.pass（已 gitignore）。
+    $updaterPass = ""
+    if (Test-Path $updaterKeyPass) {
+        $updaterPass = [System.IO.File]::ReadAllText($updaterKeyPass).Trim()
+    }
+    [System.Environment]::SetEnvironmentVariable("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", $updaterPass, "Process")
     Write-Output "[build] 注入 TAURI_SIGNING_PRIVATE_KEY（updater 签名）"
 } else {
     Write-Warning "未找到 src-tauri/updater.key，安装包将不带 updater 签名（自动更新不可用）"
