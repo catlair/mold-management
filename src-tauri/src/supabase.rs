@@ -84,6 +84,26 @@ pub fn global() -> Option<SupabaseClient> {
     GLOBAL.lock().unwrap().clone()
 }
 
+/// 后台异步推送云端变更（本地写不再被网络阻塞）。
+/// 本地写成功后立即返回，由后台线程推送；失败自动写入 outbox 待重试。
+/// 写操作不频繁（每次写起一个线程），云端不可达时单次请求最多 8s 超时后自动进 outbox。
+pub fn push_change_async(
+    file_path: String,
+    sheet_name: String,
+    operation: String,
+    row: HashMap<String, String>,
+    id: String,
+) {
+    std::thread::spawn(move || {
+        if let Err(e) = push_change(&sheet_name, &operation, &row, &id) {
+            eprintln!("Supabase 推送{}失败(「{}」): {}", operation, sheet_name, e);
+            if let Ok(conn) = crate::db::connect(&file_path) {
+                crate::outbox::enqueue(&conn, &sheet_name, &operation, &row, &id, &e);
+            }
+        }
+    });
+}
+
 /// 写本地成功后推送变更到云端（尽力推送；云端不可用时返回 Err，调用方可忽略或记 outbox）。
 pub fn push_change(
     sheet_name: &str,
@@ -270,7 +290,10 @@ pub struct SupabaseClient {
 struct Inner {
     config: Mutex<SupabaseConfig>,
     auth: Mutex<AuthState>,
+    /// 常规数据请求客户端：连接 5s、总 8s 超时（弱网/半挂起时快速失败，避免长时间卡 UI）。
     client: reqwest::blocking::Client,
+    /// 快速 RPC 客户端（next_id 等单点短请求）：连接 2s、总 3s 超时，新建取号不卡圈。
+    quick: reqwest::blocking::Client,
     /// 登录会话持久化文件路径（无则仅会话内登录，重启后需重新登录）。
     session_path: Option<PathBuf>,
 }
@@ -297,7 +320,16 @@ impl SupabaseClient {
                 config: Mutex::new(config),
                 auth: Mutex::new(auth),
                 client: reqwest::blocking::Client::builder()
-                    .timeout(std::time::Duration::from_secs(20))
+                    // 连接阶段单独超时：本机若因多虚拟网卡/TLS 挂起，5s 即失败。
+                    .connect_timeout(std::time::Duration::from_secs(5))
+                    // 总超时 8s：单次云端请求（拉表/推送）最多 8s 失败，
+                    // 云端不可达时整体同步快速收敛，不再出现长时间转圈。
+                    .timeout(std::time::Duration::from_secs(8))
+                    .build()
+                    .unwrap_or_default(),
+                quick: reqwest::blocking::Client::builder()
+                    .connect_timeout(std::time::Duration::from_secs(2))
+                    .timeout(std::time::Duration::from_secs(3))
                     .build()
                     .unwrap_or_default(),
                 session_path,
@@ -347,23 +379,40 @@ impl SupabaseClient {
     /// **不再使用编译期内置固定账号自动登录**：无有效会话（未登录）返回 None，
     /// 调用方回退 API Key（publishable）直连，RLS 会拒绝业务数据访问，
     /// 从而保证"未登录只能用本地数据"。
-    /// 持锁发起网络请求：并发调用方在此排队，保证同一时刻只有一次登录/刷新。
+    /// 重要：不能在持有 auth 锁时调用 auth_grant_refresh（其内部会再次 lock auth 取 email，
+    /// std Mutex 不可重入 → 死锁）。曾因此导致自动同步线程/退出登录/所有云端请求
+    /// 永久卡死（用户看到「正在从云端同步几小时 + 应用无响应」）。
+    /// 故此处改为「短锁取状态 → 释放锁 → 再刷新 → 回写」。
     fn auth_bearer(&self) -> Option<String> {
-        let mut guard = self.inner.auth.lock().unwrap();
-        if guard.access_token.is_none() {
-            return None;
-        }
-        if let Some(expiry) = guard.expires_at {
+        let (access, expiry, refresh) = {
+            let guard = self.inner.auth.lock().unwrap();
+            if guard.access_token.is_none() {
+                return None;
+            }
+            (
+                guard.access_token.clone(),
+                guard.expires_at,
+                guard.refresh_token.clone(),
+            )
+        };
+        if let Some(expiry) = expiry {
             if std::time::Instant::now() + std::time::Duration::from_secs(120) < expiry {
-                return guard.access_token.clone();
+                return access;
             }
         }
-        if let Some(refresh) = guard.refresh_token.clone() {
-            if let Some(token) = self.auth_grant_refresh(&refresh) {
-                *guard = token;
-                return guard.access_token.clone();
+        if let Some(refresh_token) = refresh {
+            if let Some(state) = self.auth_grant_refresh(&refresh_token) {
+                let token = state.access_token.clone();
+                *self.inner.auth.lock().unwrap() = state;
+                return token;
             }
         }
+        // 刷新失败：会话已失效（token 过期且无法续期，如 refresh_token 被其他端轮换）。
+        // 清除内存与持久化会话，让界面正确显示「未登录」并引导重新登录，
+        // 避免带着过期 token 反复请求（RLS 401）导致「同步不了」。
+        eprintln!("[Supabase] 会话已失效（refresh 失败），清除登录态");
+        *self.inner.auth.lock().unwrap() = AuthState::default();
+        self.clear_session();
         None
     }
 
@@ -472,10 +521,13 @@ impl SupabaseClient {
         self.clear_session();
     }
 
-    /// 响应检查：401 时丢弃缓存的登录令牌，下次请求自动重新登录（令牌被吊销/时钟偏移时自愈）。
+    /// 响应检查：401 时丢弃缓存的登录令牌并删除持久化会话（令牌被吊销/过期时自愈），
+    /// 下次请求回到未登录态，界面提示重新登录。
     fn ok(&self, resp: &reqwest::blocking::Response) -> bool {
         if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+            eprintln!("[Supabase] 云端返回 401，清除登录态");
             *self.inner.auth.lock().unwrap() = AuthState::default();
+            self.clear_session();
         }
         resp.status().is_success()
     }
@@ -841,9 +893,11 @@ impl SupabaseClient {
         }
         let url = format!("{}/rest/v1/rpc/next_id", cfg.url.trim_end_matches('/'));
         let body = json!({ "p_seq": seq_name, "p_prefix": prefix });
+        // 用快速客户端（2s 连接 + 3s 总超时）：取号是单点短请求，
+        // 云端不可达时 3s 内回退本地序号，新建记录不再长时间转圈。
         let resp = self
             .inner
-            .client
+            .quick
             .post(url)
             .headers(self.headers())
             .body(body.to_string())

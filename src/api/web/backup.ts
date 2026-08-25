@@ -1,6 +1,7 @@
 // Web 版备份降级：桌面端完整备份（ZIP 数据包）依赖文件系统，浏览器用 IndexedDB 快照替代。
 // 提供「导出当前全部业务数据为 JSON」与「从 JSON 恢复」，供 DataBackup 页在 Web 端使用。
 import { webGetAll, webTableEn } from './crud'
+import { upsertTableRows } from './cache'
 
 export interface WebBackupData {
   app: 'mold-management'
@@ -56,14 +57,20 @@ export async function webRestoreBackup(data: WebBackupData): Promise<Record<stri
   for (const [cn, rows] of Object.entries(data.tables)) {
     const en = webTableEn[cn]
     if (!en || !Array.isArray(rows) || rows.length === 0) continue
+    const now = new Date().toISOString()
+    // 保留快照中的原始 updated_at（备份即历史真值），不强行覆盖为 now。
+    // 否则恢复会把旧数据标成最新，导致增量同步水位错乱、甚至覆盖其他端的真实更新。
+    const stamped = rows.map((row) => {
+      const r = row as Record<string, unknown>
+      if (r.updated_at == null || r.updated_at === '') return { ...r, updated_at: now }
+      return r
+    })
     // 分批 upsert（避免单请求过大）
-    for (let i = 0; i < rows.length; i += 200) {
-      const batch = rows.slice(i, i + 200).map((row) => ({
-        ...(row as Record<string, unknown>),
-        updated_at: new Date().toISOString(),
-      }))
-      await getSupabase().from(en).upsert(batch)
+    for (let i = 0; i < stamped.length; i += 200) {
+      await getSupabase().from(en).upsert(stamped.slice(i, i + 200))
     }
+    // 恢复会改多张表，写透本地（按 id upsert），保证读取一致。
+    await upsertTableRows(cn, stamped)
     summary[cn] = rows.length
   }
   return summary

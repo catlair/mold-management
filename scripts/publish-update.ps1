@@ -1,4 +1,4 @@
-# 发布自动更新文件到 Supabase Storage 公开 bucket mold-updates。
+﻿# 发布自动更新文件到 Supabase Storage 公开 bucket mold-updates。
 # 生成 Tauri 2 updater 清单 update.json（桌面端）与移动端清单 mobile.json，
 # 上传桌面安装包 + 签名 + 清单 + APK，供 cy.thefish.icu 反向代理加速分发。
 #
@@ -67,8 +67,11 @@ Write-Output "[publish] 已获取 legacy service_role key（用于 Storage 上�
 # ---------- 幂等创建公开 bucket ----------
 $sql = "insert into storage.buckets (id, name, public) values ('mold-updates', 'mold-updates', true) on conflict (id) do nothing;"
 $sqlBody = (@{ query = $sql } | ConvertTo-Json -Compress)
+# 写入临时文件再 -d "@file"，避免 PowerShell 把内联 JSON 的双引号剥离导致 400
+$sqlFile = Join-Path $env:TEMP "mold-bucket-sql.json"
+[System.IO.File]::WriteAllText($sqlFile, $sqlBody, (New-Object System.Text.UTF8Encoding($false)))
 $bucketResp = curl.exe -s -w "`n%{http_code}" -X POST "https://api.supabase.com/v1/projects/$ref/database/query" `
-    -H "Authorization: Bearer $accessToken" -H "Content-Type: application/json" -d $sqlBody
+    -H "Authorization: Bearer $accessToken" -H "Content-Type: application/json" -d "@$sqlFile"
 $bucketCode = ($bucketResp -split "`n")[-1]
 if ($bucketCode -ne "201" -and $bucketCode -ne "200") {
     Write-Error "创建 bucket 失败（HTTP $bucketCode）：$bucketResp"
@@ -93,35 +96,44 @@ if (-not (Test-Path $sigFile)) {
 $signature = (Get-Content $sigFile -Raw).Trim()
 Write-Output "[publish] 安装包：$($setupExe.Name)，签名已读取（$($signature.Length) 字符）"
 
-# ---------- 生成 update.json（Tauri 2 静态清单） ----------
+# ---------- 预计算 APK 文件名（早于 update.json，使其可带顶层 apkUrl） ----------
 $exeUrlName = "mold-management-setup-$version-x64.exe"
+$apkUrlName = ""
+$apkExists = $false
+if ($ApkPath -or (Test-Path (Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"))) {
+    if (-not $ApkPath) {
+        $ApkPath = Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"
+    }
+    if (Test-Path $ApkPath) {
+        $apkUrlName = "mold-management-arm64-$version.apk"
+        $apkExists = $true
+    }
+}
+
+# ---------- 生成 update.json（Tauri 2 静态清单） ----------
+# 下载直链走 CF Worker 反代（cy.thefish.icu/updates/*）：JSON 每次回源，exe/apk 边缘缓存加速。
+# 文件本体仍上传到 Supabase Storage（源站），清单内 URL 指向 CF 反代域。
+$updateBase = "https://cy.thefish.icu/updates"
+# 顶层 apkUrl 便于 Web 端一次请求拿齐「桌面 exe + 移动 apk」下载直链。
 $updateJson = @{
     version  = $version
     notes    = $Notes
     pub_date = (Get-Date).ToUniversalTime().ToString("o")
+    apkUrl   = if ($apkExists) { "$updateBase/$apkUrlName" } else { $null }
     platforms = @{
         "windows-x86_64" = @{
             signature = $signature
-            url       = "https://cy.thefish.icu/updates/$exeUrlName"
+            url       = "$updateBase/$exeUrlName"
         }
     }
 } | ConvertTo-Json -Depth 5
 
 # ---------- 生成 mobile.json（移动端清单） ----------
-$apkUrlName = ""
 $mobileJson = $null
-if ($ApkPath -or (Test-Path (Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"))) {
-    if (-not $ApkPath) {
-        $ApkPath = Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"
-    }
-    if (-not (Test-Path $ApkPath)) {
-        Write-Error "APK 不存在：$ApkPath"
-        exit 1
-    }
-    $apkUrlName = "mold-management-arm64-$version.apk"
+if ($apkExists) {
     $mobileJson = @{
         version = $version
-        apkUrl  = "https://cy.thefish.icu/updates/$apkUrlName"
+        apkUrl  = "$updateBase/$apkUrlName"
         notes   = $Notes
     } | ConvertTo-Json -Depth 3
     Write-Output "[publish] APK：$ApkPath → $apkUrlName"

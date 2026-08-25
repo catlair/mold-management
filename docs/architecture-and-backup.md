@@ -1,12 +1,12 @@
-# 螺丝管理（原模具管理）双端架构与数据保障手册
+# 螺丝管理（原模具管理）桌面端与移动端架构与数据保障手册
 
-> **本文档目的**：完整记录双端（PC 桌面 + 移动端）的架构、数据流、备份策略、ID 生成机制、
+> **本文档目的**：完整记录桌面端与移动端（PC 桌面 + 移动端）的架构、数据流、备份策略、ID 生成机制、
 > 同步时序与已知坑位，防止 AI 协作中因上下文丢失导致前后行为不一致。
 > **任何改动涉及同步/ID/备份时，请先阅读本文档。**
 
 - 最后更新：2026-08-16（schema v2 增量同步）
 - 项目根：`c:/Users/Administrator/mold-management`
-- PC 端：Tauri 2 + Vue 3（`src/`、`src-tauri/`）
+- 桌面端（Tauri Windows EXE）：Tauri 2 + Vue 3（`src/`、`src-tauri/`）
 - 移动端：Flutter（`mold_mobile/`）
 - 云端：Supabase（PostgreSQL + PostgREST），项目 ref `xdujtbamwdvayishwzqi`
 
@@ -21,14 +21,14 @@
                     └──────────────┬───────────────┬───────────────┘
                                    │ REST/PgREST   │ REST/PgREST
                     ┌──────────────┴──────┐  ┌─────┴───────────────┐
-                    │    PC 桌面端         │  │     移动端 Flutter   │
+                    │    桌面端（Tauri Windows EXE）         │  │     移动端 Flutter   │
                     │  SQLite mold-data.db│  │ SQLite mold-data.db  │
                     │  WebDAV 快照        │  │ backups/ 本地备份    │
                     │  ZIP 自动备份       │  │                      │
                     └─────────────────────┘  └──────────────────────┘
 ```
 
-- **云端（Supabase）是唯一真源**，双端都维护一份本地 SQLite 副本。
+- **云端（Supabase）是唯一真源**，桌面端与移动端都维护一份本地 SQLite 副本。
 - **同步方向**：云端 → 本地（整表替换）；本地录入 → 云端（upsert / 增量 push）。
 - **ID 分配**：优先云端 `next_id` RPC（跨端全局唯一），失败回退本地序号。
 
@@ -75,7 +75,7 @@
 | AI 记忆 | `agent_memory` | — | — |
 
 **映射代码位置**：
-- PC 端：`src-tauri/src/supabase.rs` → `table_name_en()`（中文→英文）、`sheet_seq()`（中文→序列+前缀）
+- 桌面端（Tauri Windows EXE）：`src-tauri/src/supabase.rs` → `table_name_en()`（中文→英文）、`sheet_seq()`（中文→序列+前缀）
 - 移动端：`mold_mobile/lib/services/supabase_client.dart` → `kTableEn`（中文→英文）、各 entry_service 的 `_relSeqName`
 - 云端：`supabase/schema.sql` → `next_id` 函数内的 CASE 映射
 
@@ -88,7 +88,7 @@
 - `punch_rel`（GL，57）与 `punch_screw_rel`（GL，58）并存 → **使用 `punch_screw_rel`**
 - `die_rel`（YL，23）与 `die_screw_rel`（YL，24）并存 → **使用 `die_screw_rel`**
 
-**双端均只使用右列（正确序列）**。冗余序列无调用方，保留以免影响历史数据。
+**桌面端与移动端均只使用右列（正确序列）**。冗余序列无调用方，保留以免影响历史数据。
 
 ---
 
@@ -111,11 +111,11 @@
   例：`next_num=49` → 执行 `set next_num=50` → 返回 `49` → `LS0049`。
 - **务必注意**：要把表最大序号推送到「表最大 + 1」，序列应设为「表最大 + 1」（返回时 +1 前就是它）。
 
-### 3.2 双端 ID 获取顺序
+### 3.2 桌面端与移动端 ID 获取顺序
 
 - **移动端**：优先调云端 `next_id` RPC → 失败回退本地 `generateSeqId`（本地表最大值+1）
   - 位置：`screw_spec_entry_service.dart` / `punch_entry_service.dart` / `die_entry_service.dart` / `generic_entry_service.dart`
-- **PC 端**：`add_row_inner` 优先调云端 `next_id_for_sheet` → 失败回退本地 `generate_id`（本地表最大值+1）
+- **桌面端（Tauri Windows EXE）**：`add_row_inner` 优先调云端 `next_id_for_sheet` → 失败回退本地 `generate_id`（本地表最大值+1）
   - 位置：`src-tauri/src/excel.rs` `add_row_inner()`
 
 ### 3.3 ⚠️ 2026-08-15 事故（已修复）——「新建螺丝数量不增反减」
@@ -125,7 +125,7 @@
 **根因**：
 1. 云端 `id_sequences` 序列严重落后于业务表实际数据（如螺丝序列停在 4，表已有 LS0004~LS0046）。
 2. `next_id` 返回**早已存在的旧号**（如 LS0003）。
-3. 双端写入都走 **upsert 覆盖**语义（移动端 `INSERT OR REPLACE` / PostgREST `ON CONFLICT`，PC 端 `merge-duplicates`），主键冲突时**静默覆盖**旧记录而不是失败。
+3. 桌面端与移动端写入都走 **upsert 覆盖**语义（移动端 `INSERT OR REPLACE` / PostgREST `ON CONFLICT`，桌面端（Tauri Windows EXE） `merge-duplicates`），主键冲突时**静默覆盖**旧记录而不是失败。
 4. 新建 → 覆盖旧记录 → 总数不变；删除 → 删掉被覆盖的旧记录 → 总数 -1。
 
 **数据恢复**：从 `tool/remote.db`（WebDAV 快照）找回被覆盖删除的 LS0001/LS0002/LS0003 三条及 4 条关联。
@@ -133,7 +133,7 @@
 **已修复**：
 - 云端 `next_id` 改为**自愈版**（分配前对齐业务表最大 id）。
 - 云端序列执行 `scripts/fix_id_sequences.sql` 一次性对齐。
-- PC 端 `add_row_inner` 优先云端 next_id。
+- 桌面端（Tauri Windows EXE） `add_row_inner` 优先云端 next_id。
 
 **教训**：ID 冲突不应靠「失败」，而应靠「永不冲突」。序列必须与业务表数据对齐。
 
@@ -145,14 +145,14 @@
 |---|---|---|---|
 | 移动端云端 | `.insert()`（409 抛错） | `.upsert()`（覆盖） | `.upsert()`（覆盖） |
 | 移动端本地 | `insertRow(strict: true)` 先查重 | `INSERT OR REPLACE` | `INSERT OR REPLACE` |
-| PC 端云端 | `push_insert()`（409 报错） | `push_row()` merge-duplicates | `push_row()` |
-| PC 端本地 | `insert_row_strict()` 先查重 | `update_row()` | `insert_row()` |
+| 桌面端（Tauri Windows EXE）云端 | `push_insert()`（409 报错） | `push_row()` merge-duplicates | `push_row()` |
+| 桌面端（Tauri Windows EXE）本地 | `insert_row_strict()` 先查重 | `update_row()` | `insert_row()` |
 
 - **云端主键冲突**：PostgREST 纯 POST 返回 409 / SQL `23505 duplicate key`，不覆盖。
 - **本地查重**：新增前 `rowById` / `SELECT COUNT` 检查同 id，存在则抛「已存在相同 ID」。
 - **移动端代码**：`SupabaseClient.upsertRow(..., insert:)`、`DbService.insertRow(..., strict:)`，
   各 entry service 的 `saveXxx`/`addXxxIn`/`addXxxOut` 按 `isEdit` 传 `insert: !isEdit`、`strict: !isEdit`。
-- **PC 端代码**：`supabase.rs` `push_insert()`（add 走纯插入）、`db.rs` `insert_row_strict()`。
+- **桌面端（Tauri Windows EXE）代码**：`supabase.rs` `push_insert()`（add 走纯插入）、`db.rs` `insert_row_strict()`。
 - **AI 变更执行器**：`agent_change_executor.dart` 的 `add` 也用 insert+strict。
 
 **注意**：库存汇总表（`*_stock`）是聚合结果，必须覆盖（`_refreshStock`/`_upsertStockName` 保持 upsert），不属于新增。
@@ -163,14 +163,14 @@
 
 ### 4.1 各层备份现状
 
-| 层级 | PC 桌面端 | 移动端 | 云端 |
+| 层级 | 桌面端（Tauri Windows EXE） | 移动端 | 云端 |
 |---|---|---|---|
 | 本地数据库 | SQLite `mold-data.db` | SQLite `mold-data.db`（App 文档目录） | PostgreSQL |
 | 自动备份 | ✅ ZIP 备份（启动/退出/WebDAV 恢复/AI 变更/Excel 导入前） | ✅ 同步前自动备份到 `backups/`（保留10份） | ✅ 快照脚本 |
 | 云端快照 | ✅ WebDAV `mold-management.moldpkg`（内容寻址+ETag） | — | ✅ `scripts/backup_supabase.py` |
 | 手动备份 | ✅ 设置页「手动备份」 | — | `python scripts/backup_supabase.py` |
 
-### 4.2 PC 端备份（`src-tauri/src/backup.rs` + `lib.rs`）
+### 4.2 桌面端（Tauri Windows EXE）备份（`src-tauri/src/backup.rs` + `lib.rs`）
 
 - **ZIP 备份**：`mold-data.db` + 附件 + `backup-manifest.json`，含 SHA256 校验。
 - **自动触发点**：应用启动/退出、WebDAV 恢复前、Excel 导入前、AI 变更前、**云端同步前**（2026-08-15 新增）。
@@ -219,7 +219,7 @@ python scripts/supabase_mgmt.py exec scripts/fix_id_sequences.sql
 - 迁移脚本 `supabase/migrate_incremental_sync.sql`：建触发器 + **存量行 updated_at 重置为 now()**。
 - `supabase/schema.sql` 已含同样的触发器逻辑，新库直接建表即带。
 
-### 5.2 PC 端（`src-tauri/src/supabase.rs` + `lib.rs`）
+### 5.2 桌面端（Tauri Windows EXE）（`src-tauri/src/supabase.rs` + `lib.rs`）
 
 - **增量拉取** `sync_from_cloud`（启动自动同步调用）：
   - 无水位（首次）→ `pull_table(sheet, None)` 全量拉取 + 记录水位 `last_sync_at`（meta 表）。
@@ -245,13 +245,13 @@ python scripts/supabase_mgmt.py exec scripts/fix_id_sequences.sql
 
 - **云端永远是真源**。增量同步是「云端新增/修改 → 本地合并」，不做删除对账；
   云端已删的行由手动全量拉取收敛。
-- **任何对云端数据的批量操作前，必须先在 PC 端或云端做备份**。
+- **任何对云端数据的批量操作前，必须先在 桌面端（Tauri Windows EXE）或云端做备份**。
 
 ---
 
 ## 6. 关键代码索引
 
-| 功能 | PC 端 | 移动端 |
+| 功能 | 桌面端（Tauri Windows EXE） | 移动端 |
 |---|---|---|
 | 本地 SQLite 读写 | `src-tauri/src/db.rs` | `mold_mobile/lib/data/db_service.dart` |
 | 业务表定义 | `src-tauri/src/excel.rs` `SHEETS` | `mold_mobile/lib/core/constants.dart` `Tables.all` |
@@ -287,7 +287,7 @@ gh release create vX.Y.Z dist-apk/mold-management-arm64.apk --title 'vX.Y.Z' --n
 > ⚠️ **血泪教训（2026-08-15）**：必须用 `build_apk.ps1`（从 `.dev` 注入 `SUPABASE_URL`/`SUPABASE_KEY`）。
 > 直接 `flutter build` 会导致 APK 内云端地址为空，App 报「没有路径 rest/v1/xxx」。
 
-### 7.2 PC 端发布
+### 7.2 桌面端（Tauri Windows EXE）发布
 
 ```bash
 cd src-tauri
@@ -320,7 +320,7 @@ cargo build --release
 
 1. `python scripts/backup_supabase.py --restore data/backups/supabase/<快照目录>`
 2. `python scripts/supabase_mgmt.py exec scripts/fix_id_sequences.sql`
-3. 双端重新同步。
+3. 桌面端与移动端重新同步。
 
 ### 8.4 AI 会话「新建黑屏」（v0.1.5 已修）
 
@@ -345,7 +345,7 @@ cargo build --release
 | 0.1.4 | 2026-08 | AI 图片输入、编辑重发修复、桌面 key 内置、冲头主键迁移 |
 | 0.1.5 | 2026-08-15 | AI 会话新建黑屏修复、错误日志查看/复制 |
 | — | 2026-08-15 | **云端 next_id 自愈 + 数据恢复（LS0001-3）** |
-| — | 2026-08-15 | **PC 端新建优先云端 ID；双端同步前备份；云端快照脚本** |
+| — | 2026-08-15 | **桌面端（Tauri Windows EXE）新建优先云端 ID；桌面端与移动端同步前备份；云端快照脚本** |
 | — | 2026-08-16 | **同 id 不覆盖：新增用纯 INSERT + 本地查重（见 3.4）** |
 
 ---
@@ -353,7 +353,7 @@ cargo build --release
 ## 10. 协作约定（防止 AI 上下文丢失）
 
 1. **改 ID/序列/表名**：schema.sql + supabase.rs + 移动端三处同步，见第 2、3 节。
-2. **任何影响云端数据的操作前**：先备份（PC 端 `do_backup` 或 `backup_supabase.py`）。
+2. **任何影响云端数据的操作前**：先备份（桌面端（Tauri Windows EXE） `do_backup` 或 `backup_supabase.py`）。
 3. **移动端打包必须用 `build_apk.ps1`**，不能直接 `flutter build`。
 4. **发布版本**：先改 pubspec 版本号 → 打包 → 删旧 release → 建新 release → 推送。
 5. **恢复数据后必做**：`fix_id_sequences.sql` 对齐序列。

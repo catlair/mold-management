@@ -22,9 +22,22 @@ export function getSupabase(): SupabaseClient {
     throw new Error('Web 版未配置云端地址（构建时需注入 SUPABASE_URL）')
   }
   if (!client) {
+    // 全局请求超时：本机网络栈挂起时（曾出现 8 小时转圈）最多 20s 失败，触发上层降级而非无限 pending。
+    const TIMEOUT_MS = 20000
+    const timeoutFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+      const merged: RequestInit = { ...(init ?? {}) }
+      if (init?.signal) {
+        init.signal.addEventListener('abort', () => controller.abort())
+      }
+      merged.signal = controller.signal
+      return fetch(input, merged).finally(() => clearTimeout(timer))
+    }
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
-    })
+      fetch: timeoutFetch as unknown as typeof fetch,
+    } as any)
   }
   if (initError) throw new Error(initError)
   return client
@@ -42,6 +55,7 @@ export async function webLogin(username: string, password: string): Promise<stri
   try {
     const email = `${username.trim()}@mold.local`
     const { error } = await getSupabase().auth.signInWithPassword({ email, password })
+    // 登录后的云端同步由 useAuthSession.login 触发（首轮无水位自动全量覆盖旧数据）。
     return error ? error.message : null
   } catch (e) {
     return e instanceof Error ? e.message : String(e)
@@ -62,7 +76,7 @@ export async function webGetSession(): Promise<WebSessionView> {
   }
 }
 
-/** 登出（清除本地会话）。 */
+/** 登出（清除本地会话；本地持库保留，供离线只读——与移动端 B1 方案一致）。 */
 export async function webLogout(): Promise<void> {
   try {
     await getSupabase().auth.signOut()

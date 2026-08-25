@@ -7,7 +7,9 @@
         <p>用自然语言查找模具、库存与出入库记录；涉及系统变更时，先预览，再由你确认执行。</p>
       </div>
       <div class="agent-header-actions">
-        <t-button variant="outline" :disabled="loading" @click="uploadExcel"><t-icon name="upload" /> 上传 Excel 分析</t-button>
+        <t-tooltip :content="'Excel 文件分析仅桌面端支持'" :disabled="isTauri">
+          <t-button variant="outline" :disabled="loading || !isTauri" @click="uploadExcel"><t-icon name="upload" /> 上传 Excel 分析</t-button>
+        </t-tooltip>
         <t-button variant="outline" @click="openKnowledge"><t-icon name="folder" /> 知识库</t-button>
         <t-button variant="outline" @click="configVisible = true"><t-icon name="setting" /> API 配置</t-button>
       </div>
@@ -211,7 +213,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
-import { agentApi, type AgentBuiltinView, type AgentChange, type AgentChatResult, type AgentProfileInput, type AgentProfileView, type ZenModelView } from '../api'
+import { agentApi, isTauriEnvironment, type AgentBuiltinView, type AgentChange, type AgentChatResult, type AgentProfileInput, type AgentProfileView, type ZenModelView } from '../api'
 import { ZEN_FREE_MODEL_PRESETS, ZEN_MODEL_PRESETS, normalizeZenModels } from '../config/zenModels'
 import { renderMarkdown } from '../utils/markdown'
 import { useTheme } from '../composables/useTheme'
@@ -616,6 +618,7 @@ const summaryOfApplied = (change: AgentChange, _applied: { operation: string; ta
   return `已${operationLabel(change.operation)}${idLabel}：${fieldDescs}`
 }
 const scrollBottom = async () => { await nextTick(); if (messagesRef.value) messagesRef.value.scrollTop = messagesRef.value.scrollHeight }
+const isTauri = isTauriEnvironment()
 const askSuggestion = (text: string) => { question.value = text; send() }
 // 重新生成：删除该条回复及其后的消息（含对应提问），按原请求类型重新发起。
 // Excel 附件必须重新走 analyzeExcel（读取文件→JSON→专用命令），不能退化成只发路径的普通聊天。
@@ -850,6 +853,10 @@ const loadConfig = async () => {
 }
 // ===== 上传 Excel 直接交给 AI 分析（不做差异预处理） =====
 const uploadExcel = async () => {
+  if (!isTauri) {
+    MessagePlugin.warning('Excel 文件分析仅桌面端支持，请使用桌面端上传')
+    return
+  }
   try {
     const filePath = await open({ title: '选择要分析的 Excel 文件', filters: [{ name: 'Excel', extensions: ['xlsx', 'xls'] }], multiple: false })
     if (!filePath) return

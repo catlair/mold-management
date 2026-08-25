@@ -348,6 +348,7 @@ mode="print"
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
+import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
@@ -546,6 +547,7 @@ onMounted(() => {
   loadData()
   loadSpecOptions()
 })
+useSyncRefresh(loadData)
 
 async function loadSpecOptions() {
   try {

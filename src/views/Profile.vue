@@ -50,6 +50,39 @@
 
         <div class="info-divider" />
 
+        <!-- Web 端：登录后手动下载最新安装包（桌面 exe / 移动 apk） -->
+        <template v-if="isWeb && loggedIn">
+          <div class="info-row">
+            <div class="info-label">获取安装包</div>
+            <div class="info-value download-row">
+              <t-button
+                size="small"
+                theme="primary"
+                variant="outline"
+                :href="links.exeUrl || undefined"
+                target="_blank"
+                :disabled="!links.exeUrl"
+              >
+                <template #icon><t-icon name="desktop" /></template>
+                桌面端{{ links.desktopVersion ? ` v${links.desktopVersion}` : '' }}
+              </t-button>
+              <t-button
+                size="small"
+                theme="primary"
+                variant="outline"
+                :href="links.apkUrl || undefined"
+                target="_blank"
+                :disabled="!links.apkUrl"
+              >
+                <template #icon><t-icon name="mobile" /></template>
+                移动端{{ links.mobileVersion ? ` v${links.mobileVersion}` : '' }}
+              </t-button>
+              <t-loading v-if="loading" size="small" />
+            </div>
+          </div>
+          <div class="info-divider" />
+        </template>
+
         <!-- 操作 -->
         <div class="profile-actions">
           <t-button v-if="loggedIn" theme="danger" variant="outline" @click="handleLogout">
@@ -67,21 +100,27 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useAuthSession } from '../composables/useAuthSession'
 import { checkAndPrompt } from '../composables/useUpdater'
 import { getCurrentVersion } from '../utils/version'
+import { isTauriEnvironment } from '../api'
+import { useDownloadLinks } from '../composables/useDownloadLinks'
 
 const router = useRouter()
 const { loggedIn, email, logout } = useAuthSession()
 
 const version = ref('…')
 const checkingUpdate = ref(false)
+const isWeb = computed(() => !isTauriEnvironment())
+const { links, loading, load } = useDownloadLinks()
 
 onMounted(async () => {
   version.value = await getCurrentVersion()
+  // 仅 Web 端展示手动下载区，进入时拉取最新安装包直链。
+  if (isWeb.value) load()
 })
 
 async function handleCheckUpdate() {
@@ -161,5 +200,12 @@ function handleLogin() {
   margin-top: 16px;
   display: flex;
   gap: 12px;
+}
+
+.download-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 </style>

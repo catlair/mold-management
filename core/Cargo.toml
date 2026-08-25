@@ -16,10 +16,16 @@ crate-type = ["cdylib", "rlib"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "0.2"
+# Excel 导出（与桌面端 rust_xlsxwriter 同一实现，保证 Web 导出与桌面端完全一致）。
+rust_xlsxwriter = "0.79"
+# Excel 导入解析（xlsx 读取，与桌面端 calamine 同一实现，Web 端经 WASM 复用）。
+# calamine 的 xlsx/xls/ods 支持为内建模块，默认 features 即可。
+calamine = "0.26"
 
-# Web（WASM）目标才启用 wasm-bindgen 的 JS 互操作。
+# Web（WASM）目标才启用 wasm-bindgen 的 JS 互操作，并给 rust_xlsxwriter 开 wasm feature。
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
+rust_xlsxwriter = { version = "0.79", features = ["wasm"] }
 
 [profile.release]
 opt-level = "s"

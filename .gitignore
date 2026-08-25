@@ -33,8 +33,9 @@ scripts/webdav_test.txt
 scripts/inspect_links.py
 # Rust 构建检查日志
 src-tauri/cargo_check.txt
-# Tauri updater 签名私钥（公钥在 .pub 文件，可提交；私钥绝不提交）
+# Tauri updater 签名私钥与私钥密码（公钥在 .pub 文件，可提交；私钥/密码绝不提交）
 src-tauri/updater.key
+src-tauri/updater.key.pass
 .DS_Store
 data/*.db*
 outputs/

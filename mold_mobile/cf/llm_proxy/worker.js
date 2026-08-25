@@ -26,8 +26,11 @@ const PROVIDERS = {
 
 const ALLOWED_ORIGINS = [
   'https://cy.thefish.icu',
+  'https://cyweb.thefish.icu',
   'http://127.0.0.1:8787',
   'http://localhost:8787',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
 ];
 
 function corsHeaders(origin) {

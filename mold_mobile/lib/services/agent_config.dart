@@ -9,6 +9,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// OpenCode Zen 网关地址（免费版/需 Key 版共用，对齐 PC 端 OPENCODE_ZEN_BASE）。
@@ -17,7 +18,7 @@ const String kOpenCodeZenBase = 'https://opencode.ai/zen/v1';
 /// Cloudflare Workers LLM 代理网关地址（隐藏 API Key + 解决浏览器 CORS）。
 /// 当配置 endpoint 指向此代理时，请求走 CF 代理，apiKey 由 Worker 持有，
 /// 通过 X-Provider 头选择上游服务商。
-const String kCfLlmProxyBase = 'https://mold-llm-proxy.hi-dd7.workers.dev/v1';
+const String kCfLlmProxyBase = 'https://mold-llm-proxy.thefish.icu/v1';
 
 /// 内置服务商预设（对齐 PC 端 builtin_agent_providers）。
 class AgentPreset {
@@ -291,6 +292,10 @@ class AgentConfigStore {
   static const _kConfigs = 'agent.configs.v1';
   static const _kActive = 'agent.activeConfigId';
 
+  /// 敏感凭据（AI apiKey）使用平台安全存储，不随配置 JSON 明文落盘（P0-4 加固）。
+  static const FlutterSecureStorage _secure = FlutterSecureStorage();
+  static String _apiKeySecureKey(String id) => 'agent.apikey.$id';
+
   /// 默认配置（构建注入优先；否则内置 Zen 免费版）。
   AgentConfig get _defaultConfig {
     if (kBuiltInAgentEndpoint.isNotEmpty && kBuiltInAgentModel.isNotEmpty) {
@@ -328,6 +333,23 @@ class AgentConfigStore {
           .map((e) => AgentConfig.fromJson(e is Map ? Map<String, dynamic>.from(e) : {}))
           .where((c) => c.endpoint.isNotEmpty || c.model.isNotEmpty)
           .toList();
+      // 迁移 + 回填：旧版 JSON 内明文 apiKey 迁入安全存储并清除明文（P0-4 升级兼容）；
+      // 再从安全存储回填各配置的真实 apiKey。
+      var migrated = false;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].apiKey.isNotEmpty) {
+          await _secure.write(key: _apiKeySecureKey(list[i].id), value: list[i].apiKey);
+          list[i] = list[i].copyWith(apiKey: '');
+          migrated = true;
+        }
+        final key = await _secure.read(key: _apiKeySecureKey(list[i].id));
+        if (key != null && key.isNotEmpty) {
+          list[i] = list[i].copyWith(apiKey: key);
+        }
+      }
+      if (migrated) {
+        await sp.setString(_kConfigs, jsonEncode(list.map((c) => c.toJson()).toList()));
+      }
       if (list.isEmpty) {
         final def = _defaultConfig;
         await _saveAll(sp, [def]);
@@ -340,7 +362,17 @@ class AgentConfigStore {
   }
 
   Future<void> _saveAll(SharedPreferences sp, List<AgentConfig> configs) async {
-    await sp.setString(_kConfigs, jsonEncode(configs.map((c) => c.toJson()).toList()));
+    // apiKey 单独存安全存储，避免明文落盘到 shared_preferences。
+    for (final c in configs) {
+      if (c.apiKey.isNotEmpty) {
+        await _secure.write(key: _apiKeySecureKey(c.id), value: c.apiKey);
+      } else {
+        await _secure.delete(key: _apiKeySecureKey(c.id));
+      }
+    }
+    // 配置 JSON 内 apiKey 留空，回源时从安全存储回填。
+    final sanitized = configs.map((c) => c.copyWith(apiKey: '')).toList();
+    await sp.setString(_kConfigs, jsonEncode(sanitized.map((c) => c.toJson()).toList()));
   }
 
   Future<void> saveAll(List<AgentConfig> configs) async {
@@ -404,6 +436,7 @@ class AgentConfigStore {
     final all = await loadAll();
     if (all.length <= 1) return;
     all.removeWhere((c) => c.id == id);
+    await _secure.delete(key: _apiKeySecureKey(id));
     await saveAll(all);
     final active = await activeConfigId();
     if (active == id && all.isNotEmpty) {

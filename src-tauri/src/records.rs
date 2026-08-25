@@ -7,31 +7,47 @@ use crate::app_config::{self, AppState};
 use crate::{attachments, db, excel, log};
 
 #[tauri::command]
-pub(crate) fn get_all_records(state: State<AppState>, sheet_name: String) -> Result<Vec<Value>, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let items = excel::get_all(&path, &sheet_name)?;
-    Ok(items
-        .into_iter()
-        .map(|m| serde_json::to_value(m).unwrap_or(json!({})))
-        .collect())
+pub(crate) async fn get_all_records(
+    state: State<'_, AppState>,
+    sheet_name: String,
+) -> Result<Vec<Value>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    // 阻塞线程执行：大表 JSON 序列化不阻塞主线程，避免列表加载时界面卡顿。
+    tauri::async_runtime::spawn_blocking(move || {
+        let items = excel::get_all(&path, &sheet_name)?;
+        Ok(items
+            .into_iter()
+            .map(|m| serde_json::to_value(m).unwrap_or(json!({})))
+            .collect::<Vec<_>>())
+    })
+    .await
+    .map_err(|e| format!("读取数据失败: {}", e))?
 }
 
 
 #[tauri::command]
-pub(crate) fn get_record(
-    state: State<AppState>,
+pub(crate) async fn get_record(
+    state: State<'_, AppState>,
     sheet_name: String,
     id: String,
 ) -> Result<Option<Value>, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let item = excel::get_by_id(&path, &sheet_name, &id)?;
-    Ok(item.map(|m| serde_json::to_value(m).unwrap_or(json!({}))))
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let item = excel::get_by_id(&path, &sheet_name, &id)?;
+        Ok(item.map(|m| serde_json::to_value(m).unwrap_or(json!({}))))
+    })
+    .await
+    .map_err(|e| format!("读取记录失败: {}", e))?
 }
 
 
 #[tauri::command]
-pub(crate) fn add_record(state: State<AppState>, sheet_name: String, item: Value) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+pub(crate) async fn add_record(
+    state: State<'_, AppState>,
+    sheet_name: String,
+    item: Value,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     // 将所有值转为字符串，数组用逗号连接
     let map: std::collections::HashMap<String, String> = item
         .as_object()
@@ -60,19 +76,24 @@ pub(crate) fn add_record(state: State<AppState>, sheet_name: String, item: Value
                 .collect()
         })
         .ok_or("无效的数据格式")?;
-    let result = excel::add_row(&path, &sheet_name, &map)?;
-    Ok(serde_json::to_value(result).unwrap_or(json!({})))
+    // 阻塞线程执行：新增含云端取号（next_id），移出主线程避免界面卡死/无响应。
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = excel::add_row(&path, &sheet_name, &map)?;
+        Ok(serde_json::to_value(result).unwrap_or(json!({})))
+    })
+    .await
+    .map_err(|e| format!("执行新增失败: {}", e))?
 }
 
 
 #[tauri::command]
-pub(crate) fn update_record(
-    state: State<AppState>,
+pub(crate) async fn update_record(
+    state: State<'_, AppState>,
     sheet_name: String,
     id: String,
     data: Value,
 ) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     // 将所有值转为字符串，数组用逗号连接
     let map: std::collections::HashMap<String, String> = data
         .as_object()
@@ -101,72 +122,118 @@ pub(crate) fn update_record(
                 .collect()
         })
         .ok_or("无效的数据格式")?;
-    let result = excel::update_row(&path, &sheet_name, &id, &map)?;
-    Ok(serde_json::to_value(result).unwrap_or(json!({})))
+    // 阻塞线程执行：更新后后台推送云端，本地写移出主线程。
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = excel::update_row(&path, &sheet_name, &id, &map)?;
+        Ok(serde_json::to_value(result).unwrap_or(json!({})))
+    })
+    .await
+    .map_err(|e| format!("执行更新失败: {}", e))?
 }
 
 
 #[tauri::command]
-pub(crate) fn delete_record(state: State<AppState>, sheet_name: String, id: String) -> Result<bool, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let deleted = excel::delete_row(&path, &sheet_name, &id)?;
-    if deleted && sheet_name == "螺丝规格表" {
-        attachments::delete_for_screw(&path, &id)?;
-    }
-    Ok(deleted)
-}
-
-
-#[tauri::command]
-pub(crate) fn get_operation_logs(state: State<AppState>, limit: i64, offset: i64) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let conn = db::connect(&path)?;
-    log::ensure_table(&conn)?;
-
-    let limit = limit.max(1).min(1000);
-    let offset = offset.max(0);
-
-    // PC 端统一视图 = 合并本地 + 云端日志：
-    // - 本地 SQLite：本机全部操作（含历史离线日志）
-    // - 云端 Supabase：所有端（PWA/移动/其他 PC）的操作
-    // 注意：PostgREST 对无行级权限的角色返回 HTTP 200 + 空数组（而非报错），
-    // 若把「成功但为空」直接当云端数据返回，本地日志会被误判覆盖，导致日志页
-    // 一直空白。因此合并逻辑天然免疫此问题：云端为空时本地日志照常展示。
-    // 以 (ts, tableName, operation, recordId) 去重，云端后写覆盖本地（优先云端）；
-    // rowKey 加来源前缀，避免本地/云端自增 id 撞号导致前端 row-key 冲突。
-    let mut merged: HashMap<(i64, String, String, String), Value> = HashMap::new();
-    for item in log::get_logs(&conn, 10_000, 0)? {
-        if let Some(key) = log_key(&item) {
-            merged.entry(key).or_insert_with(|| with_row_key(item, "L"));
+pub(crate) async fn delete_record(
+    state: State<'_, AppState>,
+    sheet_name: String,
+    id: String,
+) -> Result<bool, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let deleted = excel::delete_row(&path, &sheet_name, &id)?;
+        if deleted {
+            match sheet_name.as_str() {
+                "螺丝规格表" => {
+                    attachments::delete_for_screw(&path, &id)?;
+                    // 级联清理该螺丝规格关联的冲头/牙板关联表孤儿行
+                    excel::delete_rows_where(&path, "冲头-螺丝规格关联", "screwSpecId", &id)?;
+                    excel::delete_rows_where(&path, "牙板-螺丝规格关联", "screwSpecId", &id)?;
+                }
+                "冲头信息表" => {
+                    excel::delete_rows_where(&path, "冲头-螺丝规格关联", "punchId", &id)?;
+                }
+                "牙板信息表" => {
+                    excel::delete_rows_where(&path, "牙板-螺丝规格关联", "dieId", &id)?;
+                }
+                "主模具信息表" => {
+                    excel::delete_rows_where(&path, "主模具-线材关联", "mainMoldId", &id)?;
+                }
+                "剪刀信息表" => {
+                    excel::delete_rows_where(&path, "剪刀-线材关联", "scissorId", &id)?;
+                }
+                "上冲信息表" => {
+                    excel::delete_rows_where(&path, "上冲-线材关联", "upperPunchId", &id)?;
+                }
+                _ => {}
+            }
         }
-    }
+        Ok(deleted)
+    })
+    .await
+    .map_err(|e| format!("执行删除失败: {}", e))?
+}
+
+
+#[tauri::command]
+pub(crate) async fn get_operation_logs(
+    state: State<'_, AppState>,
+    limit: i64,
+    offset: i64,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     let client = state.supabase_client.clone();
-    if client.is_configured() {
-        if let Ok(items) = client.select_operation_logs(1000, 0) {
-            if let Some(arr) = items.as_array() {
-                for item in arr {
-                    if let Some(key) = log_key(item) {
-                        // 云端优先：同键覆盖本地副本（云端含其他端数据，记录更权威）
-                        merged.insert(key, with_row_key(item.clone(), "C"));
+    // 阻塞线程执行：合并本地 + 云端日志（云端查询含网络请求），
+    // 移出主线程避免点开日志页时界面卡死/无响应。
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        log::ensure_table(&conn)?;
+
+        let limit = limit.max(1).min(1000);
+        let offset = offset.max(0);
+
+        // PC 端统一视图 = 合并本地 + 云端日志：
+        // - 本地 SQLite：本机全部操作（含历史离线日志）
+        // - 云端 Supabase：所有端（PWA/移动/其他 PC）的操作
+        // 注意：PostgREST 对无行级权限的角色返回 HTTP 200 + 空数组（而非报错），
+        // 若把「成功但为空」直接当云端数据返回，本地日志会被误判覆盖，导致日志页
+        // 一直空白。因此合并逻辑天然免疫此问题：云端为空时本地日志照常展示。
+        // 以 (ts, tableName, operation, recordId) 去重，云端后写覆盖本地（优先云端）；
+        // rowKey 加来源前缀，避免本地/云端自增 id 撞号导致前端 row-key 冲突。
+        let mut merged: HashMap<(i64, String, String, String), Value> = HashMap::new();
+        for item in log::get_logs(&conn, 10_000, 0)? {
+            if let Some(key) = log_key(&item) {
+                merged.entry(key).or_insert_with(|| with_row_key(item, "L"));
+            }
+        }
+        if client.is_configured() {
+            if let Ok(items) = client.select_operation_logs(1000, 0) {
+                if let Some(arr) = items.as_array() {
+                    for item in arr {
+                        if let Some(key) = log_key(item) {
+                            // 云端优先：同键覆盖本地副本（云端含其他端数据，记录更权威）
+                            merged.insert(key, with_row_key(item.clone(), "C"));
+                        }
                     }
                 }
             }
         }
-    }
 
-    let mut all: Vec<Value> = merged.into_values().collect();
-    all.sort_by(|a, b| {
-        let ta = a.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
-        let tb = b.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
-        tb.cmp(&ta)
-    });
-    let total = all.len() as i64;
-    let items: Vec<Value> = all
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
-        .collect();
-    Ok(json!({ "total": total, "items": items, "source": "merged" }))
+        let mut all: Vec<Value> = merged.into_values().collect();
+        all.sort_by(|a, b| {
+            let ta = a.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
+            let tb = b.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
+            tb.cmp(&ta)
+        });
+        let total = all.len() as i64;
+        let items: Vec<Value> = all
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect();
+        Ok(json!({ "total": total, "items": items, "source": "merged" }))
+    })
+    .await
+    .map_err(|e| format!("读取操作日志失败: {}", e))?
 }
 
 /// 取日志去重键：`(ts, tableName, operation, recordId)`。

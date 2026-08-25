@@ -1,5 +1,6 @@
 import { ref } from 'vue'
-import { supabaseApi } from '../api'
+import { supabaseApi, isTauriEnvironment } from '../api'
+import { webSyncFromSupabase } from '../api/web/sync'
 
 // 全局登录会话状态（模块级单例，所有页面共享）：
 // 未登录时本地数据照常使用，仅云端同步能力受限（自动跳过或触发时提示登录）。
@@ -27,6 +28,10 @@ export function useAuthSession() {
     if (initialized) return
     initialized = true
     await refresh()
+    // Web 分支：启动后已登录则自动从云端同步本地持库（对齐桌面端 auto_pull_supabase）。
+    if (!isTauriEnvironment() && loggedIn.value) {
+      webSyncFromSupabase().catch(() => {})
+    }
   }
 
   /** 是否已确定未登录（已向后端确认过一次会话状态）。 */
@@ -45,6 +50,10 @@ export function useAuthSession() {
       const result = await supabaseApi.login(username, password)
       loggedIn.value = true
       email.value = result.email
+      // Web 分支：登录成功后触发从云端同步（fire-and-forget，sync-bar 展示进度）。
+      if (!isTauriEnvironment()) {
+        webSyncFromSupabase().catch(() => {})
+      }
       return null
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

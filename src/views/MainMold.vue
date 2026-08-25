@@ -270,6 +270,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, inject } from 'vue'
+import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
 import { useRouter } from 'vue-router'
@@ -378,6 +379,7 @@ const linkFormRules: FormProps['rules'] = {
 onMounted(() => {
   loadData()
 })
+useSyncRefresh(loadData)
 
 async function loadData() {
   loading.value = true

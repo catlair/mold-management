@@ -1,6 +1,6 @@
 # 启动与构建指南
 
-> 2026-08-22 整理。覆盖场景：**PC 日常运行 / 网页模拟 / 编译验证 / 安装包 / 安卓 APK / PWA**。
+> 2026-08-22 整理。覆盖场景：**PC 日常运行 / 网页模拟 / 编译验证 / 安装包 / 安卓 APK / 移动 Web 端（PWA）**。
 > 密钥相关背景见 `docs/architecture-and-backup.md` 与 `.codebuddy/memory/2026-08-22.md`（Supabase 鉴权迁移）。
 
 ---
@@ -23,7 +23,7 @@
 | `SUPABASE_AUTH_EMAIL` / `SUPABASE_AUTH_PASSWORD` | 桌面端固定账号（GoTrue password grant 登录，凭据只进内存不入 config.json） | 与 publishable key 配套 |
 | `SUPABASE_SECRET_KEY` | service key（旁路 RLS）。仅在 publishable 缺失时回退使用 | 兼容保留 |
 | `SUPABASE_ACCESS_TOKEN` | Supabase 管理 API token（跑 SQL/策略用，与应用运行无关） | 运维用 |
-| `AGENT_ENDPOINT` / `AGENT_MODEL` / `AGENT_API_KEY` | **移动端/PWA** 的 AI 助手直连配置（`--dart-define` 注入，PC 端不用它，PC 走自己的多 profile 配置） | 移动端 AI 可选 |
+| `AGENT_ENDPOINT` / `AGENT_MODEL` / `AGENT_API_KEY` | **移动端（Flutter APK）/移动 Web 端（PWA）** 的 AI 助手直连配置（`--dart-define` 注入，桌面端（Tauri）不用它，桌面 Web 端走自己的多 profile 配置） | 移动端 AI 可选 |
 | `WEBDAV_URL/USERNAME/PASSWORD/REMOTE_PATH` | 坚果云异地备份（也可在应用设置页配置，存系统 keyring） | 可选 |
 
 > **换 key 后注意**：`build.rs` 已声明 `rerun-if-env-changed`，修改 `.dev` 后重新编译即自动生效（旧构建曾有不生效的坑，已修复）。
@@ -132,25 +132,25 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 
 ### 发版前清单
 
-1. 版本号三处同步：`src-tauri/tauri.conf.json` 的 `version`、`CHANGELOG.md`、移动端（`mold_mobile`，双端统一版本）。
+1. 版本号三处同步：`src-tauri/tauri.conf.json` 的 `version`、`CHANGELOG.md`、移动端（`mold_mobile`，桌面端与移动端统一版本）。
 2. `build_desktop.ps1` 现注入 5 个 SUPABASE 变量（publishable 优先、secret 兼容回退），确认 `.dev` 值为最新。
 3. 跑一遍第 2 节的编译验证 + 冒烟测试。
 4. 装出来的包首次启动：自动写内置 Supabase 配置并替换 config.json 里可能残留的旧 service key（日志 `[Supabase] 使用编译期内置配置`）。
-5. **发布自动更新**（可选，但发版应做）：`powershell -ExecutionPolicy Bypass -File scripts\publish-update.ps1 -Notes "更新说明"`——自动生成 `update.json`/`mobile.json` 并把安装包+签名+清单+APK 上传到 Supabase Storage（公开 bucket `mold-updates`），经 `cy.thefish.icu/updates/` 反向代理 + CF 边缘缓存加速。传 `-ApkPath` 可指定移动端 APK 路径。
+5. **发布自动更新**（可选，但发版应做）：`powershell -ExecutionPolicy Bypass -File scripts\publish-update.ps1 -Notes "更新说明"`——自动生成 `update.json`/`mobile.json` 并把安装包+签名+清单+APK 上传到 Supabase Storage（公开 bucket `mold-updates`），经 `cy.thefish.icu/updates/` 反向代理 + CF 边缘缓存加速。传 `-ApkPath` 可指定移动端（Flutter APK）路径。
 
 > **自动更新签名**：`src-tauri/updater.key`（Tauri signer 私钥）本地生成、已 gitignore，`build_desktop.ps1` 会自动注入 `TAURI_SIGNING_PRIVATE_KEY` 使安装包带签名。**该私钥一旦泄露需重新生成密钥对并更新所有客户端公钥**。更新源故障时不影响应用正常使用（启动检测静默失败）。
 
 ### 自动更新机制速览
 
 - 桌面端：启动后静默 GET `https://cy.thefish.icu/updates/update.json`（CF 反代 Supabase），发现新版本首次弹大对话框（含更新说明），「稍后」后同版本仅显示顶部小提示条；「设置 → 软件更新」可手动检查。
-- 移动端 APK：「更多 → 关于 → 检查更新」拉 `mobile.json` 比对版本，有新版弹窗引导跳转浏览器下载。
+- 移动端（Flutter APK）：「更多 → 关于 → 检查更新」拉 `mobile.json` 比对版本，有新版弹窗引导跳转浏览器下载。
 - PWA：靠 Service Worker 缓存破冰自动更新，无额外开发。
 
 ---
 
 ## 4. 安卓版（Flutter APK，`mold_mobile/`）
 
-移动端是独立 Flutter 工程（当前 `pubspec.yaml` 版本 0.1.9+4），与 PC 端共用 Supabase 真源，表名/序列映射在 `lib/services/supabase_client.dart`（改动需与 `supabase.rs`、`schema.sql` 三处同步，详见 architecture-and-backup.md §2.1）。
+移动端（Flutter）是独立 Flutter 工程（当前 `pubspec.yaml` 版本 0.1.9+4），与桌面端（Tauri）共用 Supabase 真源，表名/序列映射在 `lib/services/supabase_client.dart`（改动需与 `supabase.rs`、`schema.sql` 三处同步，详见 architecture-and-backup.md §2.1）。
 
 ### 开发调试
 
@@ -178,7 +178,7 @@ powershell -ExecutionPolicy Bypass -File build_apk.ps1 -Target fat  # 含多架�
 
 ---
 
-## 5. PWA 版（Flutter Web + Cloudflare Workers）
+## 5. 移动 Web 端（Flutter PWA + Cloudflare Workers）
 
 PWA 与安卓同源（`mold_mobile`），构建为 Flutter Web 后由 Cloudflare Worker 托管，访问地址 **https://cy.thefish.icu**。
 鉴权模型与 PC 新模式一致：**publishable key + Supabase Auth 固定账号登录**（`authenticated` 角色，受 RLS 约束，
@@ -210,13 +210,13 @@ npx wrangler deploy                                               # 发布主站
 2. `wrangler deploy` 后用无痕窗口打开 cy.thefish.icu（避开旧 Service Worker 缓存）；
 3. 登录 → 各业务表有数据 → 「关于」页构建指纹（版本+git 哈希）为最新。
 
-## 5.5 PC Web 版（Vue + Cloudflare Pages）
+## 5.5 桌面 Web 端 版（Vue + Cloudflare Pages）
 
-PC 端 Vue 应用（`src/`）可构建为生产 Web 版，浏览器直连 Supabase 云端真源（非 mock），与 Tauri 桌面端共用同一套前端代码与业务逻辑：
+桌面 Web 端 Vue 应用（`src/`）可构建为生产桌面 Web 端，浏览器直连 Supabase 云端真源（非 mock），与桌面端（Tauri）共用同一套前端代码与业务逻辑：
 
 - **数据层**：浏览器分支经 `src/api/web/` 用 supabase-js 直连（登录/CRUD/附件/Excel/AI SSE），核心库存计算走 Rust WASM（`core/` 库，失败回退 TS）。
 - **访问地址**：**https://cyweb.thefish.icu**（独立域名，由 Cloudflare Pages 静态托管，不经 Workers 逻辑）。
-- **与 PWA 区别**：PWA（cy.thefish.icu）是 Flutter 移动端 Web 版；PC Web（cyweb.thefish.icu）是 PC Vue 桌面版同款界面。
+- **与移动 Web 端（PWA，cy.thefish.icu）区别**：移动 Web 端（PWA）是 Flutter 移动端 Web 版；桌面 Web 端（cyweb.thefish.icu）是桌面端 Vue 桌面版同款界面。
 
 ### 构建 + 部署
 
@@ -232,11 +232,11 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy-web.ps1   # 构建 dist 
 
 ### 本地调试 / 构建
 
-- 本地起 Web 版：`npm run dev:web`（`--mode web` 注入 `.env.web` 的 Supabase URL + publishable key）；
+- 本地起桌面 Web 端：`npm run dev:web`（`--mode web` 注入 `.env.web` 的 Supabase URL + publishable key）；
 - 仅构建不部署：`npm run build:web`（产物 `dist/`）；
 - 云端配置来源：根目录 `.env.web`（只含 `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY`，**不含账号密码/secret**，gitignore 已忽略）。
 
-### PC Web 改动后的自检顺序
+### 桌面 Web 端 改动后的自检顺序
 
 1. `npm run build:web` 类型检查 + 构建通过；
 2. `npm run dev:web` 本地浏览器验证登录页、业务页数据、库存（WASM）、AI 对话、附件、Excel 导出；

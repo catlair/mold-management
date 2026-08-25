@@ -92,12 +92,16 @@ async function handleLogin() {
   }
   MessagePlugin.success('登录成功')
   // 登录后立即恢复同步：先补推本地未上云改动，再拉取云端最新数据。
-  try {
-    await supabaseApi.retryOutbox()
-    await supabaseApi.pull()
-  } catch {
-    // 云端暂不可用时忽略，本地数据不受影响。
-  }
+  // 后台异步执行、不阻塞跳转——outbox 补推/多表拉取可能耗时几十秒，
+  // 若 await 会卡在登录窗口很久；同步进度由顶部 sync-bar 提示。
+  void (async () => {
+    try {
+      await supabaseApi.retryOutbox()
+      await supabaseApi.pull()
+    } catch {
+      // 云端暂不可用时忽略，本地数据不受影响。
+    }
+  })()
   router.push('/')
 }
 

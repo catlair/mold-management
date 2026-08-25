@@ -70,7 +70,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
   {
     field: 'externalIdRemark',
     label: '客户库存码/外部ID/备注',
-    shortLabel: '客户库存码/外部ID/备注',
+    shortLabel: '外部ID/备注',
     align: 'center',
     width: '16mm',
     format: row => {

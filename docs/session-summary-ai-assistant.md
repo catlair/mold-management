@@ -5,8 +5,8 @@
 
 ## 项目背景
 
-模具管理双端应用：
-- **PC 端**：Tauri + Vue（`src/`、`src-tauri/`）
+模具管理桌面端与移动端应用：
+- **桌面端（Tauri）**：Tauri + Vue（`src/`、`src-tauri/`）
 - **移动端**：Flutter（`mold_mobile/`）
 - **云端真源**：Supabase（`supabase/`）
 - 版本统一为 0.1.8；已部署 schema v2（`set_updated_at()` 触发器 + 增量同步 `updated_at > 水位`）
@@ -34,13 +34,13 @@ AI 模型未输出结构化 `{"changes":[...]}` JSON，执行器根本没被调�
 
 ## 其他已完成的 AI 相关改动
 
-- **双端螺丝级联**：
+- **桌面端与移动端螺丝级联**：
   - `mold_mobile/lib/services/agent_change_executor.dart` 的 `_addScrewSpec`
   - `src-tauri/src/lib.rs` 的 `agent_add_screw_spec` / `agent_update_screw_spec`
   - 按名称查找或创建冲头/牙板并建关联表
 - **`_dedupeChanges`**：过滤螺丝 add 已级联的同名冲头/牙板 add。
 - **`execute` catch 中记 `AppLog.log`**；`AgentChatResult` 增加 `pendingChanges`；移动端 UI 增加待确认变更卡片（`_pendingChangesCard`）。
-- **双端"用户强调了两次"修复**：history 排除本次用户消息（移动端 `_messages.length - 2`；PC 端 `buildHistory()` 末尾 user 消息 `pop()`）。
+- **桌面端与移动端"用户强调了两次"修复**：history 排除本次用户消息（移动端 `_messages.length - 2`；桌面 Web 端 `buildHistory()` 末尾 user 消息 `pop()`）。
 
 ## 冲头搜索修复（已完成）
 
@@ -78,17 +78,17 @@ AI 模型未输出结构化 `{"changes":[...]}` JSON，执行器根本没被调�
 
 ## 螺丝规格关联外显改造（2026-08-18，已完成代码侧）
 
-**业务约定**：螺丝规格关联多个牙板/冲头时，主表 `screw_spec` 只在 `punch`/`die` 字段存「外显的那一个」；完整关联列表存关联表（`punch_screw_rel`/`die_screw_rel`）；外显标记走关联表 `isPrimary` 字段。PC 端列表与打印只显示外显一个，可点击查看全部并设置外显（`showPunchDialog`/`showDieDialog`/`setPunchPrimary`/`setDiePrimary`）。
+**业务约定**：螺丝规格关联多个牙板/冲头时，主表 `screw_spec` 只在 `punch`/`die` 字段存「外显的那一个」；完整关联列表存关联表（`punch_screw_rel`/`die_screw_rel`）；外显标记走关联表 `isPrimary` 字段。桌面端（Tauri）列表与打印只显示外显一个，可点击查看全部并设置外显（`showPunchDialog`/`showDieDialog`/`setPunchPrimary`/`setDiePrimary`）。
 
 **根因**：Rust `agent_add_screw_spec`/`agent_update_screw_spec` 把 AI 给的多个冲头/牙板名用 `"、"` join 后写入主表 `punch`/`die`，违反约定。受影响脏数据 LS0019/LS0022（主表 die 存了多值字符串）。
 
 **改动**：
 1. `src-tauri/src/lib.rs`：两个 agent 函数主表只写 `punch_names[0]`/`die_names[0]`（第一个）；关联表写入时第一个关联标 `isPrimary=true`，其余 false。
-2. `src-tauri/src/lib.rs`：补全缺失的 `dedupe_agent_changes`（过滤同批螺丝级联已创建的同名冲头/牙板 add）——此前该函数被调用但未定义，阻塞 PC 端 cargo 编译。
+2. `src-tauri/src/lib.rs`：补全缺失的 `dedupe_agent_changes`（过滤同批螺丝级联已创建的同名冲头/牙板 add）——此前该函数被调用但未定义，阻塞 桌面端（Tauri） cargo 编译。
 3. `supabase/schema.sql`：`punch_screw_rel`/`die_screw_rel` 增加 `"isPrimary" boolean not null default false`。
 4. `src-tauri/src/excel.rs`：SHEETS 两个关联表加 `("外显", "isPrimary")` 列。
 5. `src/views/ScrewSpec.vue`：`setPunchPrimary`/`setDiePrimary` 改为同时更新关联表 `isPrimary`（选中 true，其余 false）+ 同步主表 `punch`/`die`。
-6. 前端读取兜底（多值取第一个）已按用户要求撤销——PC 端只认 isPrimary，历史多值不兜底。
+6. 前端读取兜底（多值取第一个）已按用户要求撤销——桌面端（Tauri）只认 isPrimary，历史多值不兜底。
 
 **用户决策**：
 - 方案 A（关联表加 isPrimary 字段）+ 最小修复（AI 写入只取第一个）。
@@ -109,7 +109,7 @@ ALTER TABLE public.die_screw_rel ADD COLUMN IF NOT EXISTS "isPrimary" boolean no
 - PWA 端：`agent_config.dart` 加 `provider` 字段 + `AgentPreset.provider` + `viaCfProxy`/`cfProvider` getter；`kAgentPresets` 加「DeepSeek（CF 代理）」「OpenCode Zen（CF 代理）」预设（endpoint 指向 CF 代理，provider 标记上游）；`agent_service.dart` 走代理时带 `X-Provider` 头 + body `provider` 字段，key 始终透传（用户本地填）。
 - `agent_settings_page.dart` 保存配置时带上 provider。
 
-**附件上传（移动端/PWA，存 Supabase）**：
+**附件上传（移动端（APK）/移动 Web 端（PWA），存 Supabase）**：
 - `mold_mobile/lib/services/attachment_service.dart`：上传二进制到 Storage bucket `mold-attachments`（路径 `{screwSpecId}/{attachmentId}`）+ upsert 元数据到 `attachments_meta` 表（字段 id/screwSpecId/displayName/fileName/mimeType/size/relativePath/annotations/sortOrder/createdAt）。API 用 supabase_flutter 2.17.1 的 `storage.from(bucket).upload/download/getPublicUrl`。
 - `detail_sheet.dart` 螺丝详情页：AppBar 加「上传附件」按钮（image_picker 选图），body 加附件卡片（缩略图列表，点看大图，长按删除）。
 - **Supabase 云端已执行**（Management API）：创建 bucket `mold-attachments`（public）；`attachments_meta` 表 RLS policy `att_meta_all_auth`（authenticated 全权）；`storage.objects` policy `att_bucket_upload/delete/select`（限 mold-attachments bucket）。

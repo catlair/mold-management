@@ -2,9 +2,10 @@
 // 支持 CF LLM 代理（X-Provider 头）绕过 CORS。业务数据上下文注入与变更执行对齐桌面端。
 import { getSupabase } from './supabaseClient'
 import { webTableEn, webGetAll } from './crud'
+import { upsertTableRows, deleteTableRow } from './cache'
 
 // CF LLM 代理网关（隐藏 Key + 解决浏览器 CORS），与移动端 kCfLlmProxyBase 一致。
-export const WEB_CF_LLM_PROXY = 'https://mold-llm-proxy.hi-dd7.workers.dev/v1'
+export const WEB_CF_LLM_PROXY = 'https://mold-llm-proxy.thefish.icu/v1'
 
 export interface WebAgentConfig {
   id: string
@@ -28,14 +29,25 @@ export interface WebAgentStreamChunk {
 
 export type WebAgentStreamCb = (chunk: WebAgentStreamChunk) => void
 
-// 会话/配置本地持久化（localStorage）。
+// 会话/配置本地持久化。
+// 含 apiKey 的配置存 sessionStorage（而非 localStorage）：关闭标签页/登出即清除，磁盘不再残留明文 Key（P2-1）。
+// 注：Web 端在 XSS 同 JS 上下文下仍可读 sessionStorage，彻底防护需 CSP；此处消除的是「非 XSS 的本地提取」风险。
 const AGENT_CONFIGS_KEY = 'mold-web-agent-configs'
 const AGENT_CURRENT_KEY = 'mold-web-agent-current'
 const AGENT_SESSIONS_KEY = 'mold-web-agent-sessions'
 
 export function webGetAgentConfigs(): WebAgentConfig[] {
   try {
-    const raw = localStorage.getItem(AGENT_CONFIGS_KEY)
+    let raw = sessionStorage.getItem(AGENT_CONFIGS_KEY)
+    if (raw === null) {
+      // 升级迁移（P2-1）：旧版明文配置曾存 localStorage，迁入 sessionStorage 后清除旧明文。
+      const legacy = localStorage.getItem(AGENT_CONFIGS_KEY)
+      if (legacy !== null) {
+        sessionStorage.setItem(AGENT_CONFIGS_KEY, legacy)
+        localStorage.removeItem(AGENT_CONFIGS_KEY)
+        raw = legacy
+      }
+    }
     return raw ? (JSON.parse(raw) as WebAgentConfig[]) : []
   } catch {
     return []
@@ -43,7 +55,7 @@ export function webGetAgentConfigs(): WebAgentConfig[] {
 }
 
 export function webSaveAgentConfigs(configs: WebAgentConfig[]): void {
-  localStorage.setItem(AGENT_CONFIGS_KEY, JSON.stringify(configs))
+  sessionStorage.setItem(AGENT_CONFIGS_KEY, JSON.stringify(configs))
 }
 
 export function webGetCurrentAgentConfig(): WebAgentConfig | null {
@@ -121,15 +133,19 @@ export async function webBuildBusinessContext(): Promise<string> {
   }
 }
 
-/** 发起 SSE 流式对话。onChunk 接收增量文本，返回完整回答。 */
+/** 发起 SSE 流式对话。onChunk 接收增量文本，返回完整回答。pageContext 为当前页面上下文（来自业务页跳转）。 */
 export async function webAgentStream(
   config: WebAgentConfig,
   messages: WebAgentMessage[],
   onChunk: WebAgentStreamCb,
   signal?: AbortSignal,
+  pageContext?: string,
 ): Promise<string> {
   const context = await webBuildBusinessContext()
-  const system = `${WEB_BUSINESS_RULES}\n\n【当前真实业务数据】\n${context}`
+  let system = `${WEB_BUSINESS_RULES}\n\n【当前真实业务数据】\n${context}`
+  if (pageContext && pageContext.trim()) {
+    system += `\n\n【当前页面上下文（用户正在浏览的业务页面）】\n${pageContext.trim()}`
+  }
 
   const apiMessages = [
     { role: 'system', content: system },
@@ -242,12 +258,15 @@ export async function webApplyAgentChanges(changes: WebAgentChange[]): Promise<n
     try {
       if (change.action === 'add' || change.action === 'update') {
         if (!change.data?.id) continue
-        await getSupabase()
-          .from(en)
-          .upsert({ ...change.data, updated_at: new Date().toISOString() })
+        const row = { ...change.data, updated_at: new Date().toISOString() }
+        await getSupabase().from(en).upsert(row)
+        // 云端成功后写透本地。
+        await upsertTableRows(change.table, [row])
         applied++
       } else if (change.action === 'delete' && change.data?.id) {
         await getSupabase().from(en).delete().eq('id', String(change.data.id))
+        // 云端成功后写透本地。
+        await deleteTableRow(change.table, String(change.data.id))
         applied++
       }
     } catch (e) {

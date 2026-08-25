@@ -194,8 +194,10 @@ pub fn get_all(
     let rows = stmt
         .query_map([], |row| {
             let mut map = HashMap::new();
-            for (index, key) in keys.iter().enumerate() {
-                let value: Option<String> = row.get(index).unwrap_or(None);
+            // 按列名取数：旧库经 ALTER ADD COLUMN 把新增字段追加到表尾，
+            // SELECT * 的列顺序与 SHEETS 定义顺序不一致，按位置取数会导致整列错位。
+            for key in keys.iter() {
+                let value: Option<String> = row.get(*key).unwrap_or(None);
                 map.insert(key.to_string(), value.unwrap_or_default());
             }
             Ok(map)
@@ -234,8 +236,9 @@ pub fn get_by_id(
     let mut rows = stmt
         .query_map(params![id], |row| {
             let mut map = HashMap::new();
-            for (index, key) in keys.iter().enumerate() {
-                let value: Option<String> = row.get(index).unwrap_or(None);
+            // 按列名取数，同上，避免旧库新增字段引起的整列错位。
+            for key in keys.iter() {
+                let value: Option<String> = row.get(*key).unwrap_or(None);
                 map.insert(key.to_string(), value.unwrap_or_default());
             }
             Ok(map)

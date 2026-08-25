@@ -3,7 +3,15 @@
 //! - **Tauri 桌面端**：作为普通 crate 依赖，直接调用（原生性能）。
 //! - **Web 端**：`wasm-bindgen` 导出，编译为 wasm32 供浏览器调用（库存计算等）。
 //!
-//! 目前实现：库存计算（与 `src-tauri/src/excel.rs::calculate_stock_inner` 逻辑对齐）。
+//! 目前实现：库存计算（与 `src-tauri/src/excel.rs::calculate_stock_inner` 逻辑对齐）、
+//! Excel 导出（rust_xlsxwriter，桌面端/Web 端共用同一份生成逻辑）。
+
+/// Excel 导出核心逻辑（列定义 + 工作簿生成 + WASM 导出）。
+pub mod excel_export;
+
+/// Excel 导入解析核心逻辑（calamine 读取 + 工作表识别 + WASM 导出）。
+pub mod excel_import;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -108,7 +116,6 @@ pub fn calculate_stock_json(input_json: &str) -> Result<String, String> {
 // ========== WASM 导出（仅 wasm32 编译时启用） ==========
 #[cfg(target_arch = "wasm32")]
 mod wasm_export {
-    use super::*;
     use wasm_bindgen::prelude::*;
 
     /// Web 端调用入口：输入 JSON，输出 JSON 数组字符串。

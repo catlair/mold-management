@@ -160,26 +160,36 @@ const syncBar = ref<{ visible: boolean; status: 'syncing' | 'done' | 'skipped' |
 })
 let syncHideTimer: ReturnType<typeof setTimeout> | null = null
 let unlistenSync: UnlistenFn | null = null
+// Web 分支：监听 sync.ts 广播的自定义事件（mold:sync-status），复用同一 sync-bar。
+const onWebSyncStatus = ((e: Event) => {
+  const detail = (e as CustomEvent).detail as { status?: string; message?: string } | undefined
+  applySyncStatus(detail?.status ?? 'error', detail?.message ?? '')
+}) as EventListener
+
+function applySyncStatus(status: string, message: string) {
+  if (syncHideTimer) {
+    clearTimeout(syncHideTimer)
+    syncHideTimer = null
+  }
+  if (status === 'syncing') {
+    syncBar.value = { visible: true, status: 'syncing', message: message || '正在从云端同步数据…' }
+  } else if (status === 'done') {
+    // 成功：保留 2.5 秒再淡出，让用户看到「已同步」反馈。
+    syncBar.value = { visible: true, status: 'done', message: message || '已从云端同步数据' }
+    syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 2500)
+  } else {
+    // skipped / error：保留 4 秒再淡出，避免一闪而过看不清。
+    syncBar.value = { visible: true, status: status as any, message: message || '同步未完成' }
+    syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 4000)
+  }
+}
 
 async function setupSyncListener() {
+  // Web 分支：监听 sync.ts 广播的 mold:sync-status。
+  window.addEventListener('mold:sync-status', onWebSyncStatus)
   try {
     unlistenSync = await listen<{ status: string; message: string }>('sync-status', (event) => {
-      const { status, message } = event.payload
-      if (syncHideTimer) {
-        clearTimeout(syncHideTimer)
-        syncHideTimer = null
-      }
-      if (status === 'syncing') {
-        syncBar.value = { visible: true, status: 'syncing', message: message || '正在从云端同步数据…' }
-      } else if (status === 'done') {
-        // 成功：保留 2.5 秒再淡出，让用户看到「已同步」反馈。
-        syncBar.value = { visible: true, status: 'done', message: message || '已从云端同步数据' }
-        syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 2500)
-      } else {
-        // skipped / error：保留 4 秒再淡出，避免一闪而过看不清。
-        syncBar.value = { visible: true, status: status as any, message: message || '同步未完成' }
-        syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 4000)
-      }
+      applySyncStatus(event.payload.status, event.payload.message)
     })
   } catch {
     // Web 环境下无 Tauri 事件，静默忽略。
@@ -189,6 +199,7 @@ async function setupSyncListener() {
 onMounted(setupSyncListener)
 onBeforeUnmount(() => {
   if (syncHideTimer) clearTimeout(syncHideTimer)
+  window.removeEventListener('mold:sync-status', onWebSyncStatus)
   unlistenSync?.()
 })
 

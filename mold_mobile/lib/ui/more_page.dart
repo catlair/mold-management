@@ -12,7 +12,14 @@ import '../services/error_log.dart';
 import '../services/pwa_install_service.dart';
 import '../services/supabase_config.dart';
 import '../services/sync_service.dart';
-import '../services/update_check_service.dart';
+import '../services/update_check_service.dart'
+    show
+        fetchApkDownload,
+        ApkDownloadInfo,
+        fetchExeDownload,
+        ExeDownloadInfo,
+        fetchLatestUpdate,
+        compareVersions;
 import 'login_page.dart';
 import '../main.dart' show HomeShell;
 import 'supabase_settings_page.dart';
@@ -35,6 +42,10 @@ class _MorePageState extends State<MorePage> {
   bool _supabaseConfigured = false;
   bool _canInstallPwa = false;
   bool _checkingUpdate = false;
+  ApkDownloadInfo? _apkDownload;
+  bool _loadingApk = false;
+  ExeDownloadInfo? _exeDownload;
+  bool _loadingExe = false;
 
   @override
   void initState() {
@@ -59,6 +70,34 @@ class _MorePageState extends State<MorePage> {
     // 全平台（APK/PWA）云端配置经构建注入（anon key + 员工登录），视为已配置。
     setState(() {
       _supabaseConfigured = supabaseConfigured;
+    });
+    // 登录后拉取移动端最新 APK 下载信息（「获取安装包」入口）。
+    if (AuthService.instance.isLoggedIn) {
+      _loadApkDownload();
+      if (kIsWeb) _loadExeDownload();
+    }
+  }
+
+  /// 拉取移动端最新 APK 下载直链（登录后）。失败静默（入口隐藏）。
+  Future<void> _loadApkDownload() async {
+    if (_loadingApk) return;
+    setState(() => _loadingApk = true);
+    final info = await fetchApkDownload();
+    if (!mounted) return;
+    setState(() {
+      _apkDownload = info;
+      _loadingApk = false;
+    });
+  }
+
+  Future<void> _loadExeDownload() async {
+    if (_loadingExe) return;
+    setState(() => _loadingExe = true);
+    final info = await fetchExeDownload();
+    if (!mounted) return;
+    setState(() {
+      _exeDownload = info;
+      _loadingExe = false;
     });
   }
 
@@ -322,6 +361,64 @@ class _MorePageState extends State<MorePage> {
             ),
           ),
           const SizedBox(height: 16),
+          // 获取安装包：登录后展示移动端 APK 下载入口（保留原「检查更新」不动）。
+          if (AuthService.instance.isLoggedIn) ...[
+            _section('获取安装包'),
+            Card(
+              child: Column(
+                children: [
+                  if (kIsWeb) ...[
+                    ListTile(
+                      leading: Icon(Icons.computer_outlined, color: kPrimary),
+                      title: Text('桌面端安装包',
+                          style:
+                              TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                      subtitle: _exeDownload == null
+                          ? Text(
+                              _loadingExe ? '正在获取最新版本…' : '暂无可下载的安装包',
+                              style: TextStyle(color: kTextDim, fontSize: 12))
+                          : Text(
+                              '最新 v${_exeDownload!.version} · 点击下载 Windows 客户端',
+                              style: TextStyle(color: kTextDim, fontSize: 12)),
+                      trailing: _exeDownload == null
+                          ? null
+                          : Icon(Icons.download_rounded, color: kPrimary, size: 20),
+                      onTap: _exeDownload == null
+                          ? null
+                          : () async {
+                              await launchUrl(Uri.parse(_exeDownload!.exeUrl),
+                                  mode: LaunchMode.externalApplication);
+                            },
+                    ),
+                    _divider(),
+                  ],
+                  ListTile(
+                    leading: Icon(Icons.android_outlined, color: kPrimary),
+                    title: Text('移动端安装包',
+                        style:
+                            TextStyle(color: kText, fontWeight: FontWeight.w500)),
+                    subtitle: _apkDownload == null
+                        ? Text(
+                            _loadingApk ? '正在获取最新版本…' : '暂无可下载的安装包',
+                            style: TextStyle(color: kTextDim, fontSize: 12))
+                        : Text(
+                            '最新 v${_apkDownload!.version} · 点击下载 APK',
+                            style: TextStyle(color: kTextDim, fontSize: 12)),
+                    trailing: _apkDownload == null
+                        ? null
+                        : Icon(Icons.download_rounded, color: kPrimary, size: 20),
+                    onTap: _apkDownload == null
+                        ? null
+                        : () async {
+                            await launchUrl(Uri.parse(_apkDownload!.apkUrl),
+                                mode: LaunchMode.externalApplication);
+                          },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           _section('关于'),
           Card(
             child: Padding(

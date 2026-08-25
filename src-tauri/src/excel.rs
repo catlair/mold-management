@@ -8,6 +8,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
+// 全量业务表导出列定义（单一真源在 core/excel_export.rs，与 Web WASM 共用，
+// 保证两端导出的 Excel 表头/顺序完全一致）。
+pub use mold_core::excel_export::SHEETS;
+// Excel 导入识别结果（单一真源在 core/excel_import.rs，与 Web WASM 共用）。
+pub use mold_core::excel_import::ExcelSheetInfo;
+
 /// 包装箱标签输入（一行 = 一组标签数据，每组在 A4 上排 2 个）
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct BoxLabelInput {
@@ -49,334 +55,7 @@ fn lock_excel() -> Result<MutexGuard<'static, ()>, String> {
         .map_err(|error| format!("获取数据文件访问锁失败: {}", error))
 }
 
-pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
-    (
-        "螺丝规格表",
-        &[
-            ("内部ID", "id"),
-            ("客户名", "customer"),
-            ("外部ID", "externalId"),
-            ("客户库存码", "customerInventoryCode"),
-            ("螺丝名称", "name"),
-            ("螺丝头型", "headType"),
-            ("冲头", "punch"),
-            ("牙型", "threadType"),
-            ("牙板", "die"),
-            ("头/垫片大小", "headSize"),
-            ("头高", "headHeight"),
-            ("长度", "length"),
-            ("牙径", "threadDiameter"),
-            ("光钉长度", "shankLength"),
-            ("线材", "wireMaterial"),
-            ("电镀", "plating"),
-            ("其他备注", "remark"),
-        ],
-    ),
-    (
-        "冲头信息表",
-        &[
-            ("内部ID", "id"),
-            ("名称", "name"),
-            ("规格", "spec"),
-            ("材质", "material"),
-            ("安全库存", "safetyStock"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "冲头入库记录",
-        &[
-            ("入库ID", "id"),
-            ("冲头ID", "punchId"),
-            ("入库数量", "quantity"),
-            ("入库时间", "orderDate"),
-            ("到货状态", "status"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "冲头领用记录",
-        &[
-            ("领用ID", "id"),
-            ("冲头ID", "punchId"),
-            ("领用人", "user"),
-            ("领用数量", "quantity"),
-            ("领用时间", "useDate"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "冲头-螺丝规格关联",
-        &[
-            ("关联ID", "id"),
-            ("冲头ID", "punchId"),
-            ("螺丝规格ID", "screwSpecId"),
-            ("备注", "remark"),
-            ("外显", "isPrimary"),
-        ],
-    ),
-    (
-        "冲头库存汇总",
-        &[
-            ("冲头ID", "punchId"),
-            ("名称", "name"),
-            ("当前库存", "currentStock"),
-            ("安全库存", "safetyStock"),
-            ("库存状态", "status"),
-        ],
-    ),
-    (
-        "牙板信息表",
-        &[
-            ("内部ID", "id"),
-            ("名称", "name"),
-            ("机型", "machineType"),
-            ("线径", "wireDiameter"),
-            ("安全库存", "safetyStock"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "牙板入库记录",
-        &[
-            ("入库ID", "id"),
-            ("牙板ID", "dieId"),
-            ("入库数量", "quantity"),
-            ("入库时间", "orderDate"),
-            ("到货状态", "status"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "牙板领用记录",
-        &[
-            ("领用ID", "id"),
-            ("牙板ID", "dieId"),
-            ("领用人", "user"),
-            ("领用数量", "quantity"),
-            ("领用时间", "useDate"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "牙板-螺丝规格关联",
-        &[
-            ("关联ID", "id"),
-            ("牙板ID", "dieId"),
-            ("螺丝规格ID", "screwSpecId"),
-            ("备注", "remark"),
-            ("外显", "isPrimary"),
-        ],
-    ),
-    (
-        "牙板库存汇总",
-        &[
-            ("牙板ID", "dieId"),
-            ("名称", "name"),
-            ("当前库存", "currentStock"),
-            ("安全库存", "safetyStock"),
-            ("库存状态", "status"),
-        ],
-    ),
-    (
-        "皮带信息表",
-        &[
-            ("内部ID", "id"),
-            ("名称", "name"),
-            ("适用机器", "machine"),
-            ("安全库存", "safetyStock"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "皮带入库记录",
-        &[
-            ("入库ID", "id"),
-            ("皮带ID", "beltId"),
-            ("入库数量", "quantity"),
-            ("入库时间", "orderDate"),
-            ("到货状态", "status"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "皮带使用记录",
-        &[
-            ("使用ID", "id"),
-            ("皮带ID", "beltId"),
-            ("使用人", "user"),
-            ("使用数量", "quantity"),
-            ("使用时间", "useDate"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "皮带库存汇总",
-        &[
-            ("皮带ID", "beltId"),
-            ("名称", "name"),
-            ("当前库存", "currentStock"),
-            ("安全库存", "safetyStock"),
-            ("库存状态", "status"),
-        ],
-    ),
-    (
-        "主模具信息表",
-        &[
-            ("内部ID", "id"),
-            ("名称", "name"),
-            ("孔径", "holeDiameter"),
-            ("对应线材", "wireMaterial"),
-            ("安全库存", "safetyStock"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "主模具入库记录",
-        &[
-            ("入库ID", "id"),
-            ("主模具ID", "mainMoldId"),
-            ("入库数量", "quantity"),
-            ("入库时间", "orderDate"),
-            ("到货状态", "status"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "主模具使用记录",
-        &[
-            ("使用ID", "id"),
-            ("主模具ID", "mainMoldId"),
-            ("使用人", "user"),
-            ("使用数量", "quantity"),
-            ("使用时间", "useDate"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "主模具-线材关联",
-        &[
-            ("关联ID", "id"),
-            ("主模具ID", "mainMoldId"),
-            ("线材规格", "wireMaterial"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "主模具库存汇总",
-        &[
-            ("主模具ID", "mainMoldId"),
-            ("名称", "name"),
-            ("当前库存", "currentStock"),
-            ("安全库存", "safetyStock"),
-            ("库存状态", "status"),
-        ],
-    ),
-    (
-        "剪刀信息表",
-        &[
-            ("内部ID", "id"),
-            ("名称", "name"),
-            ("口径", "diameter"),
-            ("对应线材", "wireMaterial"),
-            ("安全库存", "safetyStock"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "剪刀入库记录",
-        &[
-            ("入库ID", "id"),
-            ("剪刀ID", "scissorId"),
-            ("入库数量", "quantity"),
-            ("入库时间", "orderDate"),
-            ("到货状态", "status"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "剪刀使用记录",
-        &[
-            ("使用ID", "id"),
-            ("剪刀ID", "scissorId"),
-            ("使用人", "user"),
-            ("使用数量", "quantity"),
-            ("使用时间", "useDate"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "剪刀-线材关联",
-        &[
-            ("关联ID", "id"),
-            ("剪刀ID", "scissorId"),
-            ("线材规格", "wireMaterial"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "剪刀库存汇总",
-        &[
-            ("剪刀ID", "scissorId"),
-            ("名称", "name"),
-            ("当前库存", "currentStock"),
-            ("安全库存", "safetyStock"),
-            ("库存状态", "status"),
-        ],
-    ),
-    (
-        "上冲信息表",
-        &[
-            ("内部ID", "id"),
-            ("名称", "name"),
-            ("口径", "diameter"),
-            ("对应线材", "wireMaterial"),
-            ("安全库存", "safetyStock"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "上冲入库记录",
-        &[
-            ("入库ID", "id"),
-            ("上冲ID", "upperPunchId"),
-            ("入库数量", "quantity"),
-            ("入库时间", "orderDate"),
-            ("到货状态", "status"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "上冲使用记录",
-        &[
-            ("使用ID", "id"),
-            ("上冲ID", "upperPunchId"),
-            ("使用人", "user"),
-            ("使用数量", "quantity"),
-            ("使用时间", "useDate"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "上冲-线材关联",
-        &[
-            ("关联ID", "id"),
-            ("上冲ID", "upperPunchId"),
-            ("线材规格", "wireMaterial"),
-            ("备注", "remark"),
-        ],
-    ),
-    (
-        "上冲库存汇总",
-        &[
-            ("上冲ID", "upperPunchId"),
-            ("名称", "name"),
-            ("当前库存", "currentStock"),
-            ("安全库存", "safetyStock"),
-            ("库存状态", "status"),
-        ],
-    ),
-];
+
 
 fn get_column_keys(sheet_name: &str) -> Vec<&'static str> {
     for &(name, cols) in SHEETS {
@@ -505,175 +184,19 @@ pub fn read_xlsx_all(
     Ok(items)
 }
 
-/// Excel 导入识别结果：每个可识别工作表对应哪个业务表，以及行数与来源方式。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExcelSheetInfo {
-    /// Excel 中的原始工作表名
-    pub name: String,
-    /// 识别到的系统业务表名
-    pub table: String,
-    /// 是否通过表头特征识别（表名不匹配时）
-    pub matched_by_header: bool,
-    /// 数据行数（不含表头）
-    pub row_count: i64,
-    /// 是否为系统自动计算的库存汇总表（导入时忽略）
-    pub system_calculated: bool,
-}
-
-fn trimmed_sheet_name(name: &str) -> String {
-    name.trim().trim_matches('\u{3000}').trim().to_string()
-}
-
-/// 按表头特征匹配业务表：返回 (SHEETS 索引, 匹配列数)，歧义时返回 None。
-fn match_table_by_header(header: &[String]) -> Option<(usize, usize)> {
-    let mut best: Option<(usize, usize)> = None;
-    for (idx, &(_, columns)) in SHEETS.iter().enumerate() {
-        let matched = columns
-            .iter()
-            .filter(|(header_name, _)| {
-                header
-                    .iter()
-                    .any(|cell| trimmed_sheet_name(cell) == *header_name)
-            })
-            .count();
-        let threshold = (columns.len() / 2).max(2);
-        if matched >= threshold {
-            let is_better = match best {
-                Some((_, current)) => matched > current,
-                None => true,
-            };
-            if is_better {
-                best = Some((idx, matched));
-            }
-        }
-    }
-    let (best_idx, best_count) = best?;
-    // 唯一性：不存在第二个表达到相同匹配数
-    let mut tied = 0;
-    for (idx, &(_, columns)) in SHEETS.iter().enumerate() {
-        let matched = columns
-            .iter()
-            .filter(|(header_name, _)| {
-                header
-                    .iter()
-                    .any(|cell| trimmed_sheet_name(cell) == *header_name)
-            })
-            .count();
-        if idx != best_idx && matched == best_count {
-            tied += 1;
-        }
-    }
-    if tied > 0 {
-        return None;
-    }
-    Some((best_idx, best_count))
-}
-
 /// 列出 Excel 文件中可识别的业务表（名称匹配优先，否则按表头特征识别）。
+/// 解析统一走 mold_core::excel_import（与 Web WASM 同一份逻辑）。
 pub fn list_excel_sheets(xlsx_path: &str) -> Result<Vec<ExcelSheetInfo>, String> {
     if !Path::new(xlsx_path).is_file() {
         return Err("所选文件不存在".to_string());
     }
-    let mut workbook = open_workbook_auto(xlsx_path)
-        .map_err(|e| format!("打开 Excel 文件失败「{}」: {}", xlsx_path, e))?;
-    let names = workbook.sheet_names().to_vec();
-    let mut result = Vec::new();
-    for name in names {
-        let range = match workbook.worksheet_range(&name) {
-            Ok(range) => range,
-            Err(_) => continue,
-        };
-        let header: Vec<String> = range
-            .rows()
-            .next()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| trimmed_sheet_name(&cell_to_string(cell)))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let data_rows = range.rows().count().saturating_sub(1) as i64;
-
-        // 1) 名称精确匹配（容错首尾空格）
-        let table = SHEETS
-            .iter()
-            .find(|(sheet, _)| trimmed_sheet_name(&name) == **sheet)
-            .map(|(sheet, _)| sheet.to_string());
-
-        let (table, matched_by_header) = match table {
-            Some(table) => (table, false),
-            None => match match_table_by_header(&header) {
-                Some((idx, _)) => (SHEETS[idx].0.to_string(), true),
-                None => continue, // 名称与表头都无法识别，忽略
-            },
-        };
-
-        result.push(ExcelSheetInfo {
-            name,
-            table: table.clone(),
-            matched_by_header,
-            row_count: data_rows,
-            system_calculated: table.ends_with("库存汇总"),
-        });
-    }
-    if result.is_empty() {
-        return Err("Excel 文件中没有可识别的业务表".to_string());
-    }
-    Ok(result)
-}
-
-/// 按表头映射读取指定工作表的数据（列顺序无关，缺列安全，多余列忽略）。
-fn read_xlsx_sheet_mapped(
-    xlsx_path: &str,
-    excel_sheet: &str,
-    table_name: &str,
-) -> Result<Vec<HashMap<String, String>>, String> {
-    let mut workbook = open_workbook_auto(xlsx_path)
-        .map_err(|e| format!("打开 Excel 文件失败「{}」: {}", xlsx_path, e))?;
-    let range = workbook
-        .worksheet_range(excel_sheet)
-        .map_err(|e| format!("读取工作表「{}」失败: {}", excel_sheet, e))?;
-    let columns = SHEETS
-        .iter()
-        .find(|(name, _)| *name == table_name)
-        .map(|(_, columns)| columns)
-        .ok_or_else(|| format!("未知业务表「{}」", table_name))?;
-    let mut col_index: HashMap<String, usize> = HashMap::new();
-    if let Some(header_row) = range.rows().next() {
-        for (col_idx, cell) in header_row.iter().enumerate() {
-            let header = trimmed_sheet_name(&cell_to_string(cell));
-            if let Some(&(_, key)) = columns
-                .iter()
-                .find(|(header_name, _)| header == *header_name)
-            {
-                col_index.insert(key.to_string(), col_idx);
-            }
-        }
-    }
-    if col_index.is_empty() {
-        return Err(format!(
-            "工作表「{}」的表头与「{}」定义不匹配，无法导入",
-            excel_sheet, table_name
-        ));
-    }
-    let mut items = Vec::new();
-    for (row_idx, row) in range.rows().enumerate() {
-        if row_idx == 0 {
-            continue;
-        }
-        let mut item = HashMap::new();
-        for (key, col_idx) in &col_index {
-            if let Some(cell) = row.get(*col_idx) {
-                item.insert(key.clone(), normalize_value(cell_to_string(cell)));
-            }
-        }
-        items.push(item);
-    }
-    Ok(items)
+    let bytes = std::fs::read(xlsx_path)
+        .map_err(|e| format!("读取 Excel 文件失败「{}」: {}", xlsx_path, e))?;
+    mold_core::excel_import::list_excel_sheets_from_bytes(&bytes)
 }
 
 /// 从 Excel 文件导入选中的工作表（按表头映射，事务内整表替换）。
+/// 解析统一走 mold_core::excel_import（与 Web WASM 同一份逻辑），此处仅落地到本地 SQLite。
 /// selections 为 (Excel 工作表名, 目标业务表名)；库存汇总表一律忽略。
 pub fn import_sheets_from_xlsx(
     file_path: &str,
@@ -681,17 +204,16 @@ pub fn import_sheets_from_xlsx(
     selections: &[(String, String)],
 ) -> Result<HashMap<String, i64>, String> {
     let _guard = lock_excel()?;
+    let bytes = std::fs::read(xlsx_path)
+        .map_err(|e| format!("读取 Excel 文件失败「{}」: {}", xlsx_path, e))?;
+    let parsed = mold_core::excel_import::parse_import_from_bytes(&bytes, selections)?;
     let mut conn = db::connect(file_path)?;
     let mut stats = HashMap::new();
     let tx = conn
         .transaction()
         .map_err(|e| format!("开启事务失败: {}", e))?;
-    for (excel_sheet, table) in selections {
-        if table.ends_with("库存汇总") {
-            continue; // 系统计算表，忽略导入
-        }
-        let rows = read_xlsx_sheet_mapped(xlsx_path, excel_sheet, table)?;
-        db::replace_all_in_tx(&tx, table, &rows)?;
+    for (table, rows) in &parsed {
+        db::replace_all_in_tx(&tx, table, rows)?;
         stats.insert(table.clone(), rows.len() as i64);
     }
     tx.commit().map_err(|e| format!("提交导入失败: {}", e))?;
@@ -793,57 +315,7 @@ fn field<'a>(record: &'a HashMap<String, String>, key: &str) -> &'a str {
     record.get(key).map(String::as_str).unwrap_or("")
 }
 
-/// 全写 → 简写：JMR M30 → 30R, JMR M30 特 → 30R特, JMP M40-5 → 40P-5,
-/// JMT M60 D=14.5 → 60T D=14.5。无法识别的名称返回原样（与前端 punchName.ts toShortCode 对齐）。
-/// 头型字母跟随输入大小写（字母本身有业务含义）。
-fn to_short_code(full_name: &str) -> String {
-    let raw = full_name.trim();
-    let chars: Vec<char> = raw.chars().collect();
-    if chars.len() < 2 {
-        return raw.to_string();
-    }
-    // 定位「头型字母 M 数字」：前 2 个字符必须是 "JM"(大小写均可)，
-    // 第 3 个字符是头型字母，其后为空格 + M + 数字。
-    if chars.len() < 4 || !matches!(chars[0], 'J' | 'j') || !matches!(chars[1], 'M' | 'm') {
-        return raw.to_string();
-    }
-    let letter = chars[2];
-    if !matches!(letter, 'P' | 'B' | 'T' | 'F' | 'X' | 'R' | 'p' | 'b' | 't' | 'f' | 'x' | 'r') {
-        return raw.to_string();
-    }
-    // chars[3] 应为空格（或直接 M），其后 M + 数字
-    let mut idx = 3usize;
-    if idx < chars.len() && chars[idx].is_whitespace() {
-        idx += 1;
-    }
-    if idx >= chars.len() || !matches!(chars[idx], 'M' | 'm') {
-        return raw.to_string();
-    }
-    idx += 1;
-    if idx >= chars.len() || !chars[idx].is_ascii_digit() {
-        return raw.to_string();
-    }
-    let num_start = idx;
-    while idx < chars.len() && chars[idx].is_ascii_digit() {
-        idx += 1;
-    }
-    let num: String = chars[num_start..idx].iter().collect();
-    let tail: String = chars[idx..].iter().collect();
-    let tail_trimmed = tail.trim();
-    let head = format!("{}{}", num, letter.to_uppercase());
-    if tail_trimmed.is_empty() {
-        return head;
-    }
-    if tail_trimmed == "特" {
-        return format!("{}特", head);
-    }
-    // 规格后缀（-5 等）连写；属性（D=14.5 等）空格分隔
-    if tail_trimmed.starts_with('-') || tail_trimmed.starts_with('×') || tail_trimmed.starts_with('x') || tail_trimmed.starts_with('*') {
-        format!("{}{}", head, tail_trimmed)
-    } else {
-        format!("{} {}", head, tail_trimmed)
-    }
-}
+
 
 pub fn business_unique_key(sheet_name: &str, record: &HashMap<String, String>) -> Option<String> {
     match sheet_name {
@@ -971,11 +443,14 @@ fn add_row_inner(
         &format!("新增 {}：{}", sheet_name, record_display_name(&result)),
     );
     tx.commit().map_err(|e| format!("提交新增事务失败: {}", e))?;
-    // Supabase 双写：云端不可用时写入 outbox 待重试（本地已原子写入成功）。
-    if let Err(e) = crate::supabase::push_change(sheet_name, "add", &result, &record_id) {
-        eprintln!("Supabase 推送新增失败(「{}」): {}", sheet_name, e);
-        crate::outbox::enqueue(&conn, sheet_name, "add", &result, &record_id, &e);
-    }
+    // Supabase 双写：后台异步推送（不阻塞本地写；失败自动入 outbox 待重试）。
+    crate::supabase::push_change_async(
+        file_path.to_string(),
+        sheet_name.to_string(),
+        "add".to_string(),
+        result.clone(),
+        record_id,
+    );
     Ok(result)
 }
 
@@ -1046,11 +521,14 @@ fn update_row_inner(
     };
     let _ = log::log_operation(&tx, sheet_name, "update", id, &summary);
     tx.commit().map_err(|e| format!("提交更新事务失败: {}", e))?;
-    // Supabase 双写推送更新。
-    if let Err(e) = crate::supabase::push_change(sheet_name, "update", &candidate, id) {
-        eprintln!("Supabase 推送更新失败(「{}」): {}", sheet_name, e);
-        crate::outbox::enqueue(&conn, sheet_name, "update", &candidate, id, &e);
-    }
+    // Supabase 双写：后台异步推送（不阻塞本地写；失败自动入 outbox 待重试）。
+    crate::supabase::push_change_async(
+        file_path.to_string(),
+        sheet_name.to_string(),
+        "update".to_string(),
+        candidate.clone(),
+        id.to_string(),
+    );
     Ok(candidate)
 }
 
@@ -1078,11 +556,60 @@ pub fn delete_row(file_path: &str, sheet_name: &str, id: &str) -> Result<bool, S
     }
     tx.commit().map_err(|e| format!("提交删除事务失败: {}", e))?;
     if deleted {
-        // Supabase 双写推送删除。
-        if let Err(e) = crate::supabase::push_change(sheet_name, "delete", &HashMap::new(), id) {
-            eprintln!("Supabase 推送删除失败(「{}」): {}", sheet_name, e);
-            crate::outbox::enqueue(&conn, sheet_name, "delete", &HashMap::new(), id, &e);
-        }
+        // Supabase 双写：后台异步推送删除（不阻塞本地；失败自动入 outbox 待重试）。
+        crate::supabase::push_change_async(
+            file_path.to_string(),
+            sheet_name.to_string(),
+            "delete".to_string(),
+            HashMap::new(),
+            id.to_string(),
+        );
+    }
+    Ok(deleted)
+}
+
+/// 按列值级联删除多行（用于主记录删除时清理关联表孤儿行）。
+/// 与 delete_row 一致：删除前先查匹配行，对每行推送云端删除 + 记录操作日志，再执行删除。
+pub fn delete_rows_where(
+    file_path: &str,
+    sheet_name: &str,
+    column: &str,
+    value: &str,
+) -> Result<usize, String> {
+    let _guard = lock_excel()?;
+    let mut conn = db::connect(file_path)?;
+    let rows = db::get_all(&conn, sheet_name)?
+        .into_iter()
+        .filter(|r| r.get(column).map(|v| v == value).unwrap_or(false))
+        .collect::<Vec<_>>();
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启写入事务失败: {}", e))?;
+    for row in &rows {
+        let rid = row.get("id").cloned().unwrap_or_default();
+        let _ = log::log_operation(
+            &tx,
+            sheet_name,
+            "delete",
+            &rid,
+            &format!("级联删除 {}（{} = {}）", sheet_name, column, value),
+        );
+    }
+    let deleted = db::delete_where(&tx, sheet_name, column, value)?;
+    tx.commit().map_err(|e| format!("提交级联删除事务失败: {}", e))?;
+    for row in &rows {
+        let rid = row.get("id").cloned().unwrap_or_default();
+        // 后台异步推送删除（不阻塞本地；失败自动入 outbox 待重试）。
+        crate::supabase::push_change_async(
+            file_path.to_string(),
+            sheet_name.to_string(),
+            "delete".to_string(),
+            HashMap::new(),
+            rid,
+        );
     }
     Ok(deleted)
 }
@@ -1147,132 +674,27 @@ pub const EXPORT_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 /// 生成单个分组的 Excel 文件内容（该组全部业务表写入一个工作簿）。
+/// 生成逻辑统一在 `mold_core::excel_export`（与 Web WASM 同一份代码），
+/// 此处仅负责从本地 SQLite 读取各表行数据后转交 core 生成。
 pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u8>, String> {
     let _guard = lock_excel()?;
     let conn = db::connect(file_path)?;
-    let mut workbook = Workbook::new();
-    // 表头样式：深蓝底 + 白色加粗 + 居中 + 细边框
-    let header_format = Format::new()
-        .set_bold()
-        .set_font_color(rust_xlsxwriter::Color::White)
-        .set_background_color(rust_xlsxwriter::Color::RGB(0x2F5B9E))
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xB8C7E0));
-    // 数据样式：居中 + 垂直居中 + 细边框；长文本自动换行
-    let data_format = Format::new()
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_text_wrap()
-        .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xD0D8E8));
-    // 交替行样式：浅蓝底色（比白色明显一些，肉眼可辨）
-    let alt_format = Format::new()
-        .set_align(FormatAlign::Center)
-        .set_align(FormatAlign::VerticalCenter)
-        .set_text_wrap()
-        .set_border(FormatBorder::Thin)
-        .set_border_color(rust_xlsxwriter::Color::RGB(0xD0D8E8))
-        .set_background_color(rust_xlsxwriter::Color::RGB(0xDEEBF7));
-    for &sheet_name in group_sheets {
-        let Some((_, cols)) = SHEETS.iter().find(|(name, _)| *name == sheet_name) else {
-            continue;
-        };
-        let sheet = workbook
-            .add_worksheet()
-            .set_name(sheet_name)
-            .map_err(|e| e.to_string())?;
-        // 写入表头
-        for (i, &(header, _)) in cols.iter().enumerate() {
-            sheet
-                .write_string_with_format(0, i as u16, header, &header_format)
-                .map_err(|e| e.to_string())?;
-        }
-        // 表头行高
-        sheet.set_row_height(0, 22).map_err(|e| e.to_string())?;
-        let rows = db::get_all(&conn, sheet_name)?;
-        // 螺丝规格表：冲头列导出 = 简写 + 全部关联冲头 + 规格（真源=关联表，主表 punch 仅存「无/空」）。
-        // 需求：JMP M45（spec=14*25）+ JMP M45（spec=18*18）→ "45P 14*25、45P 18*18"。
-        let punch_export_map: std::collections::HashMap<String, String> = if sheet_name == "螺丝规格表" {
-            let punches = db::get_all(&conn, "冲头信息表")?;
-            let rels = db::get_all(&conn, "冲头-螺丝规格关联")?;
-            let punch_by_id: std::collections::HashMap<&str, &HashMap<String, String>> =
-                punches.iter().map(|p| (field(p, "id"), p)).collect();
-            let mut spec_ids: Vec<&str> = rels.iter().map(|r| field(r, "screwSpecId")).collect();
-            spec_ids.sort();
-            spec_ids.dedup();
-            let mut map = std::collections::HashMap::new();
-            for sid in spec_ids {
-                let mut parts: Vec<String> = Vec::new();
-                for rel in rels.iter() {
-                    if field(rel, "screwSpecId") != sid {
-                        continue;
-                    }
-                    let pid = field(rel, "punchId");
-                    if let Some(punch) = punch_by_id.get(pid) {
-                        let name = field(punch, "name");
-                        let spec = field(punch, "spec");
-                        let mut seg = to_short_code(name);
-                        if !spec.trim().is_empty() {
-                            seg.push(' ');
-                            seg.push_str(spec.trim());
-                        }
-                        if !seg.is_empty() {
-                            parts.push(seg);
-                        }
-                    }
-                }
-                if !parts.is_empty() {
-                    map.insert(sid.to_string(), parts.join("、"));
-                }
-            }
-            map
-        } else {
-            std::collections::HashMap::new()
-        };
-        // 先写数据，再按内容自适应列宽
-        let mut col_widths: Vec<u16> = cols
-            .iter()
-            .map(|(header, _)| header.chars().count() as u16 + 2)
-            .collect();
-        for (row_idx, row) in rows.iter().enumerate() {
-            let fmt = if row_idx % 2 == 1 { &alt_format } else { &data_format };
-            for (col_idx, &(_, key)) in cols.iter().enumerate() {
-                // 螺丝规格表冲头列：用关联表计算的「简写+全部+规格」覆盖主表 punch。
-                let value = if sheet_name == "螺丝规格表" && key == "punch" {
-                    punch_export_map
-                        .get(field(row, "id"))
-                        .map(String::as_str)
-                        .unwrap_or("")
-                } else {
-                    row.get(key).map(String::as_str).unwrap_or("")
-                };
-                sheet
-                    .write_string_with_format((row_idx + 1) as u32, col_idx as u16, value, fmt)
-                    .map_err(|e| e.to_string())?;
-                // 按字符数（中文按 2 计）估算列宽，限制在 8~40
-                let width = (value.chars().count() as u16)
-                    .saturating_add(value.chars().filter(|c| !c.is_ascii()).count() as u16)
-                    .min(40)
-                    .max(8);
-                if width > col_widths[col_idx] {
-                    col_widths[col_idx] = width;
-                }
-            }
-        }
-        for (i, width) in col_widths.iter().enumerate() {
-            sheet
-                .set_column_width(i as u16, *width)
-                .map_err(|e| e.to_string())?;
-        }
-        // 冻结首行
-        sheet.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;
+    let mut tables: HashMap<String, Vec<HashMap<String, String>>> = HashMap::new();
+    for &sheet in group_sheets {
+        tables.insert(sheet.to_string(), db::get_all(&conn, sheet)?);
     }
-    let buffer = workbook
-        .save_to_buffer()
-        .map_err(|e| format!("生成 Excel 失败: {}", e))?;
-    Ok(buffer)
+    // 螺丝规格表冲头列依赖关联表，core 内会查这两张表。
+    if group_sheets.contains(&"螺丝规格表") {
+        tables.insert(
+            "冲头信息表".to_string(),
+            db::get_all(&conn, "冲头信息表")?,
+        );
+        tables.insert(
+            "冲头-螺丝规格关联".to_string(),
+            db::get_all(&conn, "冲头-螺丝规格关联")?,
+        );
+    }
+    mold_core::excel_export::build_group_workbook(group_sheets, &tables)
 }
 
 /// 导出全部业务表为单个 Excel（保留旧入口兼容，推荐改用分组导出）。
@@ -1414,21 +836,7 @@ mod tests {
         import_sheets_from_xlsx(db_path, xlsx_path.to_str().unwrap(), &pairs)
     }
 
-    #[test]
-    fn to_short_code_handles_jm_series() {
-        // 全写 → 简写
-        assert_eq!(to_short_code("JMR M30"), "30R");
-        assert_eq!(to_short_code("JMP M26"), "26P");
-        assert_eq!(to_short_code("JMF M30 特"), "30F特");
-        assert_eq!(to_short_code("JMP M40-5"), "40P-5");
-        assert_eq!(to_short_code("JMT M60 D=14.5"), "60T D=14.5");
-        assert_eq!(to_short_code("JMF M30 A122 M=3.7"), "30F A122 M=3.7");
-        // 无法识别 → 原样
-        assert_eq!(to_short_code("JMR T20 D=6.6"), "JMR T20 D=6.6");
-        assert_eq!(to_short_code("7985 M3"), "7985 M3");
-        assert_eq!(to_short_code("D 字"), "D 字");
-        assert_eq!(to_short_code(""), "");
-    }
+
 
     #[test]
     fn punch_short_and_full_names_share_unique_key() {

@@ -457,12 +457,24 @@ pub(crate) async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Valu
 }
 
 
+/// 全局同步锁：同一时刻只允许一个同步任务（启动自动同步 / 手动拉取）执行，
+/// 避免多个线程并发持锁写 SQLite / 并发拉云端，导致本地写被数据库锁卡住。
+pub(crate) static SYNC_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+pub(crate) fn sync_lock() -> &'static std::sync::Mutex<()> {
+    SYNC_LOCK.get_or_init(|| std::sync::Mutex::new(()))
+}
+
 /// 增量同步：从云端拉取各表自上次水位以来变更的行，合并到本地。
 /// - 无水位（首次）→ 全量拉取 + 逐表记录水位
 /// - 有水位 → 每表按自己的 `updated_at > 水位` 拉取并 upsert
 /// - 旧版全局 `last_sync_at` 仅作为升级后的首次迁移起点
 /// 删除很少见：不做删除对账，云端已删的行由「手动拉取云端到本地」全量同步清理。
 pub(crate) fn sync_from_cloud(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
+    let _guard = sync_lock().lock().map_err(|e| format!("获取同步锁失败: {}", e))?;
+    sync_from_cloud_inner(client, file_path)
+}
+
+fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
     let conn = db::connect(file_path)?;
     let legacy_watermark = db::meta_get(&conn, "last_sync_at")?;
     drop(conn);
@@ -583,7 +595,13 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
         }
         Err(error) => {
             eprintln!("启动自动同步拉取失败（云端不可用），保留本地数据: {}", error);
-            format!("云端拉取失败，保留本地数据：{}", error)
+            if !client.is_logged_in() {
+                // 拉取过程触发会话刷新失败/401：登录态已失效，明确提示重新登录，
+                // 避免用户以为「已登录却同步不了」。
+                "云端登录已失效，请在「个人中心」重新登录后重试".to_string()
+            } else {
+                format!("云端拉取失败，保留本地数据：{}", error)
+            }
         }
     };
     // 通知前端：同步结束（前端据此隐藏提示）。
@@ -596,20 +614,29 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
 
 /// 重放本地待推送队列（outbox）：上次云端推送失败的变更在此补推。
 #[tauri::command]
-pub(crate) fn retry_sync_outbox(state: State<AppState>) -> Result<Value, String> {
+pub(crate) async fn retry_sync_outbox(state: State<'_, AppState>) -> Result<Value, String> {
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
-    let (sent, remain) = outbox::retry_all(&file_path)?;
-    Ok(json!({ "success": true, "sent": sent, "remain": remain }))
+    // 阻塞线程执行：重放含逐条云端网络推送，移出主线程避免界面长时间无响应。
+    tauri::async_runtime::spawn_blocking(move || {
+        let (sent, remain) = outbox::retry_all(&file_path)?;
+        Ok(json!({ "success": true, "sent": sent, "remain": remain }))
+    })
+    .await
+    .map_err(|e| format!("重放待推送队列失败: {}", e))?
 }
 
 
 /// 查询待推送队列状态（供界面提示「有 N 条变更待同步」）。
 #[tauri::command]
-pub(crate) fn get_sync_outbox_status(state: State<AppState>) -> Result<Value, String> {
+pub(crate) async fn get_sync_outbox_status(state: State<'_, AppState>) -> Result<Value, String> {
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
-    let conn = db::connect(&file_path)?;
-    let pending = outbox::pending_count(&conn);
-    Ok(json!({ "success": true, "pending": pending }))
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&file_path)?;
+        let pending = outbox::pending_count(&conn);
+        Ok(json!({ "success": true, "pending": pending }))
+    })
+    .await
+    .map_err(|e| format!("查询同步队列失败: {}", e))?
 }
 
 
@@ -637,7 +664,14 @@ pub(crate) fn get_supabase_session(state: State<AppState>) -> Value {
 
 /// 退出登录：清空内存与持久化会话，之后云端同步暂停（本地数据照常可用）。
 #[tauri::command]
-pub(crate) fn logout_supabase(state: State<AppState>) -> Result<Value, String> {
-    state.supabase_client.logout();
-    Ok(json!({ "success": true }))
+pub(crate) async fn logout_supabase(state: State<'_, AppState>) -> Result<Value, String> {
+    let client = state.supabase_client.clone();
+    // 阻塞线程执行：logout 会等 auth 锁（可能被同步线程持锁网络请求），
+    // 移出主线程避免「退出登录无响应」。
+    tauri::async_runtime::spawn_blocking(move || {
+        client.logout();
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .map_err(|e| format!("执行退出登录失败: {}", e))?
 }

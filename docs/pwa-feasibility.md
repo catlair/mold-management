@@ -8,7 +8,7 @@
 
 ## 1. 分析前提与范围
 
-- **功能基准**：与现有 Flutter 移动端对齐，**不**与 PC 端 Vue 对齐。PC 端为桌面布局（Tauri+Vue），移动端为手机优先布局（底部 6 Tab 导航），两者交互差异大，Vue 代码不可复用（详见 §6 路线 B 排除理由）。
+- **功能基准**：与现有 Flutter 移动端对齐，**不**与桌面端（Tauri）Vue 对齐。桌面端（Tauri）为桌面布局（Tauri+Vue），移动端为手机优先布局（底部 6 Tab 导航），两者交互差异大，Vue 代码不可复用（详见 §6 路线 B 排除理由）。
 - **后端**：评估结论为**无需自建后端**（详见 §7）。
 - 本报告全部结论基于代码事实，标注文件与行号，不包含臆测。
 
@@ -75,7 +75,7 @@
 **A. Web 平台初始化 + PWA 配置（1~2 人日）**
 - `mold_mobile/web/` 目录**不存在**，需 `flutter create --platforms=web .` 生成。
 - 配置 `web/manifest.json`（应用名/图标/主题色）、`index.html` 的 iOS meta（`apple-touch-icon`、`apple-mobile-web-app-capable`）。
-- 图标资源：需提供 192/512 PWA 图标（现有 `public/` 下为 PC 端资源，可复用或重绘）。
+- 图标资源：需提供 192/512 PWA 图标（现有 `public/` 下为桌面端（Tauri）资源，可复用或重绘）。
 
 **B. 数据层改造（3~5 人日，核心）**
 - 现状：写操作云端优先，本地 SQLite 仅离线副本。因此 Web 化策略按离线需求强度分三档：
@@ -89,7 +89,7 @@
 - AI 图片：`agent_service.dart:388` 改 `XFile.readAsBytes()`；`agent_page.dart` 的 `Image.file` 改 `Image.memory`。改造很小。
 
 **D. 响应式 UI 适配（2~3 人日）**
-- 移动端为手机优先；PWA 在 PC/平板浏览器访问时需用 `LayoutBuilder`/`MediaQuery` 做宽屏分支（导航栏、列表栅格）。
+- 移动端为手机优先；PWA 在桌面/平板浏览器访问时需用 `LayoutBuilder`/`MediaQuery` 做宽屏分支（导航栏、列表栅格）。
 - 交互补全：长按操作补充右键/按钮入口；滚轮/键盘导航。
 
 **E. CORS 验证与联调（1~2 人日，外部依赖，风险最高）**
@@ -128,13 +128,13 @@ PWA 的 Service Worker 默认仅缓存应用静态资源（flutter_service_worke
 | 浏览器矩阵测试 / 离线 / 同步回归 | 2~3 |
 | **合计** | **12~19 人日** |
 
-## 5. 路线 B：复用 PC 端 Vue 改造 PWA —— 排除
+## 5. 路线 B：复用桌面端（Tauri）Vue 改造 PWA —— 排除
 
 用户已明确排除，理由与代码事实一致：
 
-1. **布局与交互差异**：PC 端 Vue 为桌面端设计（侧边栏/表格/桌面表单），移动端 PWA 需手机优先布局（底部导航/卡片/弹层，见 §2.1），复用 Vue 意味着重写全部布局与交互，等于新建一个前端。
-2. **功能对齐目标不同**：PWA 功能需与移动端对齐（离线浏览、出入库快捷流程、AI 助手、通用业务列表等），PC 端 Vue 功能集与移动端并不相同。
-3. **Tauri 依赖不可复用**：PC 端 62 个 `#[tauri::command]`（SQLite 直读/Excel/文件系统）依赖 Tauri 运行时，Web 下不可用，需全部另寻替代。
+1. **布局与交互差异**：桌面端（Tauri）Vue 为桌面端设计（侧边栏/表格/桌面表单），移动端 PWA 需手机优先布局（底部导航/卡片/弹层，见 §2.1），复用 Vue 意味着重写全部布局与交互，等于新建一个前端。
+2. **功能对齐目标不同**：PWA 功能需与移动端对齐（离线浏览、出入库快捷流程、AI 助手、通用业务列表等），桌面端（Tauri）Vue 功能集与移动端并不相同。
+3. **Tauri 依赖不可复用**：桌面端（Tauri） 62 个 `#[tauri::command]`（SQLite 直读/Excel/文件系统）依赖 Tauri 运行时，Web 下不可用，需全部另寻替代。
 
 结论：Vue 复用路线成本 ≈ 新建 Web 前端，且无法继承 Flutter 移动端 90%+ 的代码，性价比最低。
 
@@ -143,7 +143,7 @@ PWA 的 Service Worker 默认仅缓存应用静态资源（flutter_service_worke
 **结论：无需自建后端。**
 
 - 移动端数据层已全部走 Supabase REST（`supabase_flutter` Web 完整支持），写操作云端优先、读操作由 Supabase 提供，无额外服务端逻辑。
-- Rust/Tauri 的 command 是 PC 桌面本地能力（本地 SQLite 直读、Excel 导入导出、文件系统），Web 环境下不适用也无需迁移——移动端本身就不依赖它们。
+- 桌面端（Tauri）的 command 是桌面端本地能力（本地 SQLite 直读、Excel 导入导出、文件系统），Web 环境下不适用也无需迁移——移动端本身就不依赖它们。
 - **唯一潜在后端诉求**：AI 接口 CORS 代理（若第三方网关未开 CORS）。此为轻量方案（Cloudflare Worker / 边缘函数 / nginx 反代），非"后端系统"。
 - 未来若需在 PWA 内做 Excel 导入导出，可用前端库（`exceljs` 等）或按需引入轻量服务，目前无此需求。
 
@@ -155,7 +155,7 @@ PWA 的 Service Worker 默认仅缓存应用静态资源（flutter_service_worke
 | 代码复用率 | ~90%（数据层需改） | ~20% |
 | 离线能力 | 中（IndexedDB 快照，可按需升级 WASM SQLite） | 低（无现成数据层） |
 | 部署 | 静态站点（GitHub Pages / 任意 CDN） | 静态站点 |
-| 维护成本 | 一套 Flutter 代码双端（APK+PWA） | 三套代码（PC/移动/PWA） |
+| 维护成本 | 一套 Flutter 代码双端（APK+PWA） | 三套代码（桌面端 Vue/移动端 APK/移动 Web 端 PWA） |
 | 迁移工作量 | 12~19 人日 | ≈ 新建前端（30+ 人日） |
 | 风险 | CORS、凭据暴露、离线降级 | 高（重建 + 数据层从零） |
 | 技能匹配 | 团队已有 Flutter 技能 | 需 Vue Web 团队 |
@@ -186,4 +186,4 @@ PWA 的 Service Worker 默认仅缓存应用静态资源（flutter_service_worke
 - `mold_mobile/lib/ui/agent_page.dart:980,1250`：Image.file 展示
 - `mold_mobile/lib/services/error_log.dart`、`app_log.dart`：日志文件写入
 - `mold_mobile/build_apk.ps1:21-23`：Supabase key 编译期注入
-- `src-tauri/src/lib.rs`：62 个 `#[tauri::command]`（PC 端本地能力，与 Web 无关）
+- `src-tauri/src/lib.rs`：62 个 `#[tauri::command]`（桌面端（Tauri）本地能力，与 Web 无关）

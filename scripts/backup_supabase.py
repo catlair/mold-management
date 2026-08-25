@@ -108,49 +108,97 @@ def backup_all(keep=30):
         print("清理旧快照: %s" % old)
 
 
-def restore(snapshot_path):
-    """从快照恢复云端（整表替换，谨慎）。"""
+def _quote_ident(name):
+    """按 PostgreSQL 标识符规则转义（双引号包裹，内部双引号翻倍）。"""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _quote_literal(value):
+    """标准 SQL 字符串字面量转义：None→NULL，布尔/数字按字面，其余单引号包裹且 ' 翻倍。"""
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return "'" + text.replace("'", "''") + "'"
+
+
+def restore(snapshot_path, dry_run=False):
+    """从快照恢复云端（整表替换，谨慎）。
+
+    改进（v0.2.2）：
+      * 整段恢复在单个 DO 事务块内执行，任意一行失败即整体回滚，避免半恢复状态。
+      * 值转义改用 _quote_literal（标准 SQL 字面量，正确处理单引号/布尔/数字），
+        替代原先脆弱的 str(v).replace("'","''")。
+      * 新增 --dry-run：只统计并列出各表将恢复的行数，不写入云端。
+    """
     if not os.path.isdir(snapshot_path):
         raise SystemExit("快照目录不存在: %s" % snapshot_path)
     manifest_path = os.path.join(snapshot_path, "manifest.json")
     if not os.path.exists(manifest_path):
         raise SystemExit("快照缺少 manifest.json")
     manifest = json.load(open(manifest_path, encoding="utf-8"))
-    print("即将从快照恢复云端：%s（%d 表 %d 行）" % (
-        os.path.basename(snapshot_path),
-        len(manifest["tables"]),
-        manifest["total_rows"],
-    ))
-    confirm = input("确认覆盖云端全部业务表？输入 YES 继续: ")
-    if confirm.strip() != "YES":
-        print("已取消")
-        return
+
+    blocks = []
+    total = 0
     for table in BUSINESS_TABLES:
         json_path = os.path.join(snapshot_path, table + ".json")
         if not os.path.exists(json_path):
             print("  跳过（无快照文件）: %s" % table)
             continue
         rows = json.load(open(json_path, encoding="utf-8"))
-        call('DELETE FROM public."%s"' % table)
+        total += len(rows)
+        if not rows:
+            blocks.append("DELETE FROM public.%s;" % _quote_ident(table))
+            continue
+        cols = list(rows[0].keys())
+        col_list = ",".join(_quote_ident(c) for c in cols)
+        val_rows = []
         for row in rows:
-            if not row:
-                continue
-            cols = ",".join('"%s"' % k for k in row.keys())
-            vals = ",".join(
-                "'%s'" % str(v).replace("'", "''") if v is not None else "NULL"
-                for v in row.values()
-            )
-            call('INSERT INTO public."%s" (%s) VALUES (%s)' % (table, cols, vals))
-        print("  已恢复: %-24s %6d 行" % (table, len(rows)))
-    print("恢复完成。注意：id_sequences 未恢复，请运行 scripts/fix_id_sequences.sql 对齐序列。")
+            vals = [_quote_literal(row.get(c)) for c in cols]
+            val_rows.append("(" + ",".join(vals) + ")")
+        blocks.append(
+            "DELETE FROM public.%s; INSERT INTO public.%s (%s) VALUES %s;"
+            % (_quote_ident(table), _quote_ident(table), col_list, ",".join(val_rows))
+        )
+
+    print("恢复目标：%s（%d 表 %d 行）" % (os.path.basename(snapshot_path), len(blocks), total))
+    if dry_run:
+        print("[DRY-RUN] 未写入云端，各表将恢复行数：")
+        for table in BUSINESS_TABLES:
+            json_path = os.path.join(snapshot_path, table + ".json")
+            if os.path.exists(json_path):
+                n = len(json.load(open(json_path, encoding="utf-8")))
+                if n:
+                    print("  %-24s %6d 行" % (table, n))
+        return
+
+    confirm = input("确认覆盖云端全部业务表？输入 YES 继续: ")
+    if confirm.strip() != "YES":
+        print("已取消")
+        return
+
+    sql = "DO $$\nBEGIN\n" + "\n".join(blocks) + "\nEXCEPTION WHEN OTHERS THEN RAISE; END $$;"
+    try:
+        call(sql)
+        print("恢复完成（事务已提交）。注意：id_sequences 未恢复，请运行 scripts/fix_id_sequences.sql 对齐序列。")
+    except SystemExit:
+        print("恢复失败：事务已回滚（DO 块异常整体回滚，云端数据未被修改）。")
+        raise
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args and args[0] == "--restore":
         if len(args) < 2:
-            raise SystemExit("用法: python scripts/backup_supabase.py --restore <快照目录>")
-        restore(args[1])
+            raise SystemExit("用法: python scripts/backup_supabase.py --restore [--dry-run] <快照目录>")
+        dry_run = "--dry-run" in args
+        target = args[1] if args[1] != "--dry-run" else (args[2] if len(args) > 2 else "")
+        if not target:
+            raise SystemExit("用法: python scripts/backup_supabase.py --restore [--dry-run] <快照目录>")
+        restore(target, dry_run=dry_run)
     else:
         keep = 30
         if args and args[0] == "--keep" and len(args) > 1:
