@@ -86,6 +86,8 @@ class MoldMobileApp extends StatelessWidget {
                 theme: buildLightTheme(),
                 darkTheme: buildDarkTheme(),
                 themeMode: mode,
+                // 主题/字号档位切换瞬时完成，避免过渡期闪屏
+                themeAnimationDuration: Duration.zero,
                 // 关键：主题模式/字号档位变化时用 KeyedSubtree 强制重建整棵子树。
                 // 页面里大量使用全局颜色 getter（kBg/kSurface 等），它们不依赖
                 // Theme InheritedWidget，MaterialApp 切换 themeMode 不会触发页面重建；

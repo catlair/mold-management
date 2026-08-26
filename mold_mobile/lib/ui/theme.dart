@@ -3,6 +3,7 @@
 /// 通知 MaterialApp 重建整棵树，颜色 getter 随即返回新模式对应值。
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -133,9 +134,40 @@ const List<String> kCjkFontFallback = [
   'Source Han Sans SC',
 ];
 
+
+// Web 端禁用路由转场：CanvasKit 对新路由首帧光栅化存在空档，
+// 转场动画会放大成可感知的白闪；原生端保留默认转场。
+/// 无转场构建器：Web 端直切页面。
+class _NoTransitionBuilder extends PageTransitionsBuilder {
+  const _NoTransitionBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return child;
+  }
+}
+
+PageTransitionsTheme _pageTransitions() {
+  return PageTransitionsTheme(
+    builders: kIsWeb
+        ? {for (final p in TargetPlatform.values) p: const _NoTransitionBuilder()}
+        : const {
+            TargetPlatform.android: ZoomPageTransitionsBuilder(),
+            TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
+          },
+  );
+}
+
 ThemeData buildDarkTheme() {
   final base = ThemeData.dark(useMaterial3: true);
   return base.copyWith(
+    pageTransitionsTheme: _pageTransitions(),
     textTheme: base.textTheme.apply(fontFamilyFallback: kCjkFontFallback),
     scaffoldBackgroundColor: kBgDark,
     colorScheme: base.colorScheme.copyWith(
@@ -227,6 +259,7 @@ ThemeData buildDarkTheme() {
 ThemeData buildLightTheme() {
   final base = ThemeData.light(useMaterial3: true);
   return base.copyWith(
+    pageTransitionsTheme: _pageTransitions(),
     textTheme: base.textTheme.apply(fontFamilyFallback: kCjkFontFallback),
     scaffoldBackgroundColor: kBgLight,
     colorScheme: base.colorScheme.copyWith(

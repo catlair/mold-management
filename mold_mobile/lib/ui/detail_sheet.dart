@@ -732,7 +732,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   Widget _pdfThumb() => Container(
         width: 76,
         height: 76,
-        color: Colors.red.shade50,
+        color: kDanger.withValues(alpha: 0.14),
         alignment: Alignment.center,
         child: const Column(
           mainAxisAlignment: MainAxisAlignment.center,

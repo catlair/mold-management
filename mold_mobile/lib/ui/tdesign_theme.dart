@@ -39,7 +39,7 @@ TDThemeData moldTdTheme() {
     'bgColorSecondaryContainer': kSurface,
     'bgColorContainerHover': kSurface,
     'bgColorContainerActive': kCard,
-    'whiteColor1': kCard,
+    // 注：不映射 whiteColor1 —— Toast 文字/图标等“反色内容”依赖它保持浅色
     // 品牌 → 应用主色
     'brandNormalColor': kPrimary,
     'brandHoverColor': kPrimary,
