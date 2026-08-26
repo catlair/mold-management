@@ -68,9 +68,12 @@ TDThemeData moldTdTheme() {
 }
 
 /// 包裹 TDesign 主题，用于 MaterialApp.builder（全局生效）或单页面包裹。
+/// 必须传 systemData：否则 TDTheme 会新建一份默认【亮色】 ThemeData 包裹子树，
+/// 把 MaterialApp 的暗色主题整个覆盖掉（Material 卡片/弹层/输入框全变白）。
 Widget withMoldTdTheme(BuildContext context, Widget? child) {
   return TDTheme(
     data: moldTdTheme(),
+    systemData: Theme.of(context),
     child: child ?? const SizedBox.shrink(),
   );
 }
