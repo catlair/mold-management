@@ -176,11 +176,9 @@ class _MorePageState extends State<MorePage> {
                     ? AuthService.instance.currentUserLabel
                     : '未登录',
                 noteWidget: AuthService.instance.isLoggedIn
-                    ? TDButton(
-                        text: '退出登录',
-                        type: TDButtonType.text,
-                        theme: TDButtonTheme.primary,
-                        size: TDButtonSize.small,
+                    // 自绘文字按钮：TDButton 固定尺寸在大字模式下会裁字
+                    ? GestureDetector(
+                        behavior: HitTestBehavior.opaque,
                         onTap: () async {
                           await AuthService.instance.logout();
                           if (!context.mounted) return;
@@ -202,6 +200,13 @@ class _MorePageState extends State<MorePage> {
                             (route) => false,
                           );
                         },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 6),
+                          child: Text('退出登录',
+                              style:
+                                  TextStyle(color: kPrimary, fontSize: 14)),
+                        ),
                       )
                     : null,
               ),

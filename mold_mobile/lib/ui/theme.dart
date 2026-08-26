@@ -94,6 +94,7 @@ class ThemeController {
       final raw = sp.getString(_kModeKey) ?? _kSystem;
       _mode = switch (raw) {
         _kLight => ThemeMode.light,
+        _kDark => ThemeMode.dark,
         _kSystem => ThemeMode.system,
         _ => ThemeMode.system,
       };
