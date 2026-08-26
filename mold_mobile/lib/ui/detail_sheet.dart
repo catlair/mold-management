@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pdfx/pdfx.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -93,8 +94,12 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
     final name = _s('name').isEmpty ? '#${_s('id')}' : _s('name');
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(
-        title: Text(_isPunch ? '冲头详情' : '牙板详情'),
+      appBar: TDNavBar(
+        title: _isPunch ? '冲头详情' : '牙板详情',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
@@ -126,12 +131,14 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
       final text = v == null || '$v'.trim().isEmpty ? '—' : '$v';
       fields.add(_fieldRow(c.header, text));
     }
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(children: fields),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
       ),
+      child: Column(children: fields),
     );
   }
 
@@ -156,49 +163,46 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
 
   /// 关联螺丝卡片。
   Widget _screwsCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.settings_suggest, color: kPrimary, size: 18),
-                const SizedBox(width: 6),
-                Text('关联螺丝规格',
-                    style: TextStyle(
-                        color: kText,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600)),
-                const SizedBox(width: 8),
-                if (_screws.isNotEmpty)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: kPrimary.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text('${_screws.length} 个',
-                        style: TextStyle(
-                            color: kPrimary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            if (_screws.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Text('无关联螺丝',
-                    style: TextStyle(color: kTextDim, fontSize: 13)),
-              )
-            else
-              ..._screws.map((r) => _screwTile(r)),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.settings_suggest, color: kPrimary, size: 18),
+              const SizedBox(width: 6),
+              TDText('关联螺丝规格',
+                  style: TextStyle(
+                      color: kText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
+              if (_screws.isNotEmpty)
+                TDTag('${_screws.length} 个',
+                    size: TDTagSize.small,
+                    style: TDTagStyle(
+                      border: 0,
+                      textColor: kPrimary,
+                      backgroundColor: kPrimary.withValues(alpha: 0.15),
+                    )),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (_screws.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text('无关联螺丝',
+                  style: TextStyle(color: kTextDim, fontSize: 13)),
+            )
+          else
+            ..._screws.map((r) => _screwTile(r)),
+        ],
       ),
     );
   }
@@ -231,7 +235,7 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name,
+                  TDText(name,
                       style: TextStyle(
                           color: kText,
                           fontSize: 14,
@@ -276,12 +280,24 @@ class _DetailSheet extends StatelessWidget {
         builder: (_, controller) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const SizedBox(height: 8),
+            // 拖拽把手
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kBorder,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
+                    child: TDText(
                       table.name,
                       style: TextStyle(
                           color: kText,
@@ -495,17 +511,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   Future<void> _deleteAttachment(ScrewAttachmentMeta meta) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除附件'),
-        content: Text('确定删除「${meta.displayName}」吗？'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除', style: TextStyle(color: Colors.red))),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '删除附件',
+        content: '确定删除「${meta.displayName}」吗？',
+        buttonText: '删除',
+        showCloseButton: true,
+        action: () => Navigator.pop(ctx, true),
       ),
     );
     if (ok != true || !mounted) return;
@@ -548,7 +559,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
       context: context,
       builder: (ctx) {
         return Dialog(
-          backgroundColor: Colors.black,
+          backgroundColor: kBg,
           child: StatefulBuilder(
             builder: (ctx, setLocal) {
               return Stack(
@@ -582,14 +593,14 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                                                   milliseconds: 250),
                                               child: child,
                                             ),
-                                  errorBuilder: (_, __, ___) => const Center(
+                                  errorBuilder: (_, __, ___) => Center(
                                       child: Text('加载失败',
                                           style:
-                                              TextStyle(color: Colors.white))),
+                                              TextStyle(color: kText))),
                                 )
-                              : const Center(
+                              : Center(
                                   child: Text('无法获取图片',
-                                      style: TextStyle(color: Colors.white))),
+                                      style: TextStyle(color: kText))),
                         ),
                       );
                     },
@@ -600,7 +611,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                     left: 0,
                     right: 0,
                     child: Container(
-                      color: Colors.black87,
+                      color: kBg.withValues(alpha: 0.88),
                       padding: const EdgeInsets.fromLTRB(44, 8, 44, 8),
                       child: Text(
                         '${images[current].displayName.isNotEmpty ? images[current].displayName : images[current].fileName}'
@@ -608,8 +619,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 14),
+                        style: TextStyle(color: kText, fontSize: 14),
                       ),
                     ),
                   ),
@@ -619,7 +629,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
                     right: 4,
                     child: IconButton(
                       onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close, color: Colors.white),
+                      icon: Icon(Icons.close, color: kText),
                     ),
                   ),
                 ],
@@ -680,17 +690,17 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     );
   }
 
-  Widget _pdfLoader() => const Center(
+  Widget _pdfLoader() => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            const SizedBox(
                 width: 28,
                 height: 28,
                 child: CircularProgressIndicator(strokeWidth: 3)),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Text('正在加载 PDF…',
-                style: TextStyle(color: Colors.white, fontSize: 13)),
+                style: TextStyle(color: kText, fontSize: 13)),
           ],
         ),
       );
@@ -699,23 +709,23 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.picture_as_pdf, color: Colors.white54, size: 42),
+            Icon(Icons.picture_as_pdf, color: kTextDim, size: 42),
             const SizedBox(height: 10),
             Text(msg,
-                style: const TextStyle(color: Colors.white, fontSize: 13)),
+                style: TextStyle(color: kText, fontSize: 13)),
           ],
         ),
       );
 
   /// 网络图片加载中的占位动画（避免白屏）。
   Widget _imageLoadingHint() => Container(
-        color: Colors.black54,
+        color: kBg.withValues(alpha: 0.6),
         alignment: Alignment.center,
-        child: const SizedBox(
+        child: SizedBox(
             width: 28,
             height: 28,
             child:
-                CircularProgressIndicator(strokeWidth: 3, color: Colors.white)),
+                CircularProgressIndicator(strokeWidth: 3, color: kPrimary)),
       );
 
   /// PDF 缩略图占位（不加载二进制，直接显示文件图标）。
@@ -755,10 +765,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: kSurface,
-    ));
+    TDToast.showText(msg, context: context);
   }
 
   @override
@@ -769,13 +776,17 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(
-        title: const Text('螺丝详情'),
-        actions: [
-          IconButton(
-            tooltip: '上传附件',
-            icon: const Icon(Icons.attach_file),
-            onPressed: _pickAndUpload,
+      appBar: TDNavBar(
+        title: '螺丝详情',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+        rightBarItems: [
+          TDNavBarItem(
+            icon: Icons.attach_file,
+            iconColor: kText,
+            action: _pickAndUpload,
           ),
         ],
       ),
@@ -826,119 +837,122 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   }
 
   Widget _attachmentCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.photo_library_outlined, size: 18, color: kPrimary),
-                const SizedBox(width: 6),
-                Text('附件（${_attachments.length}）',
-                    style: TextStyle(
-                        color: kText,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (_attLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Center(
-                    child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2))),
-              )
-            else if (_attErr.isNotEmpty)
-              Text(_attErr, style: TextStyle(color: kWarn, fontSize: 13))
-            else if (_attachments.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text('暂无附件，点右上角 + 上传图纸',
-                    style: TextStyle(color: kTextDim, fontSize: 13)),
-              )
-            else
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: _attachments.asMap().entries.map((e) {
-                  final m = e.value;
-                  final url = AttachmentService.instance.publicUrl(m);
-                  return GestureDetector(
-                    onTap: () =>
-                        _isPdf(m) ? _viewPdf(m) : _viewAttachment(e.key),
-                    onLongPress: () => _deleteAttachment(m),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: _isPdf(m)
-                              ? _pdfThumbDisplay(m)
-                              : (url.isNotEmpty
-                                  ? Image.network(
-                                      url,
-                                      width: 76,
-                                      height: 76,
-                                      fit: BoxFit.cover,
-                                      // 加载动画占位，避免网络慢时白屏
-                                      loadingBuilder: (_, child, progress) =>
-                                          progress == null
-                                              ? child
-                                              : Container(
-                                                  width: 76,
-                                                  height: 76,
-                                                  color: kSurface,
-                                                  alignment: Alignment.center,
-                                                  child: const SizedBox(
-                                                    width: 20,
-                                                    height: 20,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                            strokeWidth: 2),
-                                                  ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.photo_library_outlined, size: 18, color: kPrimary),
+              const SizedBox(width: 6),
+              TDText('附件（${_attachments.length}）',
+                  style: TextStyle(
+                      color: kText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_attLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                  child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2))),
+            )
+          else if (_attErr.isNotEmpty)
+            Text(_attErr, style: TextStyle(color: kWarn, fontSize: 13))
+          else if (_attachments.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text('暂无附件，点右上角 + 上传图纸',
+                  style: TextStyle(color: kTextDim, fontSize: 13)),
+            )
+          else
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: _attachments.asMap().entries.map((e) {
+                final m = e.value;
+                final url = AttachmentService.instance.publicUrl(m);
+                return GestureDetector(
+                  onTap: () =>
+                      _isPdf(m) ? _viewPdf(m) : _viewAttachment(e.key),
+                  onLongPress: () => _deleteAttachment(m),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: _isPdf(m)
+                            ? _pdfThumbDisplay(m)
+                            : (url.isNotEmpty
+                                ? Image.network(
+                                    url,
+                                    width: 76,
+                                    height: 76,
+                                    fit: BoxFit.cover,
+                                    // 加载动画占位，避免网络慢时白屏
+                                    loadingBuilder: (_, child, progress) =>
+                                        progress == null
+                                            ? child
+                                            : Container(
+                                                width: 76,
+                                                height: 76,
+                                                color: kSurface,
+                                                alignment: Alignment.center,
+                                                child: const SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                          strokeWidth: 2),
                                                 ),
-                                      errorBuilder: (_, __, ___) => Container(
-                                        width: 76,
-                                        height: 76,
-                                        color: kSurface,
-                                        alignment: Alignment.center,
-                                        child: const Icon(
-                                            Icons.broken_image_outlined,
-                                            color: Colors.grey),
-                                      ),
-                                    )
-                                  : Container(
+                                              ),
+                                    errorBuilder: (_, __, ___) => Container(
                                       width: 76,
                                       height: 76,
                                       color: kSurface,
                                       alignment: Alignment.center,
-                                      child: const Icon(Icons.image_outlined),
-                                    )),
+                                      child: Icon(
+                                          Icons.broken_image_outlined,
+                                          color: kTextDim),
+                                    ),
+                                  )
+                                : Container(
+                                    width: 76,
+                                    height: 76,
+                                    color: kSurface,
+                                    alignment: Alignment.center,
+                                    child: const Icon(Icons.image_outlined),
+                                  )),
+                      ),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        width: 76,
+                        child: Text(
+                          m.fileName.length > 10
+                              ? '${m.fileName.substring(0, 10)}…'
+                              : m.fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: kTextDim, fontSize: 10),
                         ),
-                        const SizedBox(height: 4),
-                        SizedBox(
-                          width: 76,
-                          child: Text(
-                            m.fileName.length > 10
-                                ? '${m.fileName.substring(0, 10)}…'
-                                : m.fileName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: kTextDim, fontSize: 10),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-          ],
-        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+        ],
       ),
     );
   }
@@ -946,31 +960,34 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   Widget _headerCard(String name, String headType, String threadType) {
     final customer = _s('customer');
     final externalId = _s('externalId');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(name,
-                style: TextStyle(
-                    color: kText,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (headType.isNotEmpty) _tag('头型 $headType', kPrimary),
-                if (threadType.isNotEmpty) _tag('牙型 $threadType', kSecondary),
-                if (customer.isNotEmpty) _tag(customer, kTagGray),
-                if (externalId.isNotEmpty) _tag('外: $externalId', kTagGray),
-              ],
-            ),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TDText(name,
+              style: TextStyle(
+                  color: kText,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (headType.isNotEmpty) _tag('头型 $headType', kPrimary),
+              if (threadType.isNotEmpty) _tag('牙型 $threadType', kSecondary),
+              if (customer.isNotEmpty) _tag(customer, kTagGray),
+              if (externalId.isNotEmpty) _tag('外: $externalId', kTagGray),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -987,27 +1004,30 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     ];
     final shown = pairs.where((p) => p.$2.isNotEmpty).toList();
     if (shown.isEmpty) return const SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('规格参数',
-                style: TextStyle(
-                    color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 12),
-            // 规格参数卡片支持双指缩放查看细节（缩放开销：整页可滚动不受影响）。
-            InteractiveViewer(
-              transformationController: _specTransform,
-              panEnabled: true,
-              scaleEnabled: true,
-              minScale: 1.0,
-              maxScale: 4.0,
-              child: _kvGrid(shown),
-            ),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TDText('规格参数',
+              style: TextStyle(
+                  color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          // 规格参数卡片支持双指缩放查看细节（缩放开销：整页可滚动不受影响）。
+          InteractiveViewer(
+            transformationController: _specTransform,
+            panEnabled: true,
+            scaleEnabled: true,
+            minScale: 1.0,
+            maxScale: 4.0,
+            child: _kvGrid(shown),
+          ),
+        ],
       ),
     );
   }
@@ -1069,60 +1089,57 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
     final isNone = fallback == '无';
     final hasRows = rows.isNotEmpty;
     final hasFallback = fallback.isNotEmpty && !isNone;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 18),
-                const SizedBox(width: 6),
-                Text(isNone ? noneTitle : title,
-                    style: TextStyle(
-                        color: kText,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600)),
-                const SizedBox(width: 8),
-                if (hasRows)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text('${rows.length} 个',
-                        style: TextStyle(
-                            color: color,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600)),
-                  ),
-              ],
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: 18),
+              const SizedBox(width: 6),
+              TDText(isNone ? noneTitle : title,
+                  style: TextStyle(
+                      color: kText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600)),
+              const SizedBox(width: 8),
+              if (hasRows)
+                TDTag('${rows.length} 个',
+                    size: TDTagSize.small,
+                    style: TDTagStyle(
+                      border: 0,
+                      textColor: color,
+                      backgroundColor: color.withValues(alpha: 0.15),
+                    )),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (hasRows)
+            ...rows.map(itemBuilder)
+          else if (hasFallback)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _fallbackTile(fallback),
+            )
+          else if (isNone)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(noneHint,
+                  style: TextStyle(color: kTextDim, fontSize: 13)),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(emptyHint,
+                  style: TextStyle(color: kTextDim, fontSize: 13)),
             ),
-            const SizedBox(height: 8),
-            if (hasRows)
-              ...rows.map(itemBuilder)
-            else if (hasFallback)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _fallbackTile(fallback),
-              )
-            else if (isNone)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(noneHint,
-                    style: TextStyle(color: kTextDim, fontSize: 13)),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(emptyHint,
-                    style: TextStyle(color: kTextDim, fontSize: 13)),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -1281,17 +1298,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 
   Widget _stockBadge(
       ({String current, String safety, String status, Color color}) stock) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: stock.color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: stock.color.withValues(alpha: 0.35)),
-      ),
-      child: Text(stock.status,
-          style: TextStyle(
-              color: stock.color, fontSize: 11.5, fontWeight: FontWeight.w600)),
-    );
+    final theme = stock.status == '需入库'
+        ? TDTagTheme.danger
+        : stock.status == '安全'
+            ? TDTagTheme.success
+            : TDTagTheme.defaultTheme;
+    return TDTag(stock.status, theme: theme, size: TDTagSize.small);
   }
 
   Widget _fallbackTile(String text) {
@@ -1318,35 +1330,37 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   Widget _remarkCard() {
     final remark = _s('remark');
     if (remark.isEmpty) return const SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('备注',
-                style: TextStyle(
-                    color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Text(remark,
-                style: TextStyle(color: kTextDim, fontSize: 13.5, height: 1.5)),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TDText('备注',
+              style: TextStyle(
+                  color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Text(remark,
+              style: TextStyle(color: kTextDim, fontSize: 13.5, height: 1.5)),
+        ],
       ),
     );
   }
 
   Widget _tag(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+    return TDTag(
+      text,
+      size: TDTagSize.medium,
+      style: TDTagStyle(
+        border: 1,
+        borderColor: color.withValues(alpha: 0.35),
+        textColor: color,
+        backgroundColor: color.withValues(alpha: 0.14),
       ),
-      child: Text(text,
-          style: TextStyle(
-              color: color, fontSize: 12.5, fontWeight: FontWeight.w500)),
     );
   }
 }
@@ -1455,21 +1469,21 @@ class _PdfPreviewDialogState extends State<_PdfPreviewDialog> {
                       right: 0,
                       bottom: 0,
                       child: Container(
-                        color: Colors.black54,
+                        color: kBg.withValues(alpha: 0.6),
                         padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: const Row(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             SizedBox(
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
+                                  strokeWidth: 2, color: kPrimary),
                             ),
-                            SizedBox(width: 8),
+                            const SizedBox(width: 8),
                             Text('正在加载 PDF…',
                                 style: TextStyle(
-                                    color: Colors.white, fontSize: 12)),
+                                    color: kText, fontSize: 12)),
                           ],
                         ),
                       ),

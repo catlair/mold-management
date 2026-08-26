@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../services/agent_change_executor.dart';
 import '../services/agent_config.dart';
@@ -90,10 +91,7 @@ class _AgentPageState extends State<AgentPage> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('选择图片失败：$e'),
-        backgroundColor: kSurface,
-      ));
+      TDToast.showText('选择图片失败：$e', context: context);
     }
   }
 
@@ -226,31 +224,25 @@ class _AgentPageState extends State<AgentPage> {
   /// 删除会话。
   Future<void> _deleteSession(AgentSessionMeta session) async {
     if (_sessions.length <= 1) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('至少保留一个会话'),
-        backgroundColor: kSurface,
-      ));
+      TDToast.showText('至少保留一个会话', context: context);
       return;
     }
-    final confirm = await showDialog<bool>(
+    await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kSurface,
-        title: const Text('删除会话'),
-        content: Text('确定删除「${session.title}」吗？其云端消息也会一并删除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text('删除', style: TextStyle(color: kWarn)),
-          ),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '删除会话',
+        content: '确定删除「${session.title}」吗？其云端消息也会一并删除。',
+        buttonText: '删除',
+        showCloseButton: true,
+        action: () {
+          Navigator.pop(ctx);
+          _doDeleteSession(session);
+        },
       ),
     );
-    if (confirm != true) return;
+  }
+
+  Future<void> _doDeleteSession(AgentSessionMeta session) async {
     await AgentConversationStore.instance.deleteSession(session.id);
     if (!mounted) return;
     final sessions = await AgentConversationStore.instance.loadSessions();
@@ -284,13 +276,17 @@ class _AgentPageState extends State<AgentPage> {
           decoration: const InputDecoration(labelText: '会话标题'),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
+          TDButton(
+            text: '取消',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            onTap: () => Navigator.pop(ctx),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: Text('确定', style: TextStyle(color: kPrimary)),
+          TDButton(
+            text: '确定',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.primary,
+            onTap: () => Navigator.pop(ctx, ctrl.text.trim()),
           ),
         ],
       ),
@@ -520,10 +516,7 @@ class _AgentPageState extends State<AgentPage> {
         _sending = false;
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('确认变更执行失败：$e'),
-          backgroundColor: kSurface,
-        ));
+        TDToast.showText('确认变更执行失败：$e', context: context);
       }
     }
   }
@@ -570,21 +563,27 @@ class _AgentPageState extends State<AgentPage> {
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
-                  onPressed: _pendingApplying ? null : _dismissPendingChanges,
-                  child: const Text('取消'),
+                child: TDButton(
+                  text: '取消',
+                  type: TDButtonType.outline,
+                  theme: TDButtonTheme.defaultTheme,
+                  onTap: _pendingApplying ? null : _dismissPendingChanges,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: FilledButton(
-                  onPressed: _pendingApplying ? null : _confirmPendingChanges,
+                child: TDButton(
+                  text: '确认执行',
+                  type: TDButtonType.fill,
+                  theme: TDButtonTheme.primary,
+                                          onTap: _pendingApplying ? null : _confirmPendingChanges,
                   child: _pendingApplying
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('确认执行'),
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: kCardLight))
+                      : null,
                 ),
               ),
             ],
@@ -634,10 +633,7 @@ class _AgentPageState extends State<AgentPage> {
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: const Text('已复制'),
-      backgroundColor: kSurface,
-    ));
+    TDToast.showText('已复制', context: context);
   }
 
   /// 重试：重新生成最后一条 AI 回复（用其对应的上一条用户消息重新发送）。
@@ -691,14 +687,18 @@ class _AgentPageState extends State<AgentPage> {
           decoration: const InputDecoration(labelText: '问题'),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
+          TDButton(
+            text: '取消',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            onTap: () => Navigator.pop(ctx),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            style: FilledButton.styleFrom(backgroundColor: kPrimary),
-            child: const Text('发送', style: TextStyle(color: Colors.white)),
+          TDButton(
+            text: '发送',
+            type: TDButtonType.fill,
+            theme: TDButtonTheme.primary,
+            size: TDButtonSize.small,
+                        onTap: () => Navigator.pop(ctx, ctrl.text.trim()),
           ),
         ],
       ),
@@ -780,8 +780,13 @@ class _AgentPageState extends State<AgentPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(
-        title: InkWell(
+      appBar: TDNavBar(
+        // 底部 Tab 页：无返回键；标题即会话切换入口。
+        useDefaultBack: false,
+        centerTitle: false,
+        backgroundColor: kSurface,
+        titleColor: kText,
+        titleWidget: InkWell(
           onTap: _openSessionSwitcher,
           borderRadius: BorderRadius.circular(8),
           child: Row(
@@ -798,26 +803,26 @@ class _AgentPageState extends State<AgentPage> {
             ],
           ),
         ),
-        actions: [
+        rightBarItems: [
           if (_messages.isNotEmpty)
-            IconButton(
-              tooltip: '清空对话',
-              icon: Icon(Icons.delete_outline, color: kTextDim),
-              onPressed: _clearChat,
+            TDNavBarItem(
+              icon: Icons.delete_outline,
+              iconColor: kTextDim,
+              action: _clearChat,
             ),
-          IconButton(
-            tooltip: '知识库',
-            icon: Icon(Icons.book_outlined, color: kTextDim),
-            onPressed: () {
+          TDNavBarItem(
+            icon: Icons.book_outlined,
+            iconColor: kTextDim,
+            action: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AgentKnowledgePage()),
               );
             },
           ),
-          IconButton(
-            tooltip: '设置',
-            icon: Icon(Icons.settings_outlined, color: kTextDim),
-            onPressed: () async {
+          TDNavBarItem(
+            icon: Icons.settings_outlined,
+            iconColor: kTextDim,
+            action: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AgentSettingsPage()),
               );
@@ -994,13 +999,13 @@ class _AgentPageState extends State<AgentPage> {
                                       });
                                     },
                                     child: Container(
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
+                                      decoration: BoxDecoration(
+                                        color: kBg.withValues(alpha: 0.85),
                                         shape: BoxShape.circle,
                                       ),
                                       padding: const EdgeInsets.all(2),
-                                      child: const Icon(Icons.close,
-                                          color: Colors.white, size: 14),
+                                      child: Icon(Icons.close,
+                                          color: kText, size: 14),
                                     ),
                                   ),
                                 ),
@@ -1047,25 +1052,20 @@ class _AgentPageState extends State<AgentPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    // 发送按钮：品牌色浅底圆形（避免引入反白文字，双主题均成立）
                     SizedBox(
                       width: 42,
                       height: 42,
-                      child: FilledButton(
+                      child: IconButton(
                         onPressed: _sending ? null : _send,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: kPrimary,
-                          padding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(21)),
+                        style: IconButton.styleFrom(
+                          backgroundColor: _sending
+                              ? kTextDim.withValues(alpha: 0.12)
+                              : kPrimary.withValues(alpha: 0.15),
+                          shape: const CircleBorder(),
                         ),
-                        child: _sending
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.arrow_upward,
-                                color: Colors.white),
+                        icon: Icon(Icons.arrow_upward,
+                            color: _sending ? kTextDim : kPrimary),
                       ),
                     ),
                   ],
@@ -1122,12 +1122,13 @@ class _SessionSheet extends StatelessWidget {
                         fontSize: 16,
                         fontWeight: FontWeight.w700)),
                 const Spacer(),
-                TextButton.icon(
-                  onPressed: onRename,
-                  icon: Icon(Icons.drive_file_rename_outline,
-                      color: kTextDim, size: 16),
-                  label: Text('重命名当前',
-                      style: TextStyle(color: kTextDim, fontSize: 13)),
+                TDButton(
+                  text: '重命名当前',
+                  icon: Icons.drive_file_rename_outline,
+                  type: TDButtonType.text,
+                  theme: TDButtonTheme.defaultTheme,
+                  size: TDButtonSize.small,
+                  onTap: onRename,
                 ),
               ],
             ),
@@ -1139,13 +1140,13 @@ class _SessionSheet extends StatelessWidget {
               itemBuilder: (context, i) {
                 final s = sessions[i];
                 final active = s.id == currentId;
-                return ListTile(
-                  leading: Icon(
+                return TDCell(
+                  leftIconWidget: Icon(
                     active ? Icons.chat : Icons.chat_bubble_outline,
                     color: active ? kPrimary : kTextDim,
                     size: 20,
                   ),
-                  title: Text(s.title,
+                  titleWidget: Text(s.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1153,11 +1154,12 @@ class _SessionSheet extends StatelessWidget {
                           fontSize: 14,
                           fontWeight:
                               active ? FontWeight.w600 : FontWeight.w400)),
-                  trailing: IconButton(
+                  rightIconWidget: IconButton(
+                    tooltip: '删除',
                     icon: Icon(Icons.delete_outline, color: kTextDim, size: 20),
                     onPressed: () => onDelete(s),
                   ),
-                  onTap: () => onSwitch(s.id),
+                  onClick: (_) => onSwitch(s.id),
                 );
               },
             ),
@@ -1166,11 +1168,12 @@ class _SessionSheet extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: onNew,
-                style: FilledButton.styleFrom(backgroundColor: kPrimary),
-                icon: const Icon(Icons.add),
-                label: const Text('新建会话'),
+              child: TDButton(
+                text: '新建会话',
+                icon: Icons.add,
+                type: TDButtonType.fill,
+                theme: TDButtonTheme.primary,
+                                    onTap: onNew,
               ),
             ),
           ),
@@ -1232,7 +1235,11 @@ class _MessageBubble extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 300),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: isUser ? kPrimary.withValues(alpha: 0.85) : kSurface,
+                // 用户气泡：品牌色浅底 + 正文色文字（避免硬编码反白，双主题可读）；
+                // AI 气泡：卡片底色 + 描边。
+                color: isUser
+                    ? kPrimary.withValues(alpha: 0.18)
+                    : kCard,
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(isUser ? 14 : 4),
                   topRight: Radius.circular(isUser ? 4 : 14),
@@ -1272,8 +1279,8 @@ class _MessageBubble extends StatelessWidget {
                   else
                     isUser
                         ? SelectableText(content,
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 14.5))
+                            style: TextStyle(
+                                color: kText, fontSize: 14.5))
                         // 无 markdown 语法时用 SelectableText：flutter_markdown 的
                         // selectable 会把内容拆成多个 span，导致无法跨行选择、
                         // 全选只复制当前行；纯文本用 SelectableText 才能真正跨行选中。
@@ -1352,7 +1359,8 @@ class _MessageBubble extends StatelessWidget {
     required String tooltip,
     required VoidCallback? onTap,
   }) {
-    final color = message.role == 'user' ? Colors.white70 : kTextDim;
+    // 用户气泡现为品牌浅底，操作图标统一用弱化正文色即可保证双主题可读。
+    final color = kTextDim;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(4),
@@ -1470,13 +1478,13 @@ class _XFileImage extends StatelessWidget {
           return Container(
             width: width,
             height: height ?? 64,
-            color: kSurface,
-            child: const Center(
+            color: kCard,
+            child: Center(
               child: SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.grey),
+                    strokeWidth: 2, color: kTextDim),
               ),
             ),
           );
@@ -1492,3 +1500,4 @@ class _XFileImage extends StatelessWidget {
     );
   }
 }
+

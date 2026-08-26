@@ -5,6 +5,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -116,7 +117,13 @@ class _PunchFormPageState extends State<PunchFormPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: Text(_isEdit ? '编辑冲头' : '新增冲头')),
+      appBar: TDNavBar(
+        title: _isEdit ? '编辑冲头' : '新增冲头',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -134,21 +141,15 @@ class _PunchFormPageState extends State<PunchFormPage> {
             const SizedBox(height: 12),
             _DuplicateBanner(detect: _detectDuplicate),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: kPrimary,
-                minimumSize: const Size.fromHeight(48),
-              ),
-              child: _submitting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(_isEdit ? '保存修改' : '保存',
-                      style: const TextStyle(fontSize: 16)),
+            TDButton(
+              text: _isEdit ? '保存修改' : '保存',
+              type: TDButtonType.fill,
+              theme: TDButtonTheme.primary,
+              size: TDButtonSize.large,
+              height: 48,
+              isBlock: true,
+              disabled: _submitting,
+              onTap: _submit,
             ),
           ],
         ),
@@ -211,24 +212,21 @@ class _PunchFormPageState extends State<PunchFormPage> {
   }
 
   Future<bool> _confirmNearDuplicate(String message, String existingName) async {
-    final ok = await showDialog<bool>(
+    var confirmed = false;
+    await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('存在近似冲头'),
-        content: Text('$message\n（已有：$existingName）\n是否仍要保存？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('仍要保存'),
-          ),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '存在近似冲头',
+        content: '$message\n（已有：$existingName）\n是否仍要保存？',
+        buttonText: '仍要保存',
+        showCloseButton: true,
+        action: () {
+          confirmed = true;
+          Navigator.pop(ctx);
+        },
       ),
     );
-    return ok ?? false;
+    return confirmed;
   }
 
   void _toast(String msg, {bool error = false}) {
@@ -262,14 +260,45 @@ class _PunchFormPageState extends State<PunchFormPage> {
     String? hint,
     String? Function(String?)? validator,
   }) {
+    if (validator == null) {
+      // 无校验的普通字段 → TDInput（同一 controller / onChanged）。
+      return TDInput(
+        controller: c,
+        leftLabel: label,
+        hintText: hint,
+        backgroundColor: kCard,
+        onChanged: (_) => setState(() {}),
+      );
+    }
+    // 依赖 Form validator 的字段 → 保留 TextFormField 仅重绘边框配色。
     return TextFormField(
       controller: c,
       style: TextStyle(color: kText),
-      decoration: InputDecoration(labelText: label, hintText: hint),
+      decoration: _deco(label: label, hint: hint),
       onChanged: (_) => setState(() {}),
       validator: validator,
     );
   }
+
+  InputDecoration _deco({String? label, String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: TextStyle(color: kTextDim),
+        hintStyle: TextStyle(color: kTextDim),
+        filled: true,
+        fillColor: kCard,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        enabledBorder: _border(kBorder),
+        focusedBorder: _border(kPrimary),
+        errorBorder: _border(kDanger),
+        focusedErrorBorder: _border(kDanger),
+      );
+
+  OutlineInputBorder _border(Color color) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: color),
+      );
 }
 
 /// 重复检测横幅。

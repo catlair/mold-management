@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
@@ -62,9 +63,7 @@ class _MorePageState extends State<MorePage> {
   Future<void> _installPwa() async {
     final ok = await PwaInstallService.instance.promptInstall();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok ? '已开始安装' : '已取消安装')),
-    );
+    TDToast.showText(ok ? '已开始安装' : '已取消安装', context: context);
   }
 
   Future<void> _refresh() async {
@@ -122,363 +121,304 @@ class _MorePageState extends State<MorePage> {
     }
     // 已是最新。
     if (compareVersions(info.version, kAppVersion) <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('已是最新版本'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      TDToast.showText('已是最新版本',
+          context: context, duration: const Duration(seconds: 2));
       return;
     }
     // 有新版：弹窗展示版本 + 说明 + 去下载。
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('发现新版本 v${info.version}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (info.notes.isNotEmpty) ...[
-              Text(info.notes, style: const TextStyle(fontSize: 13, height: 1.6)),
-              const SizedBox(height: 8),
-            ],
-            Text('当前版本 v$kAppVersion，点击「去下载」打开下载页安装。',
-                style: TextStyle(color: kTextDim, fontSize: 12.5)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('稍后'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await _openExternal(info.apkUrl);
-            },
-            child: const Text('去下载'),
-          ),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '发现新版本 v${info.version}',
+        content: [
+          if (info.notes.isNotEmpty) info.notes,
+          '当前版本 v$kAppVersion，点击「去下载」打开下载页安装。',
+        ].join('\n\n'),
+        buttonText: '去下载',
+        showCloseButton: true,
+        action: () {
+          Navigator.of(ctx).pop();
+          _openExternal(info.apkUrl);
+        },
       ),
     );
   }
 
   void _showUpdateError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
-    );
+    TDToast.showText(msg, context: context,
+        duration: const Duration(seconds: 2));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('更多')),
+      // Tab 内嵌页，无返回语义。
+      appBar: TDNavBar(
+        title: '更多',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        useDefaultBack: false,
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
         children: [
           // APK/PWA 全平台登录状态与退出登录入口
           _section('账号'),
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.account_circle_outlined, color: kPrimary),
-              title: Text('当前账号',
-                  style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-              subtitle: Text(
-                AuthService.instance.isLoggedIn
+          TDCellGroup(
+            theme: TDCellGroupTheme.cardTheme,
+            cells: [
+              TDCell(
+                leftIconWidget:
+                    Icon(Icons.account_circle_outlined, color: kPrimary),
+                title: '当前账号',
+                description: AuthService.instance.isLoggedIn
                     ? AuthService.instance.currentUserLabel
                     : '未登录',
-                style: TextStyle(color: kTextDim, fontSize: 12),
-              ),
-              trailing: AuthService.instance.isLoggedIn
-                  ? TextButton(
-                      onPressed: () async {
-                        await AuthService.instance.logout();
-                        if (!context.mounted) return;
-                        // 返回登录页（重新鉴权）；登录成功后重建主界面
-                        final nav = Navigator.of(context);
-                        await nav.pushAndRemoveUntil(
-                          MaterialPageRoute(
-                            builder: (_) => LoginPage(
-                              onLoginSuccess: () {
-                                nav.pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const HomeShell(),
-                                  ),
-                                  (route) => false,
-                                );
-                              },
+                noteWidget: AuthService.instance.isLoggedIn
+                    ? TDButton(
+                        text: '退出登录',
+                        type: TDButtonType.text,
+                        theme: TDButtonTheme.primary,
+                        size: TDButtonSize.small,
+                        onTap: () async {
+                          await AuthService.instance.logout();
+                          if (!context.mounted) return;
+                          // 返回登录页（重新鉴权）；登录成功后重建主界面
+                          final nav = Navigator.of(context);
+                          await nav.pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) => LoginPage(
+                                onLoginSuccess: () {
+                                  nav.pushAndRemoveUntil(
+                                    MaterialPageRoute(
+                                      builder: (_) => const HomeShell(),
+                                    ),
+                                    (route) => false,
+                                  );
+                                },
+                              ),
                             ),
-                          ),
-                          (route) => false,
-                        );
-                      },
-                      child: const Text('退出登录'),
-                    )
-                  : null,
-            ),
+                            (route) => false,
+                          );
+                        },
+                      )
+                    : null,
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           _section('设置'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: Icon(Icons.storage_outlined, color: kPrimary),
-                  title: Text('Supabase 云端同步',
-                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text(
+          TDCellGroup(
+            theme: TDCellGroupTheme.cardTheme,
+            cells: [
+              TDCell(
+                leftIconWidget: Icon(Icons.storage_outlined, color: kPrimary),
+                title: 'Supabase 云端同步',
+                description:
                     _supabaseConfigured ? '已配置云端真源' : '未配置，点此设置 Supabase 同步',
-                    style: TextStyle(color: kTextDim, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: () async {
-                    await Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => const SupabaseSettingsPage(),
-                    ));
-                    _refresh();
-                  },
+                arrow: true,
+                onClick: (cell) async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const SupabaseSettingsPage(),
+                  ));
+                  _refresh();
+                },
+              ),
+              if (AuthService.instance.isWeb && _canInstallPwa)
+                TDCell(
+                  leftIconWidget:
+                      Icon(Icons.install_desktop_outlined, color: kPrimary),
+                  title: '安装到桌面',
+                  description: '把 PWA 装到桌面或应用列表，离线可启动',
+                  arrow: true,
+                  onClick: (cell) => _installPwa(),
                 ),
-                _divider(),
-                if (AuthService.instance.isWeb && _canInstallPwa)
-                  ListTile(
-                    leading: Icon(Icons.install_desktop_outlined, color: kPrimary),
-                    title: Text('安装到桌面',
-                        style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                    subtitle: Text('把 PWA 装到桌面或应用列表，离线可启动',
-                        style: TextStyle(color: kTextDim, fontSize: 12)),
-                    trailing: Icon(Icons.chevron_right, color: kTextDim, size: 20),
-                    onTap: _installPwa,
-                  ),
-                if (AuthService.instance.isWeb && _canInstallPwa)
-                  _divider(),
-                ListTile(
-                  leading: Icon(Icons.dark_mode_outlined, color: kPrimary),
-                  title: Text('外观主题',
-                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text(
-                    _themeLabel(),
-                    style: TextStyle(color: kTextDim, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: _pickTheme,
-                ),
-                _divider(),
-                ListTile(
-                  leading: Icon(Icons.format_size_outlined, color: kPrimary),
-                  title: Text('字体大小',
-                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text(
+              TDCell(
+                leftIconWidget: Icon(Icons.dark_mode_outlined, color: kPrimary),
+                title: '外观主题',
+                description: _themeLabel(),
+                arrow: true,
+                onClick: (cell) => _pickTheme(),
+              ),
+              TDCell(
+                leftIconWidget:
+                    Icon(Icons.format_size_outlined, color: kPrimary),
+                title: '字体大小',
+                description:
                     '大字模式：${FontSizeController.instance.tier.label}（${_fontSizeDesc()}）',
-                    style: TextStyle(color: kTextDim, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: _pickFontSize,
-                ),
-                _divider(),
-                ListTile(
-                  leading: Icon(Icons.refresh_rounded, color: kPrimary),
-                  title: Text('强制刷新数据',
-                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text(
-                    '清空本地并从云端重新加载全部数据',
-                    style: TextStyle(color: kTextDim, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: _forceRefresh,
-                ),
-                _divider(),
-                ListTile(
-                  leading: Icon(Icons.restart_alt, color: kPrimary),
-                  title: Text('强制刷新页面',
-                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text(
-                    '清空浏览器缓存并重新加载前端（修复界面未更新）',
-                    style: TextStyle(color: kTextDim, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: () {
-                    // Web 端整页 reload 绕开 HTTP 缓存；原生端软重绘。
-                    forceRefreshPage();
-                  },
-                ),
-                _divider(),
-                // UI 试水：TDesign Flutter 组件演示页（分支 feat/mobile-tdesign-ui，评估后可移除）
-                ListTile(
-                  leading: Icon(Icons.style_outlined, color: kSecondary),
-                  title: Text('TDesign 组件试水',
-                      style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                  subtitle: Text(
-                    '新 UI 库观感评估（螺丝规格示例页）',
-                    style: TextStyle(color: kTextDim, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.chevron_right,
-                      color: kTextDim, size: 20),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const TDesignDemoPage()),
-                    );
-                  },
-                ),
-              ],
-            ),
+                arrow: true,
+                onClick: (cell) => _pickFontSize(),
+              ),
+              TDCell(
+                leftIconWidget: Icon(Icons.refresh_rounded, color: kPrimary),
+                title: '强制刷新数据',
+                description: '清空本地并从云端重新加载全部数据',
+                arrow: true,
+                onClick: (cell) => _forceRefresh(),
+              ),
+              TDCell(
+                leftIconWidget: Icon(Icons.restart_alt, color: kPrimary),
+                title: '强制刷新页面',
+                description: '清空浏览器缓存并重新加载前端（修复界面未更新）',
+                arrow: true,
+                onClick: (cell) {
+                  // Web 端整页 reload 绕开 HTTP 缓存；原生端软重绘。
+                  forceRefreshPage();
+                },
+              ),
+              // UI 试水：TDesign Flutter 组件演示页（分支 feat/mobile-tdesign-ui，评估后可移除）
+              TDCell(
+                leftIconWidget: Icon(Icons.style_outlined, color: kSecondary),
+                title: 'TDesign 组件试水',
+                description: '新 UI 库观感评估（螺丝规格示例页）',
+                arrow: true,
+                onClick: (cell) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const TDesignDemoPage()),
+                  );
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           _section('诊断'),
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.bug_report_outlined, color: kWarn),
-              title: Text('查看错误日志',
-                  style: TextStyle(color: kText, fontWeight: FontWeight.w500)),
-              subtitle: Text('同步失败等错误记录，可查看和复制',
-                  style: TextStyle(color: kTextDim, fontSize: 12)),
-              trailing:
-                  Icon(Icons.chevron_right, color: kTextDim, size: 20),
-              onTap: () async {
-                final content = await ErrorLog.instance.readAll();
-                if (!context.mounted) return;
-                showDialog(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('错误日志'),
-                    content: SizedBox(
-                      width: double.maxFinite,
-                      child: SingleChildScrollView(
-                        child: SelectableText(
-                          content,
-                          style: TextStyle(
-                              color: kText, fontSize: 12.5, height: 1.4),
+          TDCellGroup(
+            theme: TDCellGroupTheme.cardTheme,
+            cells: [
+              TDCell(
+                leftIconWidget: Icon(Icons.bug_report_outlined, color: kWarn),
+                title: '查看错误日志',
+                description: '同步失败等错误记录，可查看和复制',
+                arrow: true,
+                onClick: (cell) async {
+                  final content = await ErrorLog.instance.readAll();
+                  if (!context.mounted) return;
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('错误日志'),
+                      content: SizedBox(
+                        width: double.maxFinite,
+                        child: SingleChildScrollView(
+                          child: SelectableText(
+                            content,
+                            style: TextStyle(
+                                color: kText, fontSize: 12.5, height: 1.4),
+                          ),
                         ),
                       ),
+                      actions: [
+                        TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: content));
+                            TDToast.showText('日志已复制', context: ctx);
+                          },
+                          icon: const Icon(Icons.copy, size: 16),
+                          label: const Text('复制日志'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('关闭'),
+                        ),
+                      ],
                     ),
-                    actions: [
-                      TextButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: content));
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(content: Text('日志已复制')),
-                          );
-                        },
-                        icon: const Icon(Icons.copy, size: 16),
-                        label: const Text('复制日志'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('关闭'),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           // 获取安装包：登录后展示移动端 APK 下载入口（保留原「检查更新」不动）。
           if (AuthService.instance.isLoggedIn) ...[
             _section('获取安装包'),
-            Card(
-              child: Column(
-                children: [
-                  if (kIsWeb) ...[
-                    ListTile(
-                      leading: Icon(Icons.computer_outlined, color: kPrimary),
-                      title: Text('桌面端安装包',
-                          style:
-                              TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                      subtitle: _exeDownload == null
-                          ? Text(
-                              _loadingExe ? '正在获取最新版本…' : '暂无可下载的安装包',
-                              style: TextStyle(color: kTextDim, fontSize: 12))
-                          : Text(
-                              '最新 v${_exeDownload!.version} · 点击下载 Windows 客户端',
-                              style: TextStyle(color: kTextDim, fontSize: 12)),
-                      trailing: _exeDownload == null
-                          ? null
-                          : Icon(Icons.download_rounded, color: kPrimary, size: 20),
-                      onTap: _exeDownload == null
-                          ? null
-                          : () async {
-                              await _openExternal(_exeDownload!.exeUrl);
-                            },
-                    ),
-                    _divider(),
-                  ],
-                  ListTile(
-                    leading: Icon(Icons.android_outlined, color: kPrimary),
-                    title: Text('移动端安装包',
-                        style:
-                            TextStyle(color: kText, fontWeight: FontWeight.w500)),
-                    subtitle: _apkDownload == null
-                        ? Text(
-                            _loadingApk ? '正在获取最新版本…' : '暂无可下载的安装包',
-                            style: TextStyle(color: kTextDim, fontSize: 12))
-                        : Text(
-                            '最新 v${_apkDownload!.version} · 点击下载 APK',
-                            style: TextStyle(color: kTextDim, fontSize: 12)),
-                    trailing: _apkDownload == null
+            TDCellGroup(
+              theme: TDCellGroupTheme.cardTheme,
+              cells: [
+                if (kIsWeb)
+                  TDCell(
+                    leftIconWidget:
+                        Icon(Icons.computer_outlined, color: kPrimary),
+                    title: '桌面端安装包',
+                    description: _exeDownload == null
+                        ? (_loadingExe ? '正在获取最新版本…' : '暂无可下载的安装包')
+                        : '最新 v${_exeDownload!.version} · 点击下载 Windows 客户端',
+                    disabled: _exeDownload == null,
+                    noteWidget: _exeDownload == null
                         ? null
-                        : Icon(Icons.download_rounded, color: kPrimary, size: 20),
-                    onTap: _apkDownload == null
-                        ? null
-                        : () async {
-                            await _openExternal(_apkDownload!.apkUrl);
-                          },
+                        : Icon(Icons.download_rounded,
+                            color: kPrimary, size: 20),
+                    onClick: (cell) async {
+                      if (_exeDownload == null) return;
+                      await _openExternal(_exeDownload!.exeUrl);
+                    },
                   ),
-                ],
-              ),
+                TDCell(
+                  leftIconWidget: Icon(Icons.android_outlined, color: kPrimary),
+                  title: '移动端安装包',
+                  description: _apkDownload == null
+                      ? (_loadingApk ? '正在获取最新版本…' : '暂无可下载的安装包')
+                      : '最新 v${_apkDownload!.version} · 点击下载 APK',
+                  disabled: _apkDownload == null,
+                  noteWidget: _apkDownload == null
+                      ? null
+                      : Icon(Icons.download_rounded, color: kPrimary, size: 20),
+                  onClick: (cell) async {
+                    if (_apkDownload == null) return;
+                    await _openExternal(_apkDownload!.apkUrl);
+                  },
+                ),
+              ],
             ),
             const SizedBox(height: 16),
           ],
           _section('关于'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('螺丝管理',
-                      style: TextStyle(
-                          color: kText,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 4),
-                  Text(kAppVersion.isEmpty
-                      ? (kIsWeb ? 'Web 版' : '移动版')
-                      : 'v$kAppVersion · ${kIsWeb ? 'Web 版' : '移动版'}',
-                      style: TextStyle(color: kTextDim, fontSize: 12.5)),
-                  const SizedBox(height: 4),
-                  Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'
-                      '库存实时计算，与桌面版通过云端同步互通。',
-                      style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5)),
-                  // APK 检查更新入口（PWA 由 Service Worker 缓存破冰自动更新，无需手动）。
-                  if (!kIsWeb) ...[
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _checkingUpdate ? null : () => _checkUpdate(),
-                      icon: _checkingUpdate
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.system_update_alt, size: 18),
-                      label: Text(_checkingUpdate ? '正在检查…' : '检查更新'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        minimumSize: const Size(0, 34),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  ],
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: kCard,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: kBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('螺丝管理',
+                    style: TextStyle(
+                        color: kText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Text(kAppVersion.isEmpty
+                    ? (kIsWeb ? 'Web 版' : '移动版')
+                    : 'v$kAppVersion · ${kIsWeb ? 'Web 版' : '移动版'}',
+                    style: TextStyle(color: kTextDim, fontSize: 12.5)),
+                const SizedBox(height: 4),
+                Text('支持螺丝规格、牙板、冲头、皮带等业务数据的浏览与录入，'
+                    '库存实时计算，与桌面版通过云端同步互通。',
+                    style: TextStyle(color: kTextDim, fontSize: 12.5, height: 1.5)),
+                // APK 检查更新入口（PWA 由 Service Worker 缓存破冰自动更新，无需手动）。
+                if (!kIsWeb) ...[
+                  const SizedBox(height: 12),
+                  TDButton(
+                    text: _checkingUpdate ? '正在检查…' : '检查更新',
+                    type: TDButtonType.outline,
+                    theme: TDButtonTheme.primary,
+                    size: TDButtonSize.small,
+                    disabled: _checkingUpdate,
+                    iconWidget: _checkingUpdate
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.system_update_alt, size: 18),
+                    onTap: () => _checkUpdate(),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
         ],
@@ -578,22 +518,22 @@ class _MorePageState extends State<MorePage> {
   Widget _fontSizeOption(
       BuildContext ctx, FontSizeTier tier, FontSizeTier current) {
     final selected = current == tier;
-    return ListTile(
-      leading: Icon(
+    return TDCell(
+      leftIconWidget: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_off,
         color: selected ? kPrimary : kTextDim,
       ),
-      title: Text(tier.label,
+      // 选项标题按该档位倍数放大，直观预览效果。
+      titleWidget: TDText(tier.label,
           style: TextStyle(
               color: kText,
-              // 选项标题按该档位倍数放大，直观预览效果。
               fontSize: 16 * tier.factor,
               fontWeight: FontWeight.w500)),
-      subtitle: Text(
+      descriptionWidget: Text(
         '${_fontSizeTierDesc(tier)} · 约 ${(tier.factor * 100).round()}%',
         style: TextStyle(color: kTextDim, fontSize: 12),
       ),
-      onTap: () => Navigator.pop(ctx, tier),
+      onClick: (cell) => Navigator.pop(ctx, tier),
     );
   }
 
@@ -608,13 +548,13 @@ class _MorePageState extends State<MorePage> {
   Widget _themeOption(
       BuildContext ctx, ThemeMode mode, String label, ThemeMode current) {
     final selected = current == mode;
-    return ListTile(
-      leading: Icon(
+    return TDCell(
+      leftIconWidget: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_off,
         color: selected ? kPrimary : kTextDim,
       ),
-      title: Text(label, style: TextStyle(color: kText)),
-      onTap: () => Navigator.pop(ctx, mode),
+      title: label,
+      onClick: (cell) => Navigator.pop(ctx, mode),
     );
   }
 
@@ -627,23 +567,13 @@ class _MorePageState extends State<MorePage> {
     }
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('强制刷新数据？'),
-        content: Text(
-          '将清空本地数据并从云端重新加载全部业务数据，'
-          '过程可能需要一些时间。确定继续吗？',
-          style: TextStyle(color: kText, fontSize: 13.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('刷新'),
-          ),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '强制刷新数据？',
+        content:
+            '将清空本地数据并从云端重新加载全部业务数据，过程可能需要一些时间。确定继续吗？',
+        buttonText: '刷新',
+        showCloseButton: true,
+        action: () => Navigator.pop(ctx, true),
       ),
     );
     if (ok != true || !mounted) return;
@@ -669,12 +599,8 @@ class _MorePageState extends State<MorePage> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    TDToast.showText(msg, context: context);
   }
-
-  Widget _divider() => const Divider(height: 1, indent: 52);
 }
 
 /// 强制刷新进度对话框：显示实时阶段文案与转圈，完成后可关闭。

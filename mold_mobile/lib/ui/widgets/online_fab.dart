@@ -3,9 +3,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../../services/connectivity_service.dart';
-import '../theme.dart';
 
 class OnlineFab extends StatelessWidget {
   final VoidCallback onPressed;
@@ -28,19 +28,23 @@ class OnlineFab extends StatelessWidget {
       builder: (context, online, _) {
         final onTap = online ? onPressed : _offlineTip(context);
         if (extended) {
-          return FloatingActionButton.extended(
-            onPressed: onTap,
-            backgroundColor: online ? kPrimary : kTextDim.withValues(alpha: 0.4),
-            foregroundColor: Colors.white,
-            icon: Icon(icon),
-            label: Text(online ? label : '离线'),
+          return TDButton(
+            text: online ? label : '离线',
+            icon: icon,
+            type: TDButtonType.fill,
+            theme: online ? TDButtonTheme.primary : TDButtonTheme.defaultTheme,
+            size: TDButtonSize.large,
+            shape: TDButtonShape.round,
+            onTap: onTap,
           );
         }
-        return FloatingActionButton(
-          onPressed: onTap,
-          backgroundColor: online ? kPrimary : kTextDim.withValues(alpha: 0.4),
-          foregroundColor: Colors.white,
-          child: Icon(icon),
+        return TDButton(
+          icon: icon,
+          type: TDButtonType.fill,
+          theme: online ? TDButtonTheme.primary : TDButtonTheme.defaultTheme,
+          size: TDButtonSize.large,
+          shape: TDButtonShape.circle,
+          onTap: onTap,
         );
       },
     );
@@ -48,9 +52,7 @@ class OnlineFab extends StatelessWidget {
 
   VoidCallback _offlineTip(BuildContext context) {
     return () {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('当前离线，仅可浏览')));
+      TDToast.showText('当前离线，仅可浏览', context: context);
     };
   }
 }

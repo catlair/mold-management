@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/business_entry_config.dart';
 import '../core/constants.dart';
@@ -59,7 +60,13 @@ class _GenericFormPageState extends State<GenericFormPage> {
         '${_isEdit ? '编辑' : '新增'}${widget.config.resourceName}';
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: Text(title)),
+      appBar: TDNavBar(
+        title: title,
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -80,21 +87,15 @@ class _GenericFormPageState extends State<GenericFormPage> {
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: kPrimary,
-                minimumSize: const Size.fromHeight(48),
-              ),
-              child: _submitting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(_isEdit ? '保存修改' : '保存',
-                      style: const TextStyle(fontSize: 16)),
+            TDButton(
+              text: _isEdit ? '保存修改' : '保存',
+              type: TDButtonType.fill,
+              theme: TDButtonTheme.primary,
+              size: TDButtonSize.large,
+              height: 48,
+              isBlock: true,
+              disabled: _submitting,
+              onTap: _submit,
             ),
           ],
         ),
@@ -107,24 +108,49 @@ class _GenericFormPageState extends State<GenericFormPage> {
     final isName = c.key == 'name';
     final isSafety = c.key == 'safetyStock';
     final isRemark = c.key == 'remark';
+    if (!isName) {
+      // 无校验的普通字段 → TDInput（同一 controller / onChanged）。
+      return TDInput(
+        controller: controller,
+        leftLabel: c.header,
+        hintText: isRemark ? '选填' : null,
+        inputType: isSafety ? TextInputType.number : TextInputType.text,
+        maxLines: isRemark ? 3 : 1,
+        backgroundColor: kCard,
+        onChanged: (_) => setState(() {}),
+      );
+    }
+    // name 必填依赖 Form validator → 保留 TextFormField 仅重绘边框配色。
     return TextFormField(
       controller: controller,
       style: TextStyle(color: kText),
-      keyboardType:
-          isSafety ? TextInputType.number : TextInputType.text,
-      maxLines: isRemark ? 3 : 1,
-      decoration: InputDecoration(
-        labelText: isName ? '${c.header} *' : c.header,
-        hintText: isRemark ? '选填' : null,
-      ),
+      keyboardType: TextInputType.text,
+      decoration: _deco(label: '${c.header} *'),
       onChanged: (_) => setState(() {}),
-      validator: isName
-          ? (v) => (v == null || v.trim().isEmpty)
-              ? '请输入${c.header}'
-              : null
+      validator: (v) => (v == null || v.trim().isEmpty)
+          ? '请输入${c.header}'
           : null,
     );
   }
+
+  InputDecoration _deco({String? label}) => InputDecoration(
+        labelText: label,
+        labelStyle: TextStyle(color: kTextDim),
+        hintStyle: TextStyle(color: kTextDim),
+        filled: true,
+        fillColor: kCard,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        enabledBorder: _border(kBorder),
+        focusedBorder: _border(kPrimary),
+        errorBorder: _border(kDanger),
+        focusedErrorBorder: _border(kDanger),
+      );
+
+  OutlineInputBorder _border(Color color) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: color),
+      );
 
   Future<void> _submit() async {
     if (_submitting) return;

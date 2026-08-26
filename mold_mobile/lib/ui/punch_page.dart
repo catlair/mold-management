@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -88,28 +89,26 @@ class _PunchPageState extends State<PunchPage> {
     final rows = _filtered;
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('冲头')),
+      appBar: TDNavBar(
+        title: '冲头',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        useDefaultBack: false,
+      ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: TextField(
+            child: TDInput(
               controller: _search,
-              style: TextStyle(color: kText),
-              decoration: InputDecoration(
-                hintText: '搜索名称 / 规格 / 材质',
-                prefixIcon: Icon(Icons.search, color: kTextDim),
-                suffixIcon: _kw.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: Icon(Icons.clear, color: kTextDim),
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _kw = '');
-                        },
-                      ),
-              ),
+              hintText: '搜索名称 / 规格 / 材质',
+              leftIcon: Icon(Icons.search, color: kTextDim),
+              backgroundColor: kCard,
               onChanged: (v) => setState(() => _kw = v.trim()),
+              onClearTap: () {
+                _search.clear();
+                setState(() => _kw = '');
+              },
             ),
           ),
           Expanded(child: _body(rows)),
@@ -221,25 +220,22 @@ class _PunchPageState extends State<PunchPage> {
   Future<void> _deletePunch(Map<String, Object?> row) async {
     final name = '${row['name'] ?? ''}'.trim();
     final label = name.isEmpty ? '${row['id'] ?? ''}' : name;
-    final ok = await showDialog<bool>(
+    await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除冲头'),
-        content: Text('确定删除「$label」？此操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: kDanger),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+      builder: (_) => TDConfirmDialog(
+        title: '删除冲头',
+        content: '确定删除「$label」？此操作不可恢复。',
+        buttonText: '删除',
+        showCloseButton: true,
+        action: () {
+          Navigator.pop(context);
+          _doDeletePunch(row);
+        },
       ),
     );
-    if (ok != true) return;
+  }
+
+  Future<void> _doDeletePunch(Map<String, Object?> row) async {
     try {
       await PunchEntryService.instance.deletePunch('${row['id'] ?? ''}');
       if (!mounted) return;
@@ -252,11 +248,11 @@ class _PunchPageState extends State<PunchPage> {
   }
 
   void _toast(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kSurface,
-      duration: const Duration(seconds: 2),
-    ));
+    TDToast.showText(
+      msg,
+      context: context,
+      backgroundColor: error ? kDanger : null,
+    );
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -267,16 +263,7 @@ class _PunchPageState extends State<PunchPage> {
       return _errorView();
     }
     if (rows.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-            const SizedBox(height: 12),
-            Text('暂无数据', style: TextStyle(color: kTextDim)),
-          ],
-        ),
-      );
+      return const Center(child: TDEmpty(emptyText: '暂无数据'));
     }
     return WideGridList(
       itemCount: rows.length,
@@ -308,10 +295,11 @@ class _PunchPageState extends State<PunchPage> {
                 textAlign: TextAlign.center),
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh),
-            label: const Text('重试'),
+          TDButton(
+            text: '重试',
+            type: TDButtonType.outline,
+            theme: TDButtonTheme.primary,
+            onTap: _load,
           ),
         ],
       ),
@@ -414,18 +402,16 @@ class _PunchCard extends StatelessWidget {
     return (kTextDim, '—');
   }
 
+  TDTagTheme _tagTheme(Color color) {
+    if (color == kDanger) return TDTagTheme.danger;
+    if (color == kOk) return TDTagTheme.success;
+    if (color == kWarn) return TDTagTheme.warning;
+    return TDTagTheme.defaultTheme;
+  }
+
   Widget _chip(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: kPrimary.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
-      ),
-      child: Text(text,
-          style: TextStyle(
-              color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
-    );
+    return TDTag(text,
+        theme: TDTagTheme.primary, isLight: true, size: TDTagSize.small);
   }
 
   Widget _kv(String label, String value, {Color? color, bool bold = false}) {
@@ -448,16 +434,7 @@ class _PunchCard extends StatelessWidget {
 
   Widget _statusBadge(String status, Color color) {
     if (status.isEmpty || status == '—') return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(status,
-          style: TextStyle(
-              color: color, fontSize: 11.5, fontWeight: FontWeight.w600)),
-    );
+    return TDTag(status,
+        theme: _tagTheme(color), isLight: true, size: TDTagSize.small);
   }
 }

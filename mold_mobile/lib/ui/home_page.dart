@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -147,9 +148,7 @@ class _HomePageState extends State<HomePage> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    TDToast.showText(msg, context: context);
   }
 
   /// 可复制的错误对话框（手机弹窗文本无法复制的问题）。
@@ -197,7 +196,13 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('模具管理')),
+      // 首页无返回语义，关闭默认返回箭头。
+      appBar: TDNavBar(
+        title: '模具管理',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        useDefaultBack: false,
+      ),
       body: RefreshIndicator(
         color: kPrimary,
         onRefresh: _refresh,
@@ -219,10 +224,14 @@ class _HomePageState extends State<HomePage> {
   Widget _syncCard() {
     final has = DbService.instance.hasDatabase;
     final busy = _busy;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Row(
           children: [
             Container(
               width: 44,
@@ -277,18 +286,16 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(width: 8),
             // 加载中禁用按钮（转圈代替），避免重复触发。
-            FilledButton.icon(
-              onPressed: busy ? null : _sync,
-              style: FilledButton.styleFrom(
-                backgroundColor: kPrimary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-              icon: const Icon(Icons.download, size: 18),
-              label: const Text('同步'),
+            TDButton(
+              text: '同步',
+              type: TDButtonType.fill,
+              theme: TDButtonTheme.primary,
+              size: TDButtonSize.medium,
+              disabled: busy,
+              iconWidget: const Icon(Icons.download, size: 18),
+              onTap: _sync,
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -383,7 +390,12 @@ class _ModuleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,

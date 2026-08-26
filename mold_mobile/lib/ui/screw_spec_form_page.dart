@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -260,7 +261,13 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: Text(_isEdit ? '编辑螺丝规格' : '添加螺丝规格')),
+      appBar: TDNavBar(
+        title: _isEdit ? '编辑螺丝规格' : '添加螺丝规格',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -310,21 +317,32 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
             _DuplicateBanner(candidate: _collect(), isEdit: _isEdit,
                 existingId: _isEdit ? '${widget.existing?['id'] ?? ''}' : null),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: kPrimary,
-                minimumSize: const Size.fromHeight(48),
-              ),
+            TDButton(
+              text: _isEdit ? '保存修改' : '保存',
+              type: TDButtonType.fill,
+              theme: TDButtonTheme.primary,
+              size: TDButtonSize.large,
+              isBlock: true,
+              height: 48,
+              disabled: _submitting,
+              onTap: _submit,
               child: _submitting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: kBg),
+                        ),
+                        const SizedBox(width: 8),
+                        TDText('保存中…',
+                            style:
+                                TextStyle(fontSize: 16, color: kBg)),
+                      ],
                     )
-                  : Text(_isEdit ? '保存修改' : '保存',
-                      style: const TextStyle(fontSize: 16)),
+                  : null,
             ),
           ],
         ),
@@ -507,49 +525,49 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
   Future<bool> _confirmDuplicate(List<String> reasons) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重复规格确认'),
-        content: Text(
-          '检测到与现有记录相同：\n\n${reasons.join('\n')}\n\n'
-          '如果这是不同客户或不同要求的独立规格，请点「仍要保存」继续；\n'
-          '如果重复了，请点「返回修改」。',
+      builder: (ctx) => TDAlertDialog(
+        title: '重复规格确认',
+        content: '检测到与现有记录相同：\n\n${reasons.join('\n')}\n\n'
+            '如果这是不同客户或不同要求的独立规格，请点「仍要保存」继续；\n'
+            '如果重复了，请点「返回修改」。',
+        leftBtn: TDDialogButtonOptions(
+          title: '返回修改',
+          theme: TDButtonTheme.defaultTheme,
+          action: () => Navigator.of(ctx).pop(false),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('返回修改', style: TextStyle(color: kTextDim)),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('仍要保存'),
-          ),
-        ],
+        rightBtn: TDDialogButtonOptions(
+          title: '仍要保存',
+          theme: TDButtonTheme.primary,
+          action: () => Navigator.of(ctx).pop(true),
+        ),
       ),
     );
     return ok ?? false;
   }
 
   void _toast(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kSurface,
-      duration: const Duration(seconds: 2),
-    ));
+    if (error) {
+      TDToast.showFail(msg, context: context);
+    } else {
+      TDToast.showText(msg, context: context);
+    }
   }
 
   Widget _fieldCard(List<Widget> fields) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            for (var i = 0; i < fields.length; i++) ...[
-              if (i > 0) const SizedBox(height: 14),
-              fields[i],
-            ],
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kBorder),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < fields.length; i++) ...[
+            if (i > 0) const SizedBox(height: 14),
+            fields[i],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -559,14 +577,18 @@ class _ScrewSpecFormPageState extends State<ScrewSpecFormPage> {
     required String label,
     String? hint,
     bool multiline = false,
-    String? Function(String?)? validator,
   }) {
-    return TextFormField(
+    return TDInput(
       controller: c,
-      style: TextStyle(color: kText),
+      leftLabel: label,
+      leftLabelStyle: TextStyle(color: kTextDim, fontSize: 14),
+      hintText: hint,
+      hintTextStyle: TextStyle(color: kTextDim),
+      textStyle: TextStyle(color: kText),
+      backgroundColor: Colors.transparent,
       maxLines: multiline ? 3 : 1,
-      decoration: InputDecoration(labelText: label, hintText: hint),
-      validator: validator,
+      inputType: multiline ? TextInputType.multiline : TextInputType.text,
+      showBottomDivider: false,
       // 点击输入框外部（选择器/空白处）时收起焦点与键盘。
       onTapOutside: (_) =>
           FocusManager.instance.primaryFocus?.unfocus(),

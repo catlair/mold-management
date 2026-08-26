@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/business_entry_config.dart';
 import '../core/constants.dart';
@@ -89,30 +90,28 @@ class _BusinessListPageState extends State<BusinessListPage> {
     final rows = _filtered;
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: Text(_appBarTitle)),
+      appBar: TDNavBar(
+        title: _appBarTitle,
+        backgroundColor: kSurface,
+        titleColor: kText,
+        useDefaultBack: true,
+      ),
       body: Column(
         children: [
           if (widget.header != null) widget.header!,
           if (widget.searchKey != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: TextField(
+              child: TDInput(
                 controller: _search,
-                style: TextStyle(color: kText),
-                decoration: InputDecoration(
-                  hintText: '搜索 ${_labelOf(widget.searchKey!)}',
-                  prefixIcon: Icon(Icons.search, color: kTextDim),
-                  suffixIcon: _kw.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: Icon(Icons.clear, color: kTextDim),
-                          onPressed: () {
-                            _search.clear();
-                            setState(() => _kw = '');
-                          },
-                        ),
-                ),
+                hintText: '搜索 ${_labelOf(widget.searchKey!)}',
+                leftIcon: Icon(Icons.search, color: kTextDim),
+                backgroundColor: kCard,
                 onChanged: (v) => setState(() => _kw = v.trim()),
+                onClearTap: () {
+                  _search.clear();
+                  setState(() => _kw = '');
+                },
               ),
             ),
           Expanded(child: _body(rows)),
@@ -244,25 +243,23 @@ class _BusinessListPageState extends State<BusinessListPage> {
     final config = _config!;
     final name = '${row['name'] ?? ''}'.trim();
     final label = name.isEmpty ? '${row['id'] ?? ''}' : name;
-    final ok = await showDialog<bool>(
+    await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('删除${config.resourceName}'),
-        content: Text('确定删除「$label」？此操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: kDanger),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+      builder: (_) => TDConfirmDialog(
+        title: '删除${config.resourceName}',
+        content: '确定删除「$label」？此操作不可恢复。',
+        buttonText: '删除',
+        showCloseButton: true,
+        action: () {
+          Navigator.pop(context);
+          _doDelete(config, row);
+        },
       ),
     );
-    if (ok != true) return;
+  }
+
+  Future<void> _doDelete(
+      BusinessEntryConfig config, Map<String, Object?> row) async {
     try {
       await GenericEntryService.instance.deleteInfo(config, '${row['id'] ?? ''}');
       if (!mounted) return;
@@ -275,11 +272,11 @@ class _BusinessListPageState extends State<BusinessListPage> {
   }
 
   void _toast(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kSurface,
-      duration: const Duration(seconds: 2),
-    ));
+    TDToast.showText(
+      msg,
+      context: context,
+      backgroundColor: error ? kDanger : null,
+    );
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -299,10 +296,11 @@ class _BusinessListPageState extends State<BusinessListPage> {
               Text(_error,
                   style: TextStyle(color: kTextDim), textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
+              TDButton(
+                text: '重试',
+                type: TDButtonType.outline,
+                theme: TDButtonTheme.primary,
+                onTap: _load,
               ),
             ],
           ),
@@ -314,13 +312,13 @@ class _BusinessListPageState extends State<BusinessListPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-            const SizedBox(height: 12),
-            Text(_kw.isEmpty ? '暂无数据' : '无匹配结果',
-                style: TextStyle(color: kTextDim)),
+            TDEmpty(emptyText: _kw.isEmpty ? '暂无数据' : '无匹配结果'),
             const SizedBox(height: 8),
-            Text('点击右上角同步按钮从坚果云拉取数据',
-                style: TextStyle(color: kTextDim, fontSize: 12)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text('点击右上角同步按钮从坚果云拉取数据',
+                  style: TextStyle(color: kTextDim, fontSize: 12)),
+            ),
           ],
         ),
       );

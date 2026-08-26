@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -106,28 +107,27 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
     final rows = _filtered;
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('螺丝规格')),
+      appBar: TDNavBar(
+        title: '螺丝规格',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+      ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: TextField(
+            child: TDInput(
               controller: _search,
-              style: TextStyle(color: kText),
-              decoration: InputDecoration(
-                hintText: '搜索名称 / 客户 / 外部ID',
-                prefixIcon: Icon(Icons.search, color: kTextDim),
-                suffixIcon: _kw.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: Icon(Icons.clear, color: kTextDim),
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _kw = '');
-                        },
-                      ),
-              ),
+              hintText: '搜索名称 / 客户 / 外部ID',
+              leftIcon: Icon(Icons.search, color: kTextDim),
+              backgroundColor: kCard,
               onChanged: (v) => setState(() => _kw = v.trim()),
+              onClearTap: () {
+                _search.clear();
+                setState(() => _kw = '');
+              },
             ),
           ),
           Expanded(child: _body(rows)),
@@ -155,26 +155,65 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: Container(
+          color: kSurface,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 6),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kBorder,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              _menuItem(
+                ctx,
+                icon: Icons.edit,
+                color: kPrimary,
+                label: '编辑规格',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openForm(row);
+                },
+              ),
+              _menuItem(
+                ctx,
+                icon: Icons.delete_outline,
+                color: kDanger,
+                label: '删除规格',
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _delete(row);
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuItem(
+    BuildContext ctx, {
+    required IconData icon,
+    required Color color,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
           children: [
-            ListTile(
-              leading: Icon(Icons.edit, color: kPrimary),
-              title: const Text('编辑规格'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _openForm(row);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: kDanger),
-              title: const Text('删除规格'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _delete(row);
-              },
-            ),
-            const SizedBox(height: 8),
+            Icon(icon, color: color, size: 22),
+            const SizedBox(width: 12),
+            TDText(label,
+                style: TextStyle(color: kText, fontSize: 15)),
           ],
         ),
       ),
@@ -186,20 +225,12 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
     final label = name.isEmpty ? '#${row['id'] ?? ''}' : name;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除规格'),
-        content: Text('确定删除「$label」？将同时清理关联的冲头/牙板记录，此操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: kDanger),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '删除规格',
+        content: '确定删除「$label」？将同时清理关联的冲头/牙板记录，此操作不可恢复。',
+        buttonText: '删除',
+        showCloseButton: true,
+        action: () => Navigator.of(ctx).pop(true),
       ),
     );
     if (ok != true) return;
@@ -215,11 +246,11 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
   }
 
   void _toast(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? kDanger : kSurface,
-      duration: const Duration(seconds: 2),
-    ));
+    if (error) {
+      TDToast.showFail(msg, context: context);
+    } else {
+      TDToast.showText(msg, context: context);
+    }
   }
 
   Widget _body(List<Map<String, Object?>> rows) {
@@ -257,15 +288,17 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Text(_error,
+            child: TDText(_error,
                 style: TextStyle(color: kTextDim),
                 textAlign: TextAlign.center),
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh),
-            label: const Text('重试'),
+          TDButton(
+            text: '重试',
+            type: TDButtonType.fill,
+            theme: TDButtonTheme.primary,
+            icon: Icons.refresh,
+            onTap: _load,
           ),
         ],
       ),
@@ -312,87 +345,88 @@ class _ScrewCard extends StatelessWidget {
     ];
     final remark = _s('remark');
 
-    return Card(
+    return Container(
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      child: InkWell(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: kCard,
         borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 头部：名称 + 规格摘要 + 箭头
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        border: Border.all(color: kBorder),
+      ),
+      child: Material(
+        color: kCard,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 头部：名称 + 规格摘要 + 箭头
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TDText(name,
+                              style: TextStyle(
+                                  color: kText,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w600),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right,
+                        color: kTextDim, size: 22),
+                  ],
+                ),
+                // 头型/牙型标签
+                if (headType.isNotEmpty || threadType.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
                       children: [
-                        Text(name,
-                            style: TextStyle(
-                                color: kText,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w600),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis),
+                        if (headType.isNotEmpty)
+                          TDTag('头型 $headType',
+                              theme: TDTagTheme.primary,
+                              size: TDTagSize.small),
+                        if (threadType.isNotEmpty)
+                          TDTag('牙型 $threadType',
+                              theme: TDTagTheme.success,
+                              size: TDTagSize.small),
                       ],
                     ),
                   ),
-                  Icon(Icons.chevron_right,
-                      color: kTextDim, size: 22),
-                ],
-              ),
-              // 头型/牙型标签
-              if (headType.isNotEmpty || threadType.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      if (headType.isNotEmpty) _chip('头型 $headType'),
-                      if (threadType.isNotEmpty) _chip('牙型 $threadType'),
-                    ],
+                if (fields.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Divider(color: kBorder, height: 1),
                   ),
-                ),
-              if (fields.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Divider(color: kBorder, height: 1),
-                ),
-                // 2 列字段网格
-                _fieldGrid(fields),
+                  // 2 列字段网格
+                  _fieldGrid(fields),
+                ],
+                if (remark.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Divider(color: kBorder, height: 1),
+                  ),
+                  TDText('备注：$remark',
+                      style: TextStyle(
+                          color: kTextDim, fontSize: 12.5, height: 1.4)),
+                ],
               ],
-              if (remark.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(color: kBorder, height: 1),
-                ),
-                Text('备注：$remark',
-                    style: TextStyle(
-                        color: kTextDim, fontSize: 12.5, height: 1.4)),
-              ],
-            ],
+            ),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _chip(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: kPrimary.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
-      ),
-      child: Text(text,
-          style: TextStyle(
-              color: kPrimary, fontSize: 12, fontWeight: FontWeight.w500)),
     );
   }
 
@@ -444,19 +478,17 @@ class _EmptyView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-          const SizedBox(height: 12),
-          Text('暂无数据', style: TextStyle(color: kTextDim)),
-          const SizedBox(height: 8),
+          const TDEmpty(emptyText: '暂无数据'),
           Text('请在首页点击「同步」从坚果云拉取数据',
               style: TextStyle(color: kTextDim, fontSize: 12)),
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () {
+          TDButton(
+            text: '返回首页',
+            type: TDButtonType.outline,
+            theme: TDButtonTheme.primary,
+            onTap: () {
               Navigator.of(context).popUntil((r) => r.isFirst);
             },
-            icon: const Icon(Icons.home, size: 18),
-            label: const Text('返回首页'),
           ),
         ],
       ),

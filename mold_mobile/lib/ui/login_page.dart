@@ -7,6 +7,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../services/auth_service.dart';
 import 'theme.dart';
@@ -64,8 +65,6 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    // 宽屏下卡片悬浮居中；手机宽度下接近全屏。
-    final isWide = MediaQuery.sizeOf(context).width > 560;
     return Scaffold(
       backgroundColor: kBg,
       body: Container(
@@ -92,15 +91,6 @@ class _LoginPageState extends State<LoginPage> {
                   color: kCard,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: kBorder),
-                  boxShadow: isWide
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 32,
-                            offset: const Offset(0, 12),
-                          ),
-                        ]
-                      : null,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -110,15 +100,11 @@ class _LoginPageState extends State<LoginPage> {
                       width: 64,
                       height: 64,
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [kPrimary, kPrimary.withValues(alpha: 0.7)],
-                        ),
+                        color: kPrimary.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(18),
                       ),
-                      child: const Icon(Icons.handyman_outlined,
-                          color: Colors.white, size: 36),
+                      child: Icon(Icons.handyman_outlined,
+                          color: kPrimary, size: 36),
                     ),
                     const SizedBox(height: 16),
                     Text('模具管理',
@@ -131,52 +117,41 @@ class _LoginPageState extends State<LoginPage> {
                         style: TextStyle(color: kTextDim, fontSize: 13)),
                     const SizedBox(height: 28),
                     // 账号
-                    TextField(
+                    TDInput(
                       controller: _usernameCtrl,
-                      enabled: !_loading,
-                      style: TextStyle(color: kText),
-                      decoration: InputDecoration(
-                        labelText: '账号',
-                        hintText: '请输入预设账号（如工号/姓名拼音）',
-                        prefixIcon: const Icon(Icons.person_outline),
-                        filled: true,
-                        fillColor: kSurface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: kBorder),
-                        ),
-                      ),
-                      autocorrect: false,
-                      textInputAction: TextInputAction.next,
+                      leftIcon: const Icon(Icons.person_outline),
+                      leftLabel: '账号',
+                      hintText: '请输入预设账号（如工号/姓名拼音）',
+                      hintTextStyle: TextStyle(color: kTextDim),
+                      textStyle: TextStyle(color: kText),
+                      backgroundColor: kSurface,
+                      readOnly: _loading,
+                      needClear: false,
+                      inputAction: TextInputAction.next,
                     ),
                     const SizedBox(height: 14),
                     // 密码
-                    TextField(
+                    TDInput(
                       controller: _passwordCtrl,
-                      enabled: !_loading,
+                      leftIcon: const Icon(Icons.lock_outline),
+                      leftLabel: '密码',
                       obscureText: _obscure,
-                      style: TextStyle(color: kText),
-                      decoration: InputDecoration(
-                        labelText: '密码',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: kTextDim,
-                          ),
-                          onPressed: () =>
-                              setState(() => _obscure = !_obscure),
+                      hintText: '请输入密码',
+                      hintTextStyle: TextStyle(color: kTextDim),
+                      textStyle: TextStyle(color: kText),
+                      backgroundColor: kSurface,
+                      readOnly: _loading,
+                      needClear: false,
+                      rightWidget: IconButton(
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          color: kTextDim,
                         ),
-                        filled: true,
-                        fillColor: kSurface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: kBorder),
-                        ),
+                        onPressed: () =>
+                            setState(() => _obscure = !_obscure),
                       ),
-                      autocorrect: false,
                       onSubmitted: (_) => _login(),
                     ),
                     if (_error != null) ...[
@@ -197,26 +172,24 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ],
                     const SizedBox(height: 20),
-                    // 登录按钮
-                    SizedBox(
+                    // 登录按钮（加载中：禁用 + 转圈代替文字，防止重复提交）
+                    TDButton(
+                      text: _loading ? null : '登录',
+                      type: TDButtonType.fill,
+                      theme: TDButtonTheme.primary,
+                      size: TDButtonSize.large,
                       width: double.infinity,
                       height: 48,
-                      child: FilledButton(
-                        onPressed: _loading ? null : _login,
-                        style: FilledButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: _loading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Text('登录', style: TextStyle(fontSize: 15)),
-                      ),
+                      disabled: _loading,
+                      iconWidget: _loading
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2),
+                            )
+                          : null,
+                      onTap: _login,
                     ),
                     const SizedBox(height: 16),
                     Text('仅限内部员工使用 · 账号由管理员预置',

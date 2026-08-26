@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -88,7 +89,12 @@ class _InventoryPageState extends State<InventoryPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('库存')),
+      appBar: TDNavBar(
+        title: '库存',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        useDefaultBack: true,
+      ),
       body: Column(
         children: [
           SizedBox(
@@ -101,20 +107,15 @@ class _InventoryPageState extends State<InventoryPage> {
               itemBuilder: (context, i) {
                 final selected = i == _tab;
                 final name = _tables[i].name.replaceAll('库存汇总', '');
-                return ChoiceChip(
-                  label: Text(name),
-                  selected: selected,
-                  showCheckmark: false,
-                  onSelected: (_) => _switch(i),
-                  selectedColor: kPrimary.withValues(alpha: 0.25),
-                  backgroundColor: kCard,
-                  side: BorderSide(
-                    color: selected ? kPrimary : kBorder,
-                  ),
-                  labelStyle: TextStyle(
-                    color: selected ? kPrimary : kTextDim,
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                return GestureDetector(
+                  onTap: () => _switch(i),
+                  child: Center(
+                    child: TDTag(
+                      name,
+                      theme:
+                          selected ? TDTagTheme.primary : TDTagTheme.defaultTheme,
+                      size: TDTagSize.large,
+                    ),
                   ),
                 );
               },
@@ -122,23 +123,16 @@ class _InventoryPageState extends State<InventoryPage> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-            child: TextField(
+            child: TDInput(
               controller: _search,
-              style: TextStyle(color: kText),
-              decoration: InputDecoration(
-                hintText: '搜索名称 / 库存数量 / 状态',
-                prefixIcon: Icon(Icons.search, color: kTextDim),
-                suffixIcon: _kw.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: Icon(Icons.clear, color: kTextDim),
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _kw = '');
-                        },
-                      ),
-              ),
+              hintText: '搜索名称 / 库存数量 / 状态',
+              leftIcon: Icon(Icons.search, color: kTextDim),
+              backgroundColor: kCard,
               onChanged: (v) => setState(() => _kw = v.trim()),
+              onClearTap: () {
+                _search.clear();
+                setState(() => _kw = '');
+              },
             ),
           ),
           Expanded(child: _body(_filtered)),
@@ -164,10 +158,11 @@ class _InventoryPageState extends State<InventoryPage> {
                   style: TextStyle(color: kTextDim),
                   textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('重试'),
+              TDButton(
+                text: '重试',
+                type: TDButtonType.outline,
+                theme: TDButtonTheme.primary,
+                onTap: _load,
               ),
             ],
           ),
@@ -175,16 +170,7 @@ class _InventoryPageState extends State<InventoryPage> {
       );
     }
     if (rows.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.inbox_outlined, color: kTextDim, size: 48),
-            const SizedBox(height: 12),
-            Text('暂无数据', style: TextStyle(color: kTextDim)),
-          ],
-        ),
-      );
+      return const Center(child: TDEmpty(emptyText: '暂无数据'));
     }
     return RefreshIndicator(
       color: kPrimary,
@@ -300,16 +286,11 @@ class _StockCard extends StatelessWidget {
   }
 
   Widget _statusChip(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Text(text,
-          style: TextStyle(
-              color: color, fontSize: 11.5, fontWeight: FontWeight.w600)),
+    return TDTag(
+      text,
+      theme: color == kWarn ? TDTagTheme.warning : TDTagTheme.success,
+      isLight: true,
+      size: TDTagSize.small,
     );
   }
 }

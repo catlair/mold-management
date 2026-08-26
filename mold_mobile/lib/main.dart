@@ -20,6 +20,7 @@ import 'ui/login_page.dart';
 import 'ui/more_page.dart';
 import 'ui/punch_page.dart';
 import 'ui/screw_spec_page.dart';
+import 'ui/tdesign_theme.dart';
 import 'ui/theme.dart';
 import 'ui/font_size.dart';
 
@@ -89,9 +90,12 @@ class MoldMobileApp extends StatelessWidget {
                 // 页面里大量使用全局颜色 getter（kBg/kSurface 等），它们不依赖
                 // Theme InheritedWidget，MaterialApp 切换 themeMode 不会触发页面重建；
                 // 用「key = 主题模式+字号档位」强制 rebuild，颜色 getter 才会重新求值生效。
-                builder: (context, child) => KeyedSubtree(
-                  key: ValueKey('$mode|$tier'),
-                  child: child!,
+                builder: (context, child) => withMoldTdTheme(
+                  context,
+                  KeyedSubtree(
+                    key: ValueKey('$mode|$tier'),
+                    child: child!,
+                  ),
                 ),
                 home: const _RootGate(),
               ),

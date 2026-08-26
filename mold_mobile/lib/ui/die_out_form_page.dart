@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../core/constants.dart';
 import '../data/db_service.dart';
@@ -65,7 +66,13 @@ class _DieOutFormPageState extends State<DieOutFormPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('牙板领用')),
+      appBar: TDNavBar(
+        title: '牙板领用',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+      ),
       body: _loading
           ? Center(child: CircularProgressIndicator(color: kPrimary))
           : Form(
@@ -86,21 +93,15 @@ class _DieOutFormPageState extends State<DieOutFormPage> {
                     _textField(_remark, label: '备注', hint: '选填'),
                   ]),
                   const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _submitting ? null : _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kPrimary,
-                      minimumSize: const Size.fromHeight(48),
-                    ),
-                    child: _submitting
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Text('保存领用记录',
-                            style: TextStyle(fontSize: 16)),
+                  TDButton(
+                    text: '保存领用记录',
+                    type: TDButtonType.fill,
+                    theme: TDButtonTheme.primary,
+                    size: TDButtonSize.large,
+                    height: 48,
+                    isBlock: true,
+                    disabled: _submitting,
+                    onTap: _submit,
                   ),
                 ],
               ),
@@ -223,15 +224,47 @@ class _DieOutFormPageState extends State<DieOutFormPage> {
     bool number = false,
     String? Function(String?)? validator,
   }) {
+    if (validator == null) {
+      // 无校验的普通字段 → TDInput（同一 controller / onChanged）。
+      return TDInput(
+        controller: c,
+        leftLabel: label,
+        hintText: hint,
+        inputType: number ? TextInputType.number : TextInputType.text,
+        backgroundColor: kCard,
+        onChanged: (_) => setState(() {}),
+      );
+    }
+    // 依赖 Form validator 的字段 → 保留 TextFormField 仅重绘边框配色。
     return TextFormField(
       controller: c,
       style: TextStyle(color: kText),
       keyboardType: number ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(labelText: label, hintText: hint),
+      decoration: _deco(label: label, hint: hint),
       onChanged: (_) => setState(() {}),
       validator: validator,
     );
   }
+
+  InputDecoration _deco({String? label, String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: TextStyle(color: kTextDim),
+        hintStyle: TextStyle(color: kTextDim),
+        filled: true,
+        fillColor: kCard,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        enabledBorder: _border(kBorder),
+        focusedBorder: _border(kPrimary),
+        errorBorder: _border(kDanger),
+        focusedErrorBorder: _border(kDanger),
+      );
+
+  OutlineInputBorder _border(Color color) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: color),
+      );
 
   void _toast(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(

@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../services/agent_config.dart';
 import '../services/app_log.dart';
@@ -137,10 +138,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     final model = _modelCtrl.text.trim();
     final apiKey = _apiKeyCtrl.text.trim();
     if (endpoint.isEmpty || model.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('接口地址和模型名称必填'),
-        backgroundColor: kSurface,
-      ));
+      TDToast.showText('接口地址和模型名称必填', context: context);
       return;
     }
     AgentPreset? preset;
@@ -184,42 +182,33 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
       _isNew = false;
       _editingConfig = null;
     });
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: const Text('配置已保存'),
-      backgroundColor: kSurface,
-    ));
+    TDToast.showText('配置已保存', context: context);
   }
 
   Future<void> _activate(String id) async {
     await AgentConfigStore.instance.setActiveConfig(id);
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: const Text('已切换为当前使用的配置'),
-      backgroundColor: kSurface,
-    ));
+    TDToast.showText('已切换为当前使用的配置', context: context);
   }
 
   Future<void> _remove(AgentConfig config) async {
-    final confirm = await showDialog<bool>(
+    await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kSurface,
-        title: const Text('删除配置'),
-        content: Text('确定删除配置「${config.displayName}」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('取消', style: TextStyle(color: kTextDim)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text('删除', style: TextStyle(color: kWarn)),
-          ),
-        ],
+      builder: (ctx) => TDConfirmDialog(
+        title: '删除配置',
+        content: '确定删除配置「${config.displayName}」吗？',
+        buttonText: '删除',
+        showCloseButton: true,
+        action: () {
+          Navigator.pop(ctx);
+          _doRemove(config);
+        },
       ),
     );
-    if (confirm != true) return;
+  }
+
+  Future<void> _doRemove(AgentConfig config) async {
     await AgentConfigStore.instance.remove(config.id);
     await _load();
   }
@@ -228,19 +217,22 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     await AgentConfigStore.instance.restoreDefault();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: const Text('已恢复默认配置（OpenCode Zen 免费版）'),
-      backgroundColor: kSurface,
-    ));
+    TDToast.showText('已恢复默认配置（OpenCode Zen 免费版）', context: context);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('AI 服务配置')),
+      appBar: TDNavBar(
+        title: 'AI 服务配置',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+        useDefaultBack: true,
+      ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: kPrimary))
+          ? const Center(child: TDLoading(size: TDLoadingSize.small))
           : (_editing ? _buildEditor() : _buildList()),
     );
   }
@@ -263,77 +255,80 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
           ),
         ),
         const SizedBox(height: 12),
-        for (final config in _configs)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading: Icon(
-                config.id == _activeId
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-                color: config.id == _activeId ? kPrimary : kTextDim,
-              ),
-              title: Text(
-                config.displayName,
-                style: TextStyle(
-                    color: kText, fontSize: 14.5, fontWeight: FontWeight.w600),
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  '${config.model}${config.keyRequired ? ' · 需 Key' : ''}',
-                  style: TextStyle(color: kTextDim, fontSize: 12),
+        TDCellGroup(
+          theme: TDCellGroupTheme.cardTheme,
+          cells: [
+            for (final config in _configs)
+              TDCell(
+                leftIconWidget: Icon(
+                  config.id == _activeId
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: config.id == _activeId ? kPrimary : kTextDim,
+                  size: 22,
+                ),
+                title: config.displayName,
+                description: '${config.model}${config.keyRequired ? ' · 需 Key' : ''}',
+                noteWidget: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (config.id != _activeId)
+                      TDButton(
+                        text: '使用',
+                        type: TDButtonType.text,
+                        theme: TDButtonTheme.primary,
+                        size: TDButtonSize.small,
+                        onTap: () => _activate(config.id),
+                      ),
+                    IconButton(
+                      tooltip: '编辑',
+                      icon: Icon(Icons.edit_outlined, color: kTextDim, size: 20),
+                      onPressed: () => _beginEdit(config),
+                    ),
+                    IconButton(
+                      tooltip: '删除',
+                      icon: Icon(Icons.delete_outline, color: kTextDim, size: 20),
+                      onPressed: _configs.length > 1
+                          ? () => _remove(config)
+                          : null,
+                    ),
+                  ],
                 ),
               ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (config.id != _activeId)
-                    TextButton(
-                      onPressed: () => _activate(config.id),
-                      child: Text('使用', style: TextStyle(color: kPrimary)),
-                    ),
-                  IconButton(
-                    tooltip: '编辑',
-                    icon: Icon(Icons.edit_outlined, color: kTextDim, size: 20),
-                    onPressed: () => _beginEdit(config),
-                  ),
-                  IconButton(
-                    tooltip: '删除',
-                    icon: Icon(Icons.delete_outline, color: kTextDim, size: 20),
-                    onPressed: _configs.length > 1
-                        ? () => _remove(config)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        const SizedBox(height: 8),
-        FilledButton.tonalIcon(
-          onPressed: _beginNew,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(48),
-            backgroundColor: kSurface,
-            foregroundColor: kPrimary,
-          ),
-          icon: const Icon(Icons.add),
-          label: const Text('新建配置', style: TextStyle(fontSize: 15)),
+          ],
         ),
         const SizedBox(height: 8),
-        TextButton(
-          onPressed: _restoreDefault,
-          child: Text('恢复默认（OpenCode Zen 免费版）',
-              style: TextStyle(color: kTextDim)),
+        SizedBox(
+          width: double.infinity,
+          child: TDButton(
+            text: '新建配置',
+            icon: Icons.add,
+            type: TDButtonType.outline,
+            theme: TDButtonTheme.primary,
+            onTap: _beginNew,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: TDButton(
+            text: '恢复默认（OpenCode Zen 免费版）',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            onTap: _restoreDefault,
+          ),
         ),
         const SizedBox(height: 16),
-        Divider(color: kBorder, height: 1),
+        TDDivider(height: 1, color: kBorder),
         const SizedBox(height: 8),
-        TextButton.icon(
-          onPressed: _showErrorLog,
-          icon: Icon(Icons.bug_report_outlined, color: kTextDim, size: 18),
-          label: Text('查看错误日志',
-              style: TextStyle(color: kTextDim, fontSize: 13)),
+        Center(
+          child: TDButton(
+            text: '查看错误日志',
+            icon: Icons.bug_report_outlined,
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            size: TDButtonSize.small,
+            onTap: _showErrorLog,
+          ),
         ),
       ],
     );
@@ -359,30 +354,31 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () async {
+          TDButton(
+            text: '清空',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            onTap: () async {
               await AppLog.instance.clear();
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: Text('清空', style: TextStyle(color: kTextDim)),
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-            },
-            child: Text('关闭', style: TextStyle(color: kTextDim)),
+          TDButton(
+            text: '关闭',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            onTap: () => Navigator.pop(ctx),
           ),
-          FilledButton(
-            onPressed: () async {
+          TDButton(
+            text: '复制日志',
+            type: TDButtonType.fill,
+            theme: TDButtonTheme.primary,
+            size: TDButtonSize.small,
+                        onTap: () async {
               await Clipboard.setData(ClipboardData(text: log));
               if (!ctx.mounted) return;
-              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
-                content: const Text('日志已复制'),
-                backgroundColor: kSurface,
-              ));
+              TDToast.showText('日志已复制', context: ctx);
             },
-            style: FilledButton.styleFrom(backgroundColor: kPrimary),
-            child: const Text('复制日志', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -397,14 +393,17 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 14, 0, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_isNew ? '新建配置' : '编辑配置',
-                    style: TextStyle(
-                        color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 14),
+                Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: Text(_isNew ? '新建配置' : '编辑配置',
+                      style: TextStyle(
+                          color: kText, fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(height: 6),
                 DropdownButtonFormField<String?>(
                   initialValue: _editingPresetId,
                   isExpanded: true,
@@ -425,39 +424,48 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                   onChanged: _onPresetSelected,
                 ),
                 const SizedBox(height: 14),
-                _field(_nameCtrl, label: '名称（选填）', hint: '例如：Zen 免费版'),
-                const SizedBox(height: 14),
-                _field(_endpointCtrl, label: '接口地址',
+                _field(_nameCtrl,
+                    label: '名称', hint: '选填，例如：Zen 免费版'),
+                _field(_endpointCtrl,
+                    label: '接口地址',
                     hint: 'https://opencode.ai/zen/v1/chat/completions'),
-                const SizedBox(height: 14),
                 if (_isZenPreset)
                   // key 确保切换预设时下拉重建，避免 initialValue 不更新
                   KeyedSubtree(
                     key: ValueKey('zen-model-$_editingPresetId'),
-                    child: _zenModelSelector(),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 14),
+                      child: _zenModelSelector(),
+                    ),
                   )
                 else
-                  _field(_modelCtrl, label: '模型名称',
-                      hint: 'deepseek-v4-flash-free'),
-                const SizedBox(height: 14),
-                _field(_apiKeyCtrl, label: 'API Key（选填）', obscure: true, hint: 'sk-…'),
+                  _field(_modelCtrl, label: '模型名称', hint: 'deepseek-v4-flash-free'),
+                _field(_apiKeyCtrl,
+                    label: 'API Key', obscure: true, hint: 'sk-…（选填）'),
+                const SizedBox(height: 10),
               ],
             ),
           ),
         ),
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _saveEdit,
-          style: FilledButton.styleFrom(
-            backgroundColor: kPrimary,
-            minimumSize: const Size.fromHeight(48),
+        SizedBox(
+          width: double.infinity,
+          child: TDButton(
+            text: '保存配置',
+            type: TDButtonType.fill,
+            theme: TDButtonTheme.primary,
+            size: TDButtonSize.large,
+            onTap: _saveEdit,
           ),
-          child: const Text('保存配置', style: TextStyle(fontSize: 16)),
         ),
         const SizedBox(height: 8),
-        TextButton(
-          onPressed: _cancelEdit,
-          child: Text('取消', style: TextStyle(color: kTextDim)),
+        Center(
+          child: TDButton(
+            text: '取消',
+            type: TDButtonType.text,
+            theme: TDButtonTheme.defaultTheme,
+            onTap: _cancelEdit,
+          ),
         ),
       ],
     );
@@ -469,11 +477,17 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     String? hint,
     bool obscure = false,
   }) {
-    return TextFormField(
+    return TDInput(
       controller: c,
-      style: TextStyle(color: kText),
+      leftLabel: label,
+      hintText: hint,
       obscureText: obscure,
-      decoration: InputDecoration(labelText: label, hintText: hint),
+      needClear: true,
+      backgroundColor: Colors.transparent,
+      textStyle: TextStyle(color: kText),
+      hintTextStyle: TextStyle(color: kTextDim),
+      cursorColor: kPrimary,
+      leftLabelStyle: TextStyle(color: kTextDim, fontSize: 14),
     );
   }
 
@@ -512,3 +526,4 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     );
   }
 }
+

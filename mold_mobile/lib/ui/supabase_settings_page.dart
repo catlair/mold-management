@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import '../services/auth_service.dart';
 import '../services/supabase_config.dart';
@@ -77,7 +78,12 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
     final loggedIn = AuthService.instance.isLoggedIn;
     return Scaffold(
       backgroundColor: kBg,
-      appBar: AppBar(title: const Text('Supabase 云端同步')),
+      appBar: TDNavBar(
+        title: 'Supabase 云端同步',
+        backgroundColor: kSurface,
+        titleColor: kText,
+        backIconColor: kText,
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: [
@@ -101,21 +107,29 @@ class _SupabaseSettingsPageState extends State<SupabaseSettingsPage> {
           const SizedBox(height: 8),
           _infoTile('登录状态', loggedIn ? '已登录（${AuthService.instance.currentUserLabel}）' : '未登录'),
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _testing ? null : _test,
-            icon: const Icon(Icons.wifi_tethering, size: 18),
-            label: Text(_testing ? '测试中…' : '测试连接'),
+          TDButton(
+            text: _testing ? '测试中…' : '测试连接',
+            type: TDButtonType.fill,
+            theme: TDButtonTheme.primary,
+            size: TDButtonSize.medium,
+            disabled: _testing,
+            iconWidget: const Icon(Icons.wifi_tethering, size: 18),
+            onTap: _test,
           ),
           const SizedBox(height: 12),
-          FilledButton.tonalIcon(
-            onPressed: _syncing ? null : _sync,
-            icon: _syncing
+          TDButton(
+            text: _syncing ? '同步中…' : '同步数据到本地',
+            type: TDButtonType.fill,
+            theme: TDButtonTheme.defaultTheme,
+            size: TDButtonSize.medium,
+            disabled: _syncing,
+            iconWidget: _syncing
                 ? SizedBox(
                     width: 16, height: 16,
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: kPrimary))
                 : const Icon(Icons.cloud_download_outlined, size: 18),
-            label: Text(_syncing ? '同步中…' : '同步数据到本地'),
+            onTap: _sync,
           ),
           if (_status != null) ...[
             const SizedBox(height: 16),
