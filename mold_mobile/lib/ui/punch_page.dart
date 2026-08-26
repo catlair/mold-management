@@ -17,6 +17,7 @@ import 'widgets/online_fab.dart';
 import 'widgets/wide_grid_list.dart';
 import 'punch_out_form_page.dart';
 import 'theme.dart';
+import 'widgets/app_tag.dart';
 
 class PunchPage extends StatefulWidget {
   const PunchPage({super.key});
@@ -402,16 +403,8 @@ class _PunchCard extends StatelessWidget {
     return (kTextDim, '—');
   }
 
-  TDTagTheme _tagTheme(Color color) {
-    if (color == kDanger) return TDTagTheme.danger;
-    if (color == kOk) return TDTagTheme.success;
-    if (color == kWarn) return TDTagTheme.warning;
-    return TDTagTheme.defaultTheme;
-  }
-
   Widget _chip(String text) {
-    return TDTag(text,
-        theme: TDTagTheme.primary, isLight: true, size: TDTagSize.small);
+    return AppTag(text, color: kPrimary);
   }
 
   Widget _kv(String label, String value, {Color? color, bool bold = false}) {
@@ -434,7 +427,6 @@ class _PunchCard extends StatelessWidget {
 
   Widget _statusBadge(String status, Color color) {
     if (status.isEmpty || status == '—') return const SizedBox.shrink();
-    return TDTag(status,
-        theme: _tagTheme(color), isLight: true, size: TDTagSize.small);
+    return AppTag(status, color: color);
   }
 }

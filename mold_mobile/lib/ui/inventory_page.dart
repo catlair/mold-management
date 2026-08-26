@@ -9,6 +9,7 @@ import '../data/db_service.dart';
 import '../utils/search_filter.dart';
 import 'detail_sheet.dart';
 import 'theme.dart';
+import 'widgets/app_tag.dart';
 
 class InventoryPage extends StatefulWidget {
   const InventoryPage({super.key});
@@ -286,11 +287,6 @@ class _StockCard extends StatelessWidget {
   }
 
   Widget _statusChip(String text, Color color) {
-    return TDTag(
-      text,
-      theme: color == kWarn ? TDTagTheme.warning : TDTagTheme.success,
-      isLight: true,
-      size: TDTagSize.small,
-    );
+    return AppTag(text, color: color);
   }
 }

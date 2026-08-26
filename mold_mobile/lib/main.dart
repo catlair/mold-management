@@ -46,15 +46,12 @@ Future<void> main() async {
   } catch (e) {
     AppLog.log('初始化 Supabase 失败: $e');
   }
-  // Web 端从 CF 同源加载中文字体（simhei.woff2，由 worker/静态资源托管），
-  // 注册为 SimHei 供全局 fontFamilyFallback 使用，不打包进产物、不依赖 gstatic 第三方。
-  // 加载失败仅记日志，不阻塞启动（fallback 到系统字体）。
-  try {
-    await CjkFontLoader.instance.load();
-  } catch (e) {
-    AppLog.log('加载中文字体失败: $e');
-  }
   runApp(const MoldMobileApp());
+  // 中文字体（simhei.woff2，3.3MB）改为启动后后台加载：慢网络下同步等待
+  // 会黑屏数十秒。加载完成由 FontLoader 自动触发重绘；失败回退系统字体。
+  CjkFontLoader.instance.load().catchError((Object e) {
+    AppLog.log('加载中文字体失败: $e');
+  });
 }
 
 class MoldMobileApp extends StatelessWidget {

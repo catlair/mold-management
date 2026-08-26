@@ -13,6 +13,7 @@ import '../services/attachment_service.dart';
 import '../services/auth_service.dart';
 import 'pdf_preview.dart';
 import 'theme.dart';
+import 'widgets/app_tag.dart';
 import 'widgets/tolerance_text.dart';
 
 /// 通用底部弹层：显示一条记录的全部字段（非螺丝表使用）。
@@ -177,20 +178,16 @@ class _ToolDetailPageState extends State<_ToolDetailPage> {
             children: [
               Icon(Icons.settings_suggest, color: kPrimary, size: 18),
               const SizedBox(width: 6),
-              TDText('关联螺丝规格',
-                  style: TextStyle(
-                      color: kText,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600)),
+              Expanded(
+                child: TDText('关联螺丝规格',
+                    style: TextStyle(
+                        color: kText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
+              ),
               const SizedBox(width: 8),
               if (_screws.isNotEmpty)
-                TDTag('${_screws.length} 个',
-                    size: TDTagSize.small,
-                    style: TDTagStyle(
-                      border: 0,
-                      textColor: kPrimary,
-                      backgroundColor: kPrimary.withValues(alpha: 0.15),
-                    )),
+                AppTag('${_screws.length} 个', color: kPrimary),
             ],
           ),
           const SizedBox(height: 6),
@@ -1103,20 +1100,16 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
             children: [
               Icon(icon, color: color, size: 18),
               const SizedBox(width: 6),
-              TDText(isNone ? noneTitle : title,
-                  style: TextStyle(
-                      color: kText,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600)),
+              Expanded(
+                child: TDText(isNone ? noneTitle : title,
+                    style: TextStyle(
+                        color: kText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600)),
+              ),
               const SizedBox(width: 8),
               if (hasRows)
-                TDTag('${rows.length} 个',
-                    size: TDTagSize.small,
-                    style: TDTagStyle(
-                      border: 0,
-                      textColor: color,
-                      backgroundColor: color.withValues(alpha: 0.15),
-                    )),
+                AppTag('${rows.length} 个', color: color),
             ],
           ),
           const SizedBox(height: 8),
@@ -1298,12 +1291,12 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
 
   Widget _stockBadge(
       ({String current, String safety, String status, Color color}) stock) {
-    final theme = stock.status == '需入库'
-        ? TDTagTheme.danger
-        : stock.status == '安全'
-            ? TDTagTheme.success
-            : TDTagTheme.defaultTheme;
-    return TDTag(stock.status, theme: theme, size: TDTagSize.small);
+    return AppTag(stock.status,
+        color: stock.status == '需入库'
+            ? kDanger
+            : stock.status == '安全'
+                ? kOk
+                : kTagGray);
   }
 
   Widget _fallbackTile(String text) {
@@ -1352,16 +1345,7 @@ class _ScrewDetailPageState extends State<_ScrewDetailPage> {
   }
 
   Widget _tag(String text, Color color) {
-    return TDTag(
-      text,
-      size: TDTagSize.medium,
-      style: TDTagStyle(
-        border: 1,
-        borderColor: color.withValues(alpha: 0.35),
-        textColor: color,
-        backgroundColor: color.withValues(alpha: 0.14),
-      ),
-    );
+    return AppTag(text, color: color, fontSize: 13);
   }
 }
 

@@ -16,6 +16,7 @@ import 'widgets/online_fab.dart';
 import 'widgets/wide_grid_list.dart';
 import 'screw_spec_form_page.dart';
 import 'theme.dart';
+import 'widgets/app_tag.dart';
 
 class ScrewSpecPage extends StatefulWidget {
   const ScrewSpecPage({super.key});
@@ -395,13 +396,9 @@ class _ScrewCard extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         if (headType.isNotEmpty)
-                          TDTag('头型 $headType',
-                              theme: TDTagTheme.primary,
-                              size: TDTagSize.small),
+                          AppTag('头型 $headType', color: kPrimary),
                         if (threadType.isNotEmpty)
-                          TDTag('牙型 $threadType',
-                              theme: TDTagTheme.success,
-                              size: TDTagSize.small),
+                          AppTag('牙型 $threadType', color: kOk),
                       ],
                     ),
                   ),

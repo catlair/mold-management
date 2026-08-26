@@ -9,6 +9,7 @@
 /// 因此可以安全使用 dart:js_interop / package:web。
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:flutter/foundation.dart';
@@ -34,11 +35,14 @@ class CjkFontLoader {
   Future<void> load() async {
     if (_loaded || !kIsWeb) return;
     try {
-      final response = await web.window.fetch(_fontUrl.toJS).toDart;
+      // 慢网络下 3.3MB 字体可能数十秒，超时放弃（回退系统字体），绝不阻塞启动
+      final response = await web.window.fetch(_fontUrl.toJS).toDart
+          .timeout(const Duration(seconds: 12));
       if (!response.ok) {
         throw Exception('fetch $_fontUrl -> HTTP ${response.status}');
       }
-      final buffer = await response.arrayBuffer().toDart;
+      final buffer = await response.arrayBuffer().toDart
+          .timeout(const Duration(seconds: 12));
       final bytes = buffer.toDart.asUint8List();
       final loader = FontLoader(_fontFamily)
         ..addFont(Future.value(
@@ -50,8 +54,7 @@ class CjkFontLoader {
       print('CJK font loaded: $_fontFamily (${bytes.length} bytes)');
     } catch (e) {
       // ignore: avoid_print
-      print('CJK font load failed: $e');
-      rethrow;
+      print('CJK font load failed (fallback to system): $e');
     }
   }
 }

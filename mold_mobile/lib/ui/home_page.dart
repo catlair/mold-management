@@ -12,6 +12,7 @@ import '../services/supabase_config.dart';
 import '../services/sync_service.dart';
 import 'business_list_page.dart';
 import 'theme.dart';
+import 'widgets/app_tag.dart';
 
 class HomePage extends StatefulWidget {
   /// 底部 Tab 切换回调（首页概览点击螺丝/牙板时切换到对应 Tab，避免重复页面）。
@@ -286,14 +287,11 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(width: 8),
             // 加载中禁用按钮（转圈代替），避免重复触发。
-            TDButton(
-              text: '同步',
-              type: TDButtonType.fill,
-              theme: TDButtonTheme.primary,
-              size: TDButtonSize.medium,
-              disabled: busy,
-              iconWidget: const Icon(Icons.download, size: 18),
-              onTap: _sync,
+            AppPillButton(
+              label: '同步',
+              icon: Icons.download,
+              busy: busy,
+              onTap: busy ? null : _sync,
             ),
         ],
       ),
