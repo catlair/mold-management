@@ -1,0 +1,13 @@
+# TDesign 新 UI 预览环境（next.cy.thefish.icu）。
+# 与生产 worker（cymy-lsgl → cy.thefish.icu）相互独立：
+# 生产保持已发布版本，预览域随 feat/mobile-tdesign-ui 等新分支构建更新。
+# 用法：npx wrangler deploy -c wrangler.next.toml
+name = "cymy-lsgl-next"
+main = "worker.js"
+compatibility_date = "2025-08-17"
+
+# 同生产：Flutter Web 构建产物静态托管 + Worker 先行设置缓存头；SPA 回退。
+assets = { directory = "./build/web", binding = "ASSETS", not_found_handling = "single-page-application", run_worker_first = true }
+
+# CF 自动创建 DNS 记录并签发证书（与 cy.thefish.icu 同机制）。
+routes = [{ pattern = "next.cy.thefish.icu", custom_domain = true }]
