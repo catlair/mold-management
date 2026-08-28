@@ -1,0 +1,14 @@
+{
+  "name": "模具管理",
+  "short_name": "模具管理",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#3D6FE0",
+  "description": "模具与螺丝配件管理",
+  "icons": [
+    { "src": "/favicon.png", "sizes": "96x96", "type": "image/png" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

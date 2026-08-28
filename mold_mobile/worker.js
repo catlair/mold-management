@@ -1,20 +1,14 @@
-// Cloudflare Workers 入口（run_worker_first = true 包裹所有静态资源请求）。
+// Cloudflare Workers 入口（cy.thefish.icu）。
+// 移动端 Web（Vue + TDesign，部署在 mobile-web/）替换原 Flutter PWA 后的边缘代理。
 // 职责：
-//   1) 透明透传资源，不做任何预压缩协商。
-//      原因：CF zone 开启了 Automatic Compression，会强制剥掉经 Worker 返回的
-//      Content-Encoding 头，导致浏览器把 .br/.gz 压缩字节当作普通 JS 解析而白屏 /
-//      加载卡在 0%。压缩交给 CF 自身处理（它能正确设置 Content-Encoding）。
-//   2) 入口 JS 缓存破冰：main.dart.js / flutter.js 等入口脚本文件名固定、不带内容哈希，
-//      一旦浏览器缓存了破损/旧版本，仅靠服务端缓存头无法主动使之失效。
-//      因此对这些脚本的不带版本请求做 302 重定向到 `?v=<CACHE_BUST>` 变体，
-//      强制浏览器拉取「不同 URL」的正确版本，无需用户手动清缓存即可解卡。
-//      （CACHE_BUST 由 build_pwa.ps1 在每次构建时替换为时间戳）
-//   3) 缓存策略：带内容哈希的文件 immutable 长缓存；入口 JS / index.html 短缓存 + 重新校验。
-//   4) SPA fallback：非资源路径回退到 index.html，支持 PWA 子路由。
-const CACHE_BUST = "1787668435";
-
-// 入口脚本（文件名固定、无内容哈希，最容易被坏缓存卡住）。
-const ENTRY_JS = ['/main.dart.js', '/flutter.js', '/flutter_bootstrap.js', '/custom_bootstrap.js'];
+//   1) /updates/* 路由：从 Supabase Storage 公开 bucket 反向代理更新文件
+//      （移动端 mobile.json / 桌面 update.json / APK 等），大文件做边缘缓存。
+//   2) 资源透传 + SPA fallback：env.ASSETS 取 Pages 静态资源，非资源路径回退 /index.html。
+//   3) 缓存策略：带内容哈希的资产 immutable 长缓存，index.html 与无版本入口 short-cache
+//      + 重新校验（Vite 产物文件名自带哈希，无需 Flutter 时代的 302 破冰）。
+//
+// 历史说明：原版本含 main.dart.js / flutter.js 等 Flutter 入口脚本 302 破冰逻辑，
+// 已随 Flutter PWA 退役移除（mobile-web Vite 产物自带内容哈希，文件名已含版本语义）。
 
 // 更新文件源站（Supabase Storage 公开 bucket，匿名 GET 无需鉴权）。
 // 桌面端 update.json / 安装包、移动端 mobile.json / APK 均从该路径反向代理，
@@ -65,29 +59,25 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // 更新文件路由：置于资源透传之前，不参与 PWA SPA fallback。
+    // 更新文件路由：置于资源透传之前，不参与 SPA fallback。
     if (path.startsWith('/updates/')) {
       return handleUpdates(request, url, ctx);
     }
 
-    // 入口 JS 若未带版本参数，302 重定向到带版本戳的变体（破冰缓存）。
-    if (ENTRY_JS.includes(path) && !url.searchParams.has('v')) {
-      const dest = path + '?v=' + CACHE_BUST;
-      return new Response(null, {
-        status: 302,
-        headers: { 'Location': dest, 'Cache-Control': 'no-store' },
-      });
-    }
-
+    // 资源透传：env.ASSETS 指向部署时绑定的静态资源（mobile-web/dist，Vite 产物）。
     const assetUrl = new URL(url);
     let res = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
-
-    // 非资源路径（如子路由 /screw/123）回退到 index.html，支持 SPA 路由。
     let servePath = path;
-    if (res.status === 404) {
-      const idx = new URL(url);
-      idx.pathname = '/index.html';
-      const r = await env.ASSETS.fetch(new Request(idx.toString(), request));
+
+    // SPA fallback：仅对「无扩展名」的 404 回退 index.html（业务路由如 /screw-spec/:id）。
+    // 带扩展名的 404（版本更替后已被替换/删除的 js、css、图片等）必须原样 404——
+    // 若把 HTML 伪装成 200+immutable 返回，旧页面懒加载该 chunk 时会把 HTML 当 JS
+    // 执行并长缓存，白屏且无法自愈（Flutter 时代踩过的坑）。
+    if (res.status === 404 && !/\.[a-z0-9]+$/i.test(path)) {
+      // 用 / 取回 index.html：直接请求 /index.html 会被静态资源层 308 重定向到 /，拿不到 200
+      const root = new URL(url);
+      root.pathname = '/';
+      const r = await env.ASSETS.fetch(new Request(root.toString(), request));
       if (r.status === 200) {
         res = r;
         servePath = '/index.html';
@@ -95,22 +85,14 @@ export default {
     }
 
     const headers = new Headers(res.headers);
-    const underlying = servePath;
-    if (hashed(underlying) || /\/(canvaskit|assets)\//.test(underlying) ||
-        /\.(wasm|png|jpe?g|webp|gif|ico|json|ttf|otf|woff2?|svg|css)$/i.test(underlying)) {
+    if (hashed(servePath) || /\.(wasm|png|jpe?g|webp|gif|ico|json|ttf|otf|woff2?|svg|css)$/i.test(servePath)) {
+      // 带内容哈希或已知长缓存类型：immutable。
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    } else if (/\.js$/.test(underlying)) {
-      // 入口 JS 分两类：
-      //  - 带 ?v=<时间戳> 版本戳的（由 index.html 引用 / 302 破冰产生）：URL 已含版本，内容稳定，
-      //    可安全长缓存（immutable）。下次部署时间戳变化 → URL 变 → 旧缓存自动失效，无需 no-cache。
-      //  - 不带版本戳的：走下面 no-cache，配合 302 破冰强制拉取正确版本。
-      if (url.searchParams.has('v')) {
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-      } else {
-        headers.set('Cache-Control', 'no-cache');
-      }
-    } else if (underlying === '/index.html') {
-      // index.html 自身不带版本，必须每次拿最新（指向最新的 ?v= 入口脚本），故 no-cache。
+    } else if (/\.js$/i.test(servePath)) {
+      // 未识别出哈希的 js 兜底短缓存（正常 Vite 产物命中上面 hashed 分支）。
+      headers.set('Cache-Control', 'no-cache');
+    } else if (servePath === '/index.html') {
+      // index.html 自身不带版本，必须每次拿最新（指向最新哈希的资源，故 no-cache）。
       headers.set('Cache-Control', 'no-cache');
     }
 
@@ -120,7 +102,9 @@ export default {
   },
 };
 
-// 文件名含内容哈希（Flutter 产物均带 8+ 位十六进制哈希）
+// 文件名含 Vite 内容哈希：产物固定为 `name-HASH.ext`（HASH 为 8 位大小写字母/数字/_/-，
+// 如 index-DCmhhhUF.js、vue-vendor-DReMKp2D.js）。注意不能用 [a-f0-9]{8,}——
+// Vite 哈希含大写字母，旧正则会漏判导致哈希资产被降级为 no-cache。
 function hashed(p) {
-  return /[a-f0-9]{8,}\./i.test(p);
+  return /-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/i.test(p);
 }

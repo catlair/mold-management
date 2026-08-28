@@ -31,12 +31,20 @@ Write-Host "从 .dev 注入 Supabase 配置（key 不落源码/命令历史）..
 # 确保在 mold_mobile 目录下执行（flutter 命令要求项目根）
 Set-Location $PSScriptRoot
 
-$flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
+# Flutter SDK 路径：优先 PATH 中的 flutter，否则回退到 E 盘已迁移的 SDK
+$flutterCmd = Get-Command flutter -ErrorAction SilentlyContinue
+if ($flutterCmd) {
+    $flutter = $flutterCmd.Source
+} elseif (Test-Path "E:\devtools\flutter-sdk4\flutter\bin\flutter.bat") {
+    $flutter = "E:\devtools\flutter-sdk4\flutter\bin\flutter.bat"
+} else {
+    $flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
+}
 $args = @("build", "apk", "--release",
           "--dart-define=SUPABASE_URL=$url",
           "--dart-define=SUPABASE_ANON_KEY=$key")
 
-$vLine = Select-String -Path "C:/Users/Administrator/mold-management/mold_mobile/pubspec.yaml" -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
+$vLine = Select-String -Path (Join-Path $PSScriptRoot "pubspec.yaml") -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
 if ($vLine) {
     $appVer = $vLine.Matches[0].Groups[1].Value
     # 追加 git 短哈希，便于「关于」页区分构建来源（建议打包前先 commit，哈希才准确对应改动）。
