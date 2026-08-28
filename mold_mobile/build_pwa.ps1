@@ -31,13 +31,21 @@ if (-not $url -or -not $anonKey) {
 
 Write-Host "从 .dev 注入 PWA 配置（anon key 不落源码/命令历史）..."
 
-$flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
+# Flutter SDK 路径：优先 PATH 中的 flutter，否则回退到旧硬编码路径
+$flutterCmd = Get-Command flutter -ErrorAction SilentlyContinue
+if ($flutterCmd) {
+    $flutter = $flutterCmd.Source
+} elseif (Test-Path "E:\devtools\flutter-sdk4\flutter\bin\flutter.bat") {
+    $flutter = "E:\devtools\flutter-sdk4\flutter\bin\flutter.bat"
+} else {
+    $flutter = "C:\Users\Administrator\flutter-sdk3\flutter\bin\flutter.bat"
+}
 $mode = if ($Release) { "release" } else { "debug" }
 $args = @("build", "web", "--$mode",
           "--dart-define=SUPABASE_URL=$url",
           "--dart-define=SUPABASE_ANON_KEY=$anonKey")
 
-$vLine = Select-String -Path "C:/Users/Administrator/mold-management/mold_mobile/pubspec.yaml" -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
+$vLine = Select-String -Path (Join-Path $PSScriptRoot "pubspec.yaml") -Pattern "^version:\s*([0-9]+\.[0-9]+\.[0-9]+)" | Select-Object -First 1
 if ($vLine) {
     $appVer = $vLine.Matches[0].Groups[1].Value
     # 追加 git 短哈希，便于「关于」页区分构建来源（建议打包前先 commit，哈希才准确对应改动）。
@@ -80,6 +88,7 @@ $canvaskitDst = Join-Path $webAbs "canvaskit"
 # 注意：必须用 flutter_web_sdk/canvaskit（与 engine revision 严格匹配），
 # dart-sdk/bin/resources/devtools/canvaskit 是 DevTools 用的，版本不匹配会导致白屏。
 $canvaskitCandidates = @(
+    "E:\devtools\flutter-sdk4\flutter\bin\cache\flutter_web_sdk\canvaskit",
     "C:\flutter-sdk\flutter\bin\cache\flutter_web_sdk\canvaskit",
     "C:\Users\Administrator\flutter-sdk3\flutter\bin\cache\flutter_web_sdk\canvaskit"
 )
