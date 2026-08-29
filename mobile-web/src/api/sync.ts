@@ -159,6 +159,10 @@ async function runSyncRound(
     try {
       // 未登录直接拒绝：任何拉取路径都可能在 RLS 空结果下清空本地持库。
       await assertLoggedIn()
+      // 离线快速失败（不给三轮重试空转）：本地读不受影响，写入已在离线队列等补推。
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('当前离线：已保存到本地，联网后会自动同步到云端')
+      }
       try {
         onProgress?.('同步前备份本地数据…')
         // 每轮同步（含首轮全量/增量）都先快照本地持库：全量覆盖与增量对账都有清库能力，

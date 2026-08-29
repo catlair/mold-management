@@ -55,7 +55,10 @@ export function useAuthSession() {
       initFailed.value = true
     }
     if (loggedIn.value) {
-      webSyncFromSupabase().catch(() => {})
+      // 离线时跳过自动同步（避免三轮重试空转），联网后的轮次会正常拉取
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        webSyncFromSupabase().catch(() => {})
+      }
     }
   }
 
@@ -77,8 +80,10 @@ export function useAuthSession() {
       const session = await webGetSession()
       loggedIn.value = true
       email.value = session.email
-      // 登录成功后触发从云端同步（fire-and-forget，sync-bar 展示进度）。
-      webSyncFromSupabase().catch(() => {})
+      // 登录成功后触发从云端同步（fire-and-forget，sync-bar 展示进度）；离线时跳过
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        webSyncFromSupabase().catch(() => {})
+      }
       return null
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
