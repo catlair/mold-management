@@ -6,6 +6,7 @@ import { useAuthSession } from '../composables/useAuthSession'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { getTableRows } from '../api/cache'
 import { webCalculateAllStock } from '../api/stock'
+import { formatQuantity } from '../utils/quantity'
 
 const router = useRouter()
 const { email, loggedIn } = useAuthSession()
@@ -177,7 +178,7 @@ function go(path: string) {
       <ul v-else class="orders-mini">
         <li v-for="o in recentOrders" :key="o.id" class="orders-mini__item" @click="goOrderSpec(o)">
           <span class="orders-mini__name">{{ o.specName }}</span>
-          <span class="orders-mini__qty">×{{ o.quantity }}</span>
+          <span class="orders-mini__qty">×{{ formatQuantity(o.quantity) }}</span>
           <span class="orders-mini__dates">{{ o.submitDate || '—' }} → {{ o.deliveryDate || '—' }}</span>
           <ChevronRightIcon class="orders-mini__arrow" />
         </li>
