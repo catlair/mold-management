@@ -74,7 +74,7 @@ function goDetail(p: any) {
 
 <template>
   <div class="punch">
-    <AppNavBar title="冲头">
+    <AppNavBar title="冲头" show-back>
       <template #right>
         <button class="punch__add" @click="router.push('/punch/new')">新增</button>
       </template>

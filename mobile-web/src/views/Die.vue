@@ -66,7 +66,7 @@ function goDetail(d: any) {
 
 <template>
   <div class="die">
-    <AppNavBar title="牙板">
+    <AppNavBar title="牙板" show-back>
       <template #right>
         <button class="die__add" @click="router.push('/die/new')">新增</button>
       </template>
