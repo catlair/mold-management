@@ -26,7 +26,8 @@ const router = useRouter()
   top: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* 中间列限宽让超长标题走省略号，不挤压右侧按钮（如 PDF 预览的长文件名） */
+  grid-template-columns: 1fr minmax(0, 2fr) 1fr;
   align-items: center;
   gap: 0.25rem;
   height: 3rem;
