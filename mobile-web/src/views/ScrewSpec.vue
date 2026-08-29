@@ -96,7 +96,7 @@ function paramsOf(r: any): { label: string; value: string }[] {
 
 <template>
   <div class="screw">
-    <AppNavBar title="螺丝规格">
+    <AppNavBar title="螺丝规格" show-back>
       <template #right>
         <button class="screw__add" @click="goNew">新增</button>
       </template>
