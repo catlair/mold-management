@@ -39,9 +39,14 @@ async function renderPage(n: number) {
       rendering.delete(n)
       return
     }
-    // 按容器宽度定标，乘 devicePixelRatio 保证高清屏清晰（上限 2 防大图爆内存）
+    // 按容器宽度定标；渲染倍率取 dpr（下限 2 保放大后清晰，上限 3 控内存）
     const base = page.getViewport({ scale: 1 })
-    const scale = ((wrap.clientWidth - 24) / base.width) * Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3)
+    let scale = ((wrap.clientWidth - 24) / base.width) * dpr
+    // 超大页加保护：canvas 单边超 4096 在 iOS 上会渲染失败/白屏
+    if (Math.max(base.width, base.height) * scale > 4096) {
+      scale = 4096 / Math.max(base.width, base.height)
+    }
     const viewport = page.getViewport({ scale })
     const canvas = document.createElement('canvas')
     canvas.width = Math.floor(viewport.width)
