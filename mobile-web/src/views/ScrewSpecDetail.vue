@@ -22,6 +22,8 @@ const dies = ref<any[]>([])
 const attachments = ref<WebAttachmentMeta[]>([])
 const attachmentUrls = ref<Record<string, string>>({})
 const loading = ref(true)
+const relsLoading = ref(false)
+const attLoading = ref(false)
 
 // 规格名称展示：无名称时回退 #id
 const title = computed(() => (row.value?.name ? String(row.value.name) : `规格 ${id}`))
@@ -73,7 +75,9 @@ async function loadData() {
     }
     row.value = r
     if (r) {
-      await Promise.all([loadRels(String(r.id)), loadAttachments(String(r.id))])
+      // 三段独立加载：主数据就绪即渲染首屏；关联（本地）与附件（云端）各自后台加载、分区显示加载态
+      loadRels(String(r.id))
+      loadAttachments(String(r.id))
     }
   } catch (e) {
     console.error('[screw-detail] 加载失败', e)
@@ -84,37 +88,57 @@ async function loadData() {
 }
 
 async function loadRels(screwId: string) {
-  const [punchRels, dieRels, punchInfos, dieInfos] = await Promise.all([
-    webGetAll('冲头-螺丝规格关联'),
-    webGetAll('牙板-螺丝规格关联'),
-    webGetAll('冲头信息表'),
-    webGetAll('牙板信息表'),
-  ])
-  const punchMap = new Map(punchInfos.map((p) => [String(p.id), p]))
-  const dieMap = new Map(dieInfos.map((d) => [String(d.id), d]))
-  // 关联行去重后映射，避免重复关联渲染出重复 <li>（重复 key）
-  const punchIds = [...new Set(punchRels.filter((x) => String(x.screwSpecId) === screwId).map((x) => String(x.punchId)))]
-  const dieIds = [...new Set(dieRels.filter((x) => String(x.screwSpecId) === screwId).map((x) => String(x.dieId)))]
-  punches.value = punchIds.map((pid) => punchMap.get(pid)).filter(Boolean) as any[]
-  dies.value = dieIds.map((did) => dieMap.get(did)).filter(Boolean) as any[]
+  try {
+    relsLoading.value = true
+    const [punchRels, dieRels, punchInfos, dieInfos] = await Promise.all([
+      webGetAll('冲头-螺丝规格关联'),
+      webGetAll('牙板-螺丝规格关联'),
+      webGetAll('冲头信息表'),
+      webGetAll('牙板信息表'),
+    ])
+    const punchMap = new Map(punchInfos.map((p) => [String(p.id), p]))
+    const dieMap = new Map(dieInfos.map((d) => [String(d.id), d]))
+    // 关联行去重后映射，避免重复关联渲染出重复 <li>（重复 key）
+    const punchIds = [...new Set(punchRels.filter((x) => String(x.screwSpecId) === screwId).map((x) => String(x.punchId)))]
+    const dieIds = [...new Set(dieRels.filter((x) => String(x.screwSpecId) === screwId).map((x) => String(x.dieId)))]
+    punches.value = punchIds.map((pid) => punchMap.get(pid)).filter(Boolean) as any[]
+    dies.value = dieIds.map((did) => dieMap.get(did)).filter(Boolean) as any[]
+  } catch (e) {
+    console.error('[screw-detail] 关联加载失败', e)
+  } finally {
+    relsLoading.value = false
+  }
 }
 
 async function loadAttachments(screwId: string) {
   try {
+    // 断网时直接跳过云端附件查询（附件元数据不进本地持库，本地无数据可读），
+    // 避免 20s 请求超时期间附件区一直停在加载态
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    attLoading.value = true
     attachments.value = await webListAttachments(screwId)
+    // 并行取签名 URL（此前逐个 await，N 张图 = N 次串行往返，拖慢附件区）
+    const entries = await Promise.all(
+      attachments.value
+        .filter((a) => a.mimeType.startsWith('image/'))
+        .map(async (a): Promise<[string, string] | null> => {
+          try {
+            return [a.id, await webAttachmentPublicUrl(a)]
+          } catch {
+            // 单张图片加载失败不影响其余
+            return null
+          }
+        }),
+    )
     const urls: Record<string, string> = {}
-    for (const a of attachments.value) {
-      if (a.mimeType.startsWith('image/')) {
-        try {
-          urls[a.id] = await webAttachmentPublicUrl(a)
-        } catch {
-          // 单张图片加载失败不影响其余
-        }
-      }
+    for (const e of entries) {
+      if (e) urls[e[0]] = e[1]
     }
     attachmentUrls.value = urls
   } catch (e) {
     console.warn('[screw-detail] 附件加载失败', e)
+  } finally {
+    attLoading.value = false
   }
 }
 
@@ -222,10 +246,11 @@ watch(() => route.params.id, (v) => {
 
       <!-- 关联冲头 -->
       <section class="detail__card">
-        <h3 class="detail__card-title">关联冲头 <span class="count">{{ punches.length }}</span></h3>
-        <!-- 三态：已关联 / 无需（主表 punch=无）/ 未关联（空） -->
+        <h3 class="detail__card-title">关联冲头 <span v-if="!relsLoading" class="count">{{ punches.length }}</span></h3>
+        <!-- 三态：加载中 / 已关联或无需（主表 punch=无）/ 未关联（空） -->
+        <div v-if="relsLoading" class="rel-empty is-none"><span>加载中…</span></div>
         <div
-          v-if="!punches.length"
+          v-else-if="!punches.length"
           class="rel-empty"
           :class="{ 'is-none': isNone(row.punch) }"
           @click="!isNone(row.punch) && goEdit()"
@@ -246,9 +271,10 @@ watch(() => route.params.id, (v) => {
 
       <!-- 关联牙板 -->
       <section class="detail__card">
-        <h3 class="detail__card-title">关联牙板 <span class="count">{{ dies.length }}</span></h3>
+        <h3 class="detail__card-title">关联牙板 <span v-if="!relsLoading" class="count">{{ dies.length }}</span></h3>
+        <div v-if="relsLoading" class="rel-empty is-none"><span>加载中…</span></div>
         <div
-          v-if="!dies.length"
+          v-else-if="!dies.length"
           class="rel-empty"
           :class="{ 'is-none': isNone(row.die) }"
           @click="!isNone(row.die) && goEdit()"
@@ -268,8 +294,9 @@ watch(() => route.params.id, (v) => {
 
       <!-- 附件 -->
       <section class="detail__card">
-        <h3 class="detail__card-title">附件 <span class="count">{{ attachments.length }}</span></h3>
-        <p v-if="!attachments.length" class="att-empty">暂无附件</p>
+        <h3 class="detail__card-title">附件 <span v-if="!attLoading" class="count">{{ attachments.length }}</span></h3>
+        <p v-if="attLoading" class="att-empty">附件加载中…</p>
+        <p v-else-if="!attachments.length" class="att-empty">暂无附件</p>
         <div v-else class="att-list">
           <div
             v-for="a in attachments"
