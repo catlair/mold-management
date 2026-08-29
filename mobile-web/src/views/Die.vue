@@ -125,6 +125,11 @@ function goDetail(d: any) {
 
 .die__search {
   padding: 0.75rem 1rem 0.5rem;
+  /* 滚动时常驻：吸在 navbar（3rem 高）下方，底色遮住列表 */
+  position: sticky;
+  top: 3rem;
+  z-index: 40;
+  background: var(--bg);
 }
 
 .die__state {
