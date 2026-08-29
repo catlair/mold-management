@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { LoadingIcon } from 'tdesign-icons-vue-next'
 import { webGetAll, webAdd, webLogOperation } from '../api/crud'
+import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppField from '../components/AppField.vue'
 import AppButton from '../components/AppButton.vue'
@@ -29,12 +30,35 @@ const form = ref({
   quantity: '',
 })
 
-// 规格下拉：本地持库全量螺丝规格，显示名称（无名称回退 #id）
+// 规格下拉：本地持库全量螺丝规格，显示名称（无名称回退 #id）。
+// 选项内补充库存码/头型/牙型/客户，帮助区分同名/近似规格；
+// 搜索走归一化（*、×、x 互通）并覆盖这些辅助字段，如 2*8 可命中 2×8。
 const specOptions = computed(() =>
   screws.value
-    .map((s) => ({ label: s.name ? String(s.name) : `#${s.id}`, value: String(s.id) }))
+    .map((s) => ({
+      label: s.name ? String(s.name) : `#${s.id}`,
+      value: String(s.id),
+      code: String(s.customerInventoryCode ?? ''),
+      headType: String(s.headType ?? ''),
+      threadType: String(s.threadType ?? ''),
+      customer: String(s.customer ?? ''),
+      search: normalizeSearchText(
+        [s.name, s.customerInventoryCode, s.externalId, s.customer, s.headType, s.threadType]
+          .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+          .map((v) => String(v))
+          .join(' '),
+      ),
+    }))
     .sort((a, b) => a.label.localeCompare(b.label, 'zh')),
 )
+
+/** 自定义过滤：搜索词与候选文本两侧都归一化，分隔符互通。 */
+function filterSpec(search: string, option: { value: unknown }): boolean {
+  const k = normalizeSearchText(search.trim())
+  if (!k) return true
+  const hit = specOptions.value.find((o) => o.value === String(option.value))
+  return !!hit?.search.includes(k)
+}
 
 async function loadData() {
   try {
@@ -95,10 +119,19 @@ onMounted(loadData)
           v-model="form.screwSpecId"
           size="large"
           filterable
+          :filter="filterSpec"
           :loading="loadingSpecs"
-          placeholder="搜索或选择螺丝规格"
+          placeholder="搜索或选择螺丝规格（支持库存码/头型/牙型/客户）"
         >
-          <t-option v-for="o in specOptions" :key="o.value" :label="o.label" :value="o.value" />
+          <t-option v-for="o in specOptions" :key="o.value" :label="o.label" :value="o.value">
+            <div class="spec-opt">
+              <span class="spec-opt__name">{{ o.label }}</span>
+              <span v-if="o.code" class="spec-opt__tag spec-opt__tag--brand">库存码 {{ o.code }}</span>
+              <span v-if="o.headType" class="spec-opt__tag spec-opt__tag--head">{{ o.headType }}</span>
+              <span v-if="o.threadType" class="spec-opt__tag spec-opt__tag--thread">{{ o.threadType }}</span>
+              <span v-if="o.customer" class="spec-opt__tag">{{ o.customer }}</span>
+            </div>
+          </t-option>
         </t-select>
       </AppField>
 
@@ -154,5 +187,43 @@ onMounted(loadData)
   color: var(--text-primary);
   font-size: 1rem;
   font-family: inherit;
+}
+
+/* 规格下拉选项：名称 + 库存码/头型/牙型/客户标签行，帮助区分同名规格 */
+.spec-opt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.spec-opt__name {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.spec-opt__tag {
+  padding: 0.06rem 0.45rem;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  background: var(--bg);
+}
+
+.spec-opt__tag--brand {
+  color: var(--brand);
+  background: var(--brand-lighter);
+  font-weight: 600;
+}
+
+/* 头型紫（冲头成形）/ 牙型绿（牙板成形），与详情页/列表页标签同色系 */
+.spec-opt__tag--head {
+  color: #7c5ce0;
+  border: 1px solid currentColor;
+}
+
+.spec-opt__tag--thread {
+  color: var(--success);
+  border: 1px solid currentColor;
 }
 </style>
