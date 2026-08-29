@@ -24,14 +24,60 @@ export interface WebAttachmentMeta {
   derivedFrom: string
 }
 
-/** 上传大小/类型限制（与桌面端 attachments.rs 白名单对齐） */
-export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024
+/** 上传大小限制 20MB（图片会先自动压缩再校验；PDF 硬限） */
+export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 export const ATTACHMENT_ALLOWED_MIME = /^(image\/(png|jpeg|webp|gif)|application\/pdf)$/
 
+/** 解析上传文件的 MIME：部分手机浏览器/WebView 返回空 type，按扩展名兜底。 */
+export function resolveFileMime(file: File): string {
+  return file.type || guessMime(file.name)
+}
+
 export function validateAttachmentFile(file: File): string | null {
-  if (!ATTACHMENT_ALLOWED_MIME.test(file.type)) return '仅支持 PNG、JPG、WEBP、GIF 和 PDF 文件'
-  if (file.size > ATTACHMENT_MAX_BYTES) return '单个附件不能超过 50MB'
+  const mime = resolveFileMime(file)
+  if (!ATTACHMENT_ALLOWED_MIME.test(mime)) return '仅支持 PNG、JPG、WEBP、GIF 和 PDF 文件'
+  // 图片超限不拒：上传前会自动压缩，压缩后仍超限才报错（见 webUploadAttachment）
+  if (!mime.startsWith('image/') && file.size > ATTACHMENT_MAX_BYTES) {
+    return 'PDF 不能超过 20MB，请压缩后再上传'
+  }
   return null
+}
+
+// ---- 图片自动压缩 ----
+// 调研结论：浏览器端对图片压缩用 canvas 重采样（零依赖、手机可行）——长边压到 2560px、
+// JPEG 质量 0.85 起步、仍超 4MB 则逐级降到 0.6；GIF 跳过（重编码会丢动画）。
+// PDF 不做客户端压缩：pdf-lib 只重组不重编码（几乎不减小体积），pdfjs 渲染成图会丢文字层
+// 且体积反增——业界普遍走服务端 Ghostscript 或要求用户压缩源文件，这里只做 20MB 硬限。
+const IMAGE_COMPRESS_TRIGGER_BYTES = 2 * 1024 * 1024
+const IMAGE_MAX_SIDE = 2560
+const IMAGE_TARGET_BYTES = 4 * 1024 * 1024
+
+async function compressImageBlob(blob: Blob): Promise<Blob | null> {
+  try {
+    const bitmap = await createImageBitmap(blob)
+    const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const ctx = canvas.getContext('2d')!
+    // JPEG 无透明通道，铺白底避免透明区域变黑
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close?.()
+    let quality = 0.85
+    while (quality >= 0.55) {
+      const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+      if (out && out.size <= IMAGE_TARGET_BYTES) return out
+      quality -= 0.15
+    }
+    // 最低质量仍超目标也返回（后续 20MB 终检兜底）
+    const last = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.55))
+    return last
+  } catch {
+    // 解码失败（格式不支持等）返回 null，按原文件上传
+    return null
+  }
 }
 
 async function accessToken(): Promise<string> {
@@ -61,16 +107,32 @@ export async function webUploadAttachment(input: {
   /** 派生图来源附件 id（图片编辑保存为新版本时指向原图） */
   derivedFrom?: string
 }): Promise<WebAttachmentMeta> {
-  const { screwSpecId, bytes, fileName } = input
+  const { screwSpecId } = input
   const client = getSupabase()
   const id = newAttachmentId()
-  const mime = input.mimeType ?? guessMime(fileName)
+
+  // 图片自动压缩（GIF 除外）：超 2MB 触发，JPEG 重编码；压缩后按 20MB 终检
+  let blob = input.bytes
+  let mime = input.mimeType ?? (('name' in input.bytes ? resolveFileMime(input.bytes as File) : '') || guessMime(input.fileName))
+  let fileName = input.fileName
+  if (blob.size > IMAGE_COMPRESS_TRIGGER_BYTES && mime.startsWith('image/') && mime !== 'image/gif') {
+    const compressed = await compressImageBlob(blob)
+    if (compressed && compressed.size < blob.size) {
+      blob = compressed
+      mime = 'image/jpeg'
+      fileName = fileName.replace(/\.[a-z0-9]+$/i, '') + '.jpg'
+    }
+  }
+  if (blob.size > ATTACHMENT_MAX_BYTES) {
+    throw new Error(mime.startsWith('image/') ? '图片压缩后仍超过 20MB' : '文件不能超过 20MB')
+  }
+
   const basePath = storagePath(screwSpecId, id)
 
   // 1. 上传二进制到 Storage
   const { error: uploadErr } = await client.storage
     .from(WEB_ATTACHMENT_BUCKET)
-    .upload(basePath, bytes, { contentType: mime, upsert: true })
+    .upload(basePath, blob, { contentType: mime, upsert: true })
   if (uploadErr) throw uploadErr
 
   const meta: WebAttachmentMeta = {
@@ -79,7 +141,7 @@ export async function webUploadAttachment(input: {
     displayName: input.displayName ?? fileName,
     fileName,
     mimeType: mime,
-    size: bytes.size,
+    size: blob.size,
     relativePath: basePath,
     annotations: [],
     sortOrder: 0,

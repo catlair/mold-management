@@ -24,6 +24,8 @@ import {
   webUploadAttachment as webUploadAttachmentImpl,
   webDownloadAttachment as webDownloadAttachmentImpl,
   webDeleteAttachment as webDeleteAttachmentImpl,
+  validateAttachmentFile,
+  resolveFileMime,
   webUpdateAttachmentMeta as webUpdateAttachmentMetaImpl,
   webAgentStream as webAgentStreamImpl,
   webGetAgentConfigs as webGetAgentConfigsImpl,
@@ -314,11 +316,10 @@ export const screwAttachmentApi = isTauri()
         throw new Error('浏览器模式不支持文件路径导入，请使用文件选择')
       },
       importFile: async (screwSpecId: string, file: File): Promise<ScrewAttachment> => {
-        if (!/^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(file.type)) {
-          throw new Error('仅支持 PNG、JPG、WEBP、GIF 和 PDF 文件')
-        }
-        if (file.size > 50 * 1024 * 1024) throw new Error('单个附件不能超过 50MB')
-        const meta = await webUploadAttachmentImpl({ screwSpecId, bytes: file, fileName: file.name, mimeType: file.type })
+        // 共享校验（mime 按扩展名兜底；图片自动压缩后按 20MB 终检）
+        const err = validateAttachmentFile(file)
+        if (err) throw new Error(err)
+        const meta = await webUploadAttachmentImpl({ screwSpecId, bytes: file, fileName: file.name, mimeType: resolveFileMime(file) })
         return webMetaToScrewAttachment(meta)
       },
       read: async (attachmentId: string): Promise<AttachmentContent> => {

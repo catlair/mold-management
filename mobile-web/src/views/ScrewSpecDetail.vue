@@ -13,6 +13,7 @@ import {
   webAttachmentObjectUrl,
   webThumbObjectUrl,
   validateAttachmentFile,
+  resolveFileMime,
   type WebAttachmentMeta,
 } from '../api/attachments'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
@@ -239,7 +240,7 @@ async function onFilesChosen(event: Event) {
   uploading.value = true
   try {
     for (const f of files) {
-      await webUploadAttachment({ screwSpecId: id, bytes: f, fileName: f.name, mimeType: f.type })
+      await webUploadAttachment({ screwSpecId: id, bytes: f, fileName: f.name, mimeType: resolveFileMime(f) })
     }
     MessagePlugin.success(`已上传 ${files.length} 个附件`)
     await loadAttachments(id)
