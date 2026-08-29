@@ -98,7 +98,10 @@ class _ScrewSpecPageState extends State<ScrewSpecPage> {
 
   List<Map<String, Object?>> get _filtered {
     if (_kw.isEmpty) return _rows;
-    return _rows.where((r) => rowMatches(r, _kw)).toList();
+    return _rows.where((r) =>
+        rowMatches(r, _kw) ||
+        // 外显冲头名按简写↔全写兼容匹配（与冲头页 punchNameContains 同语义）：40p 命中 JMP M40
+        punchNameContains(r['_punchPrimaryName'] as String?, _kw)).toList();
   }
 
   @override

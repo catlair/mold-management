@@ -66,6 +66,8 @@ const props = withDefaults(defineProps<{
   hideSearch?: boolean
   // 全局搜索跳转定位：命中行渲染高亮 class（精确到行，不依赖 DOM 选择器/索引）
   highlightId?: string
+  /** 自定义补充匹配：常规字段归一化包含未命中时调用（如冲头名简写↔全写兼容，40p 命中 JMP M40）。返回 true 视为命中。 */
+  customMatch?: (row: Record<string, unknown>, nkw: string) => boolean
 }>(), {
   tableId: '',
 })
@@ -156,7 +158,8 @@ const filteredData = computed(() => {
       const str = Array.isArray(val) ? val.join(', ') : String(val)
       if (normalizeStr(str).includes(nkw)) return true
     }
-    return false
+    // 常规字段未命中时走调用方自定义匹配（默认无）
+    return props.customMatch ? props.customMatch(row, nkw) : false
   })
 })
 

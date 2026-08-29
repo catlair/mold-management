@@ -9,6 +9,7 @@ import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
 import ToleranceText from '../components/ToleranceText.vue'
 import { normalizeSearchText } from '../utils/searchNormalize'
+import { punchNameContains } from '../utils/punchName'
 
 const router = useRouter()
 const rows = ref<any[]>([])
@@ -60,9 +61,15 @@ onMounted(loadData)
 const filtered = computed(() => {
   const k = normalizeSearchText(keyword.value.trim())
   if (!k) return rows.value
-  return rows.value.filter((r) =>
-    [r.name, r.customerInventoryCode, r.externalId, r.remark, r.customer].some((v) => v && normalizeSearchText(String(v)).includes(k)),
-  )
+  const kwRaw = keyword.value.trim()
+  return rows.value.filter((r) => {
+    if ([r.name, r.customerInventoryCode, r.externalId, r.remark, r.customer].some((v) => v && normalizeSearchText(String(v)).includes(k))) return true
+    // 关联冲头走简写兼容（40p 命中关联了 JMP M40 的螺丝），关联牙板普通包含
+    const rel = relInfo.value[r.id]
+    if (rel?.punches?.some((n) => punchNameContains(n, kwRaw))) return true
+    if (rel?.dies?.some((n) => normalizeSearchText(n).includes(k))) return true
+    return false
+  })
 })
 
 function goDetail(id: string) {
