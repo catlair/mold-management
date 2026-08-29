@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
-import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon, RollbackIcon } from 'tdesign-icons-vue-next'
+import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon, RollbackIcon, ClearIcon } from 'tdesign-icons-vue-next'
 import { useTheme } from '../composables/useTheme'
 import { useFontScale } from '../composables/useFontScale'
 import { useAuthSession } from '../composables/useAuthSession'
@@ -89,6 +89,36 @@ async function onRestore() {
         dialog.destroy()
       }
     },
+  })
+}
+
+async function onForceReload() {
+  const dialog = DialogPlugin.confirm({
+    header: '强制刷新',
+    body: '将清除页面缓存（Service Worker 与 Cache Storage）并重新加载页面，业务数据不受影响。页面更新后仍显示旧内容、或缓存异常无法清空时使用。',
+    confirmBtn: { content: '刷新', theme: 'primary' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      dialog.destroy()
+      try {
+        // 1. 清空全部 Cache Storage（PWA 预缓存与运行时缓存的唯一来源）
+        if (typeof caches !== 'undefined') {
+          const keys = await caches.keys()
+          await Promise.all(keys.map((k) => caches.delete(k)))
+        }
+        // 2. 注销全部 Service Worker：重载后由页面重新注册并预缓存最新构建产物，
+        //    避免旧 SW 对过期资源仍按旧缓存策略返回
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations()
+          await Promise.all(regs.map((r) => r.unregister()))
+        }
+      } catch (e) {
+        console.warn('[more] 清理页面缓存失败，仍执行刷新', e)
+      }
+      // 3. 整页重载：此时已无 SW 与缓存，直接回源拉取最新页面
+      window.location.reload()
+    },
+    onClose: () => dialog.destroy(),
   })
 }
 
@@ -188,6 +218,11 @@ async function onLogout() {
         <DocumentUpdateIcon class="more__item-icon" />
         <span class="more__item-label">检查更新</span>
         <span class="more__item-hint">v0.1.0</span>
+      </button>
+      <button class="more__item" @click="onForceReload">
+        <ClearIcon class="more__item-icon" />
+        <span class="more__item-label">强制刷新</span>
+        <span class="more__item-hint">清除页面缓存并重载</span>
       </button>
       <button class="more__item" @click="onAbout">
         <InfoCircleIcon class="more__item-icon" />
