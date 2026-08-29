@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
-import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon, UploadIcon, DownloadIcon } from 'tdesign-icons-vue-next'
+import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon, UploadIcon, DownloadIcon, LoadingIcon } from 'tdesign-icons-vue-next'
 import { webGetById, webGetAll, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
 import {
@@ -33,6 +33,7 @@ const punches = ref<any[]>([])
 const dies = ref<any[]>([])
 const attachments = ref<WebAttachmentMeta[]>([])
 const attachmentUrls = ref<Record<string, string>>({})
+const attachmentFailed = ref<Record<string, boolean>>({})
 const loading = ref(true)
 const relsLoading = ref(false)
 const attLoading = ref(false)
@@ -128,28 +129,29 @@ async function loadAttachments(screwId: string) {
     // 避免 20s 请求超时期间附件区一直停在加载态
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     attLoading.value = true
+    attachmentFailed.value = {}
     const metas = await webListAttachments(screwId)
     attachments.value = metas
     // 释放旧 objectURL，避免长列表反复加载时内存泄漏
     for (const url of Object.values(attachmentUrls.value)) URL.revokeObjectURL(url)
-    const entries = await Promise.all(
-      metas.map(async (a): Promise<[string, string] | null> => {
-        try {
-          // 图片：经 CF 代理取原图 objectURL；PDF：有缩略图取缩略图（省流量）
-          if (a.mimeType.startsWith('image/')) return [a.id, await webAttachmentObjectUrl(a)]
-          if (a.thumbPath) return [a.id, await webThumbObjectUrl(a)]
-          return null
-        } catch {
-          // 单个加载失败不影响其余
-          return null
-        }
-      }),
-    )
-    const urls: Record<string, string> = {}
-    for (const e of entries) {
-      if (e) urls[e[0]] = e[1]
+    attachmentUrls.value = {}
+    // 逐个就绪逐个显示：每张图的 t-image 各自转圈（谁先加载完谁先显示）
+    const tasks = metas.map(async (a): Promise<[string, string] | null> => {
+      try {
+        // 图片：经 CF 代理取原图 objectURL；PDF：有缩略图取缩略图（省流量）
+        if (a.mimeType.startsWith('image/')) return [a.id, await webAttachmentObjectUrl(a)]
+        if (a.thumbPath) return [a.id, await webThumbObjectUrl(a)]
+        return null
+      } catch {
+        // 单个加载失败标记后回退图标，不影响其余
+        attachmentFailed.value[a.id] = true
+        return null
+      }
+    })
+    for (const task of tasks) {
+      const e = await task
+      if (e) attachmentUrls.value = { ...attachmentUrls.value, [e[0]]: e[1] }
     }
-    attachmentUrls.value = urls
   } catch (e) {
     console.warn('[screw-detail] 附件加载失败', e)
   } finally {
@@ -223,6 +225,13 @@ async function onEditorSave(payload: { blob: Blob; displayName: string }) {
 
 function onPickFiles() {
   fileInput.value?.click()
+}
+
+/** 附件大小展示：KB / MB */
+function formatSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 async function onFilesChosen(event: Event) {
@@ -442,12 +451,13 @@ watch(() => route.params.id, (v) => {
           <button class="att-upload" :disabled="uploading" @click="onPickFiles">
             <UploadIcon /> {{ uploading ? '上传中…' : '上传' }}
           </button>
+          <!-- 不设 accept：部分安卓机带图片类 accept 会弹「媒体/相册」选择器选不了 PDF 等文件，
+               改为不限制类型由系统文件选择器选择，类型/大小在代码里校验 -->
           <input
             ref="fileInput"
             type="file"
             multiple
             hidden
-            accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
             @change="onFilesChosen"
           />
         </div>
@@ -461,12 +471,23 @@ watch(() => route.params.id, (v) => {
             :class="{ 'is-clickable': a.mimeType.startsWith('image/') || a.mimeType === 'application/pdf' }"
             @click="onAttClick(a)"
           >
+            <!-- 已就绪：真实缩略图；未就绪：t-image 各自的加载动画；失败：回退图标 -->
             <img v-if="attachmentUrls[a.id]" :src="attachmentUrls[a.id]" class="att-item__thumb" alt="" />
+            <t-image
+              v-else-if="!attachmentFailed[a.id] && (a.mimeType.startsWith('image/') || a.thumbPath)"
+              class="att-item__thumb att-item__thumb--td"
+              fit="cover"
+            >
+              <template #loading>
+                <LoadingIcon class="spin att-item__spin" />
+              </template>
+            </t-image>
             <span v-else class="att-item__icon"><FileIcon v-if="a.mimeType === 'application/pdf'" /><ImageIcon v-else /></span>
             <span class="att-item__name">
               {{ a.displayName }}
               <i v-if="a.derivedFrom" class="att-item__badge">编辑版</i>
             </span>
+            <span v-if="a.size" class="att-item__size">{{ formatSize(a.size) }}</span>
             <span class="att-item__ops">
               <button v-if="a.mimeType.startsWith('image/')" title="编辑" @click.stop="onEditAtt(a)"><EditIcon /></button>
               <button title="下载" @click.stop="onDownloadAtt(a)"><DownloadIcon /></button>
@@ -847,6 +868,24 @@ watch(() => route.params.id, (v) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.att-item__size {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin-top: -0.15rem;
+}
+
+.att-item__thumb--td {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.att-item__spin {
+  font-size: 1.4rem;
+  color: var(--brand);
 }
 
 .att-item.is-clickable {
