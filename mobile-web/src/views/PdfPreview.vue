@@ -24,13 +24,22 @@ const error = ref('')
 const loading = ref(true)
 const pageCount = ref(0)
 const rendered = reactive<Record<number, boolean>>({})
+const renderedZoom: Record<number, number> = {}
 const rendering = new Set<number>()
 const pagesEl = ref<HTMLElement | null>(null)
 let pdfDoc: PDFDocumentProxy | null = null
 let scrollRaf = 0
+let zoomRaf = 0
 
-async function renderPage(n: number) {
+// 当前页面缩放倍率（原生双指缩放时 visualViewport.scale 变化）
+function currentZoom(): number {
+  return window.visualViewport?.scale || 1
+}
+
+async function renderPage(n: number, zoom: number) {
   if (!pdfDoc || rendering.has(n)) return
+  // 已按该倍率画过就不重画（容差 0.3，避免轻微缩放抖动反复重绘）
+  if (rendered[n] && Math.abs((renderedZoom[n] ?? 1) - zoom) < 0.3) return
   rendering.add(n)
   try {
     const page = await pdfDoc.getPage(n)
@@ -39,10 +48,10 @@ async function renderPage(n: number) {
       rendering.delete(n)
       return
     }
-    // 按容器宽度定标；渲染倍率取 dpr（下限 2 保放大后清晰，上限 3 控内存）
+    // 按容器宽度定标；渲染倍率 = dpr × 页面缩放，放大到哪清晰到哪（原生画质）
     const base = page.getViewport({ scale: 1 })
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3)
-    let scale = ((wrap.clientWidth - 24) / base.width) * dpr
+    let scale = ((wrap.clientWidth - 24) / base.width) * dpr * zoom
     // 超大页加保护：canvas 单边超 4096 在 iOS 上会渲染失败/白屏
     if (Math.max(base.width, base.height) * scale > 4096) {
       scale = 4096 / Math.max(base.width, base.height)
@@ -57,9 +66,13 @@ async function renderPage(n: number) {
     canvas.style.height = 'auto'
     canvas.style.display = 'block'
     await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise
-    wrap.appendChild(canvas)
-    // 画完才撤占位，渲染中途失败/挂起时该页保持转圈而不是空白
+    // 替换旧 canvas：重绘期间旧图继续显示，不闪空白
+    const old = wrap.querySelector('canvas')
+    if (old) old.replaceWith(canvas)
+    else wrap.appendChild(canvas)
     rendered[n] = true
+    renderedZoom[n] = zoom
+    rendering.delete(n)
   } catch (e) {
     console.warn('[pdf] 页面渲染失败', e)
     rendering.delete(n)
@@ -71,13 +84,14 @@ async function renderPage(n: number) {
 function renderVisiblePages() {
   const root = pagesEl.value
   if (!root || !pdfDoc) return
+  const zoom = currentZoom()
   const rootRect = root.getBoundingClientRect()
   root.querySelectorAll<HTMLElement>('.pdf__page').forEach((el) => {
     const r = el.getBoundingClientRect()
     // 上下各预渲染 600px，滚动临近时已就绪
     if (r.top < rootRect.bottom + 600 && r.bottom > rootRect.top - 600) {
       const n = Number(el.dataset.page)
-      if (n) renderPage(n)
+      if (n) renderPage(n, zoom)
     }
   })
 }
@@ -88,6 +102,15 @@ function onPagesScroll() {
     scrollRaf = 0
     renderVisiblePages()
   })
+}
+
+// 原生双指缩放结束后按新倍率重画可见页（连续 resize 只在停止后触发一次）
+function onVisualViewportResize() {
+  if (zoomRaf) clearTimeout(zoomRaf)
+  zoomRaf = window.setTimeout(() => {
+    zoomRaf = 0
+    renderVisiblePages()
+  }, 350)
 }
 
 onMounted(async () => {
@@ -110,6 +133,8 @@ onMounted(async () => {
     loading.value = false
     await nextTick()
     renderVisiblePages()
+    // 监听原生双指缩放：缩放停止后按新倍率重画可见页（原生画质的来源）
+    window.visualViewport?.addEventListener('resize', onVisualViewportResize)
     // 兜底：某些环境下首帧定时器/布局异常导致首刷未触发，稍后重试一次
     setTimeout(() => {
       if (pdfDoc) renderVisiblePages()
@@ -122,6 +147,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.visualViewport?.removeEventListener('resize', onVisualViewportResize)
+  if (zoomRaf) clearTimeout(zoomRaf)
+  zoomRaf = 0
   if (scrollRaf) cancelAnimationFrame(scrollRaf)
   scrollRaf = 0
   pdfDoc?.destroy()
