@@ -157,6 +157,10 @@ async function runSyncRound(
 ): Promise<WebSyncResult> {
   return (async () => {
     try {
+      // 广播同步开始：页面可据此显示「同步中」提示，避免本地旧数据被误认为最终结果
+      window.dispatchEvent(
+        new CustomEvent('mold:sync-status', { detail: { status: 'syncing', message: '正在同步' } }),
+      )
       // 未登录直接拒绝：任何拉取路径都可能在 RLS 空结果下清空本地持库。
       await assertLoggedIn()
       // 离线快速失败（不给三轮重试空转）：本地读不受影响，写入已在离线队列等补推。

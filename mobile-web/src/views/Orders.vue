@@ -7,11 +7,13 @@ import { webGetAll, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
 import { formatQuantity } from '../utils/quantity'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { useSyncing } from '../composables/useSyncing'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
 
 const router = useRouter()
+const { syncing } = useSyncing()
 
 interface OrderRow {
   id: string
@@ -115,6 +117,9 @@ function onDelete(o: OrderRow, e: Event) {
       </template>
     </AppNavBar>
 
+    <!-- 同步进行中：本地列表可能随后被云端结果更新（含增删），提示避免误解 -->
+    <p v-if="syncing" class="orders__syncing">云端同步中，列表稍后自动更新…</p>
+
     <AppSkeleton v-if="loading" kind="list" />
     <AppEmpty v-else-if="!ordersWithSpec.length" text="暂无订单，点右上角新增" />
     <ul v-else class="orders__list">
@@ -155,6 +160,15 @@ function onDelete(o: OrderRow, e: Event) {
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.orders__syncing {
+  margin: 0 1rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 10px;
+  background: var(--brand-lighter);
+  font-size: 0.82rem;
+  color: var(--brand);
 }
 
 .orders__list {
