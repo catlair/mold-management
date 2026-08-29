@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { HomeIcon, ViewListIcon, UserIcon } from 'tdesign-icons-vue-next'
+import { HomeIcon, ViewListIcon, UserIcon, PinIcon, LayersIcon } from 'tdesign-icons-vue-next'
 
 const route = useRoute()
 
-// 底部 Tab：首页 / 螺丝（核心高频模块）/ 更多；其他业务从首页卡片进入。
+// 底部 Tab：首页 / 螺丝 / 冲头 / 牙板 / 更多
 const tabs = [
   { path: '/home', label: '首页', icon: HomeIcon },
   { path: '/screw-spec', label: '螺丝', icon: ViewListIcon },
+  { path: '/punch', label: '冲头', icon: PinIcon },
+  { path: '/die', label: '牙板', icon: LayersIcon },
   { path: '/more', label: '更多', icon: UserIcon },
 ]
 
@@ -33,7 +35,7 @@ const showTabBar = computed(() => {
         :key="t.path"
         :to="t.path"
         class="m-tabbar__item"
-        :class="{ 'is-active': route.path === t.path }"
+        :class="{ 'is-active': route.path.startsWith(t.path) }"
       >
         <component :is="t.icon" class="m-tabbar__icon" />
         <span class="m-tabbar__label">{{ t.label }}</span>

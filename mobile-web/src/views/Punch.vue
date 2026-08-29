@@ -5,7 +5,7 @@ import { SearchIcon } from 'tdesign-icons-vue-next'
 import { webGetAll } from '../api/crud'
 import { webCalculateStock, type StockRow } from '../api/stock'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
-import { toShortCode } from '../utils/punchName'
+import { toShortCode, punchNameContains } from '../utils/punchName'
 import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
@@ -55,8 +55,11 @@ onMounted(loadData)
 const filtered = computed(() => {
   const k = normalizeSearchText(keyword.value.trim())
   if (!k) return rows.value
+  const kwRaw = keyword.value.trim()
   return rows.value.filter((r) =>
-    [r.name, r.spec, r.material, r.remark].some((v) => v && normalizeSearchText(String(v)).includes(k)),
+    // 名称走简写↔全写兼容匹配（40p 命中 JMP M40），其余字段普通包含
+    punchNameContains(String(r.name ?? ''), kwRaw) ||
+    [r.spec, r.material, r.remark].some((v) => v && normalizeSearchText(String(v)).includes(k)),
   )
 })
 

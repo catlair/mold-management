@@ -28,7 +28,7 @@
         </div>
       </template>
 
-        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId">
+        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch">
         <ConfigurableTable field="name" title="螺丝名称" width="160" sortable />
         <ConfigurableTable field="headType" title="头型" width="120" sortable :filters="headTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
@@ -390,7 +390,7 @@ import PrintArea from '../components/PrintArea.vue'
 import { screwSpecPrintColumns } from '../config/printColumns'
 import { usePrint } from '../composables/usePrint'
 import { usePrintSettings } from '../composables/usePrintSettings'
-import { toFullName, matchPunchNames } from '../utils/punchName'
+import { toFullName, matchPunchNames, punchNameContains } from '../utils/punchName'
 import { parseSpecText } from '../utils/specNormalize'
 import { sortScrewSpecs } from '../utils/specNameSort'
 import { exactFilter, buildFilters } from '../utils/tableFilters'
@@ -885,6 +885,12 @@ async function syncLinks(screwSpecId: string, itemIdField: string, names: string
 }
 
 // ====== 重复规格判断（命中任一规则即提示，用户可强制保存）======
+// 搜索补充匹配：冲头列（含 _punchNames 关联名单）按简写↔全写兼容命中（40p 命中 JMP M40）
+function screwSearchMatch(row: Record<string, unknown>, nkw: string): boolean {
+  const names = [String(row?.punch ?? ''), ...((row?._punchNames as string[] | undefined) ?? [])]
+  return names.some((n) => n && punchNameContains(n, nkw))
+}
+
 // 规则 A：名称 + 头型 + 牙型 三个字段全部一致（至少一个非空，避免空记录误报）
 // 规则 B：外部ID + 客户 全部一致且均非空（留空不算）
 function specFieldKey(value: unknown): string {

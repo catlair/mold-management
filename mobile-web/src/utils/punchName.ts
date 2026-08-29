@@ -1,3 +1,5 @@
+import { normalizeSearchText } from './searchNormalize'
+
 // 冲头命名：简写 ↔ 全写 双向转换
 // 简写格式：数字+字母，如 30R, 26P, 50B
 // 全写格式：JM+字母+空格+M+数字，如 JMR M30, JMP M26, JMB M50
@@ -55,4 +57,20 @@ export function getShortCode(name: string): string | null {
 // 给一个名字，返回对应的全写（如果有的话）
 export function getFullName(name: string): string | null {
   return toFullName(name) || (toShortCode(name) ? name : null)
+}
+
+// 冲头名搜索兼容（与 Flutter 端 punchNameContains 同语义）：
+// 名称按全写（jmp m40）与简写（40p）两种形式、关键字按两种形式参与『包含』判断，
+// 搜 40p / 40 / M40 / jmp m40 均命中 JMP M40。无法识别按归一化原样包含匹配。
+export function punchNameContains(name: string | null | undefined, keyword: string): boolean {
+  const raw = (name ?? '').trim()
+  const kw = keyword.trim()
+  if (!raw) return false
+  if (!kw) return true
+  const k = normalizeSearchText(kw)
+  const full = normalizeSearchText(toFullName(raw) ?? raw)
+  const short = normalizeSearchText(toShortCode(raw) ?? raw)
+  const kShort = normalizeSearchText(toShortCode(kw) ?? kw)
+  const kFull = normalizeSearchText(toFullName(kw) ?? kw)
+  return full.includes(k) || full.includes(kShort) || short.includes(k) || short.includes(kFull)
 }
