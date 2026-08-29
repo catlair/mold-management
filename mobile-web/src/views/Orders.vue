@@ -5,6 +5,7 @@ import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { DeleteIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
 import { webGetAll, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
+import { formatQuantity } from '../utils/quantity'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
@@ -121,7 +122,7 @@ function onDelete(o: OrderRow, e: Event) {
         <div class="order-card__main">
           <div class="order-card__head">
             <span class="order-card__name">{{ o.specName }}</span>
-            <span class="order-card__qty">×{{ o.quantity }}</span>
+            <span class="order-card__qty">×{{ formatQuantity(o.quantity) }}</span>
           </div>
           <div class="order-card__dates">
             <span>提交 {{ o.submitDate || '—' }}</span>
