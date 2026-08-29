@@ -15,6 +15,102 @@
 // 大文件（exe/apk）经 CF Cache API 缓存到边缘，避免每次回源慢速 Supabase。
 const UPDATE_ORIGIN = "https://xdujtbamwdvayishwzqi.supabase.co/storage/v1/object/public/mold-updates";
 
+// ---------------------------------------------------------------------------
+// 附件私有桶代理 /att/*（2026-08-29 附件重构）：
+//   mold-attachments 桶已改私有（未签名 URL 不再可读），各 Web 端统一经本代理读取：
+//   - 鉴权：客户端带 Authorization: Bearer <Supabase access_token>，
+//     Worker 转发 /auth/v1/user 校验登录态；校验结果按 token 指纹缓存 5 分钟，
+//     避免每个附件请求都回源 auth（本地验签需要 JWT secret，此处用回源校验更简单）。
+//   - 回源：service key（wrangler secret 注入，仅 Worker 端持有）读私有桶。
+//   - 加速：对象按路径写入 CF Cache API 边缘缓存（immutable）；
+//     缓存键不含 token（对象是全员共享的业务数据，命中前仍先校验登录态）。
+//   - CORS：同源（cy.thefish.icu）+ 白名单放行 PC Web（cyweb.thefish.icu）跨域带凭据读取。
+const ATT_ORIGIN = "https://xdujtbamwdvayishwzqi.supabase.co";
+const ATT_BUCKET = "mold-attachments";
+const ATT_ALLOWED_ORIGINS = ["https://cy.thefish.icu", "https://cyweb.thefish.icu"];
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** 校验 Bearer token 是否为有效登录会话；有效则返回 token（供回源复用），无效返回空串。 */
+async function verifyUserToken(request, env, ctx) {
+  const auth = request.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) return "";
+
+  const cache = caches.default;
+  const authKey = new Request("https://att-auth-cache.internal/" + (await sha256Hex(token)));
+  const cached = await cache.match(authKey);
+  if (cached) return cached.status === 200 ? token : "";
+
+  let ok = false;
+  try {
+    const resp = await fetch(ATT_ORIGIN + "/auth/v1/user", {
+      headers: { apikey: env.SUPABASE_ANON_KEY ?? "", Authorization: "Bearer " + token },
+    });
+    ok = resp.status === 200;
+  } catch {
+    ok = false;
+  }
+  const mark = new Response(ok ? "ok" : "deny", {
+    status: ok ? 200 : 403,
+    headers: { "Cache-Control": "max-age=300" },
+  });
+  ctx.waitUntil(cache.put(authKey, mark.clone()));
+  return ok ? token : "";
+}
+
+async function handleAttachment(request, url, env, ctx) {
+  const origin = request.headers.get("Origin") ?? "";
+  const cors = ATT_ALLOWED_ORIGINS.includes(origin) ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {};
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: { ...cors, "Access-Control-Allow-Headers": "Authorization", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Max-Age": "86400" },
+    });
+  }
+
+  // 登录态校验前置：未登录即使边缘有缓存也不返回；有效 token 供回源复用。
+  const token = await verifyUserToken(request, env, ctx);
+  if (!token) {
+    return new Response("Unauthorized", { status: 401, headers: cors });
+  }
+
+  const key = decodeURIComponent(url.pathname.slice("/att/".length));
+  if (!key || key.includes("..") || key.includes("\\")) {
+    return new Response("Bad Request", { status: 400, headers: cors });
+  }
+
+  // 缓存键只取路径（不带任何凭据），命中前已通过登录校验。
+  const cache = caches.default;
+  const cacheKey = new Request(url.origin + url.pathname);
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+
+  let res;
+  try {
+    // 回源转发用户 JWT：私有桶 + /authenticated/ 路径，RLS att_bucket_select 放行 authenticated。
+    // 不在 Worker 端持有 service key（更小的密钥面；附件读写 RLS 与各端一致）。
+    res = await fetch(`${ATT_ORIGIN}/storage/v1/object/authenticated/${ATT_BUCKET}/${key}`, {
+      headers: { apikey: env.SUPABASE_ANON_KEY ?? "", Authorization: "Bearer " + token },
+    });
+  } catch {
+    return new Response("Upstream Error", { status: 502, headers: cors });
+  }
+  if (res.status !== 200) {
+    return new Response(res.body, { status: res.status, headers: cors });
+  }
+
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+  const resp = new Response(res.body, { status: 200, headers });
+  ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+  return resp;
+}
+
 // /updates/* 路由：从 Supabase 拉取并做边缘缓存。
 // - exe/apk：首次回源后用 Cache API 写入边缘，后续直接命中；响应头 immutable 长缓存。
 // - json：每次回源（no-cache），保证发布立即可见。
@@ -62,6 +158,11 @@ export default {
     // 更新文件路由：置于资源透传之前，不参与 SPA fallback。
     if (path.startsWith('/updates/')) {
       return handleUpdates(request, url, ctx);
+    }
+
+    // 附件私有桶代理：认证用户读取，CF 边缘缓存加速（置于资源透传之前）。
+    if (path.startsWith('/att/')) {
+      return handleAttachment(request, url, env, ctx);
     }
 
     // 资源透传：env.ASSETS 指向部署时绑定的静态资源（mobile-web/dist，Vite 产物）。
