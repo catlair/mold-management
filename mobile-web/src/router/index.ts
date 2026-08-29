@@ -20,6 +20,8 @@ const router = createRouter({
     { path: '/inventory', name: 'Inventory', component: () => import('../views/Inventory.vue') },
     { path: '/agent', name: 'Agent', component: () => import('../views/Agent.vue') },
     { path: '/business/:type', name: 'BusinessList', component: () => import('../views/BusinessList.vue') },
+    { path: '/orders', name: 'Orders', component: () => import('../views/Orders.vue') },
+    { path: '/order/new', name: 'OrderForm', component: () => import('../views/OrderForm.vue') },
     { path: '/pdf-preview', name: 'PdfPreview', component: () => import('../views/PdfPreview.vue') },
   ],
   // 页面切换采用交叉淡入淡出（无 out-in）：旧页面离场期间仍占据视口，

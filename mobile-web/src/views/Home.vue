@@ -44,6 +44,21 @@ const secondaryEntries = [
 // 首页卡片数据量统计：读本地持库行数；库存为实时计算（在库种类 / 需入库）。
 const counts = ref({ screw: 0, punch: 0, die: 0, invTotal: 0, invNeed: 0 })
 
+// 最近订单：按提交日期倒序取前 5 条，点击跳对应螺丝规格详情
+interface RecentOrder {
+  id: string
+  screwSpecId: string
+  specName: string
+  quantity: string
+  submitDate: string
+  deliveryDate: string
+}
+const recentOrders = ref<RecentOrder[]>([])
+
+function goOrderSpec(o: RecentOrder) {
+  router.push(`/screw-spec/${encodeURIComponent(o.screwSpecId)}`)
+}
+
 function countText(path: string): string {
   switch (path) {
     case '/screw-spec':
@@ -63,11 +78,12 @@ function countText(path: string): string {
 
 async function loadData() {
   try {
-    const [screw, punch, die, stock] = await Promise.all([
+    const [screw, punch, die, stock, rawOrders] = await Promise.all([
       getTableRows('螺丝规格表'),
       getTableRows('冲头信息表'),
       getTableRows('牙板信息表'),
       webCalculateAllStock(),
+      getTableRows('最近订单'),
     ])
     const flat = Object.values(stock).flat()
     counts.value = {
@@ -77,6 +93,18 @@ async function loadData() {
       invTotal: flat.length,
       invNeed: flat.filter((r) => r.status === '需入库').length,
     }
+    const specNames = new Map(screw.map((s: any) => [String(s.id), s.name ? String(s.name) : `#${s.id}`]))
+    recentOrders.value = (rawOrders as any[])
+      .map((o) => ({
+        id: String(o.id),
+        screwSpecId: String(o.screwSpecId ?? ''),
+        specName: specNames.get(String(o.screwSpecId)) ?? `#${o.screwSpecId}`,
+        quantity: String(o.quantity ?? ''),
+        submitDate: String(o.submitDate ?? ''),
+        deliveryDate: String(o.deliveryDate ?? ''),
+      }))
+      .sort((a, b) => (a.submitDate < b.submitDate ? 1 : a.submitDate > b.submitDate ? -1 : 0))
+      .slice(0, 5)
   } catch (e) {
     console.error('[home] 卡片统计加载失败', e)
   }
@@ -134,6 +162,26 @@ function go(path: string) {
         </span>
         <ChevronRightIcon class="entry-row__arrow" />
       </button>
+    </section>
+
+    <!-- 最近订单：点击行跳对应螺丝规格详情；右上新增/全部入口 -->
+    <section class="home__section home__section--orders">
+      <div class="home__section-head">
+        <h2 class="home__section-title">最近订单</h2>
+        <div class="home__section-actions">
+          <button class="home__link" @click="go('/order/new')">新增</button>
+          <button class="home__link" @click="go('/orders')">全部 ›</button>
+        </div>
+      </div>
+      <p v-if="!recentOrders.length" class="orders-empty">暂无订单</p>
+      <ul v-else class="orders-mini">
+        <li v-for="o in recentOrders" :key="o.id" class="orders-mini__item" @click="goOrderSpec(o)">
+          <span class="orders-mini__name">{{ o.specName }}</span>
+          <span class="orders-mini__qty">×{{ o.quantity }}</span>
+          <span class="orders-mini__dates">{{ o.submitDate || '—' }} → {{ o.deliveryDate || '—' }}</span>
+          <ChevronRightIcon class="orders-mini__arrow" />
+        </li>
+      </ul>
     </section>
   </div>
 </template>
@@ -208,6 +256,102 @@ function go(path: string) {
   font-size: 1.1rem;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+/* 最近订单区块标题行：标题居左，操作按钮居右 */
+.home__section--orders {
+  padding-top: 0;
+}
+
+.home__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.home__section-head .home__section-title {
+  margin-bottom: 0.85rem;
+}
+
+.home__section-actions {
+  display: flex;
+  gap: 0.9rem;
+  margin-bottom: 0.85rem;
+}
+
+.home__link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.orders-empty {
+  padding: 0.4rem 0 0.8rem;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.orders-mini {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.orders-mini__item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+}
+
+.orders-mini__item:active {
+  background: var(--bg);
+}
+
+.orders-mini__name {
+  flex-shrink: 1;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-mini__qty {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-lighter);
+  padding: 0.08rem 0.5rem;
+  border-radius: 999px;
+}
+
+.orders-mini__dates {
+  flex: 1;
+  text-align: right;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-mini__arrow {
+  flex-shrink: 0;
+  font-size: 1rem;
+  color: var(--text-muted);
 }
 
 .home__grid {
