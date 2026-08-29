@@ -48,7 +48,7 @@ export function validateAttachmentFile(file: File): string | null {
 // JPEG 质量 0.85 起步、仍超 4MB 则逐级降到 0.6；GIF 跳过（重编码会丢动画）。
 // PDF 不做客户端压缩：pdf-lib 只重组不重编码（几乎不减小体积），pdfjs 渲染成图会丢文字层
 // 且体积反增——业界普遍走服务端 Ghostscript 或要求用户压缩源文件，这里只做 20MB 硬限。
-const IMAGE_COMPRESS_TRIGGER_BYTES = 2 * 1024 * 1024
+const IMAGE_COMPRESS_TRIGGER_BYTES = 1 * 1024 * 1024
 const IMAGE_MAX_SIDE = 2560
 const IMAGE_TARGET_BYTES = 4 * 1024 * 1024
 
