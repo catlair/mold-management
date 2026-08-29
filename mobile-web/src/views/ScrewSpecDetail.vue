@@ -2,15 +2,26 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
-import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
+import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon, UploadIcon, DownloadIcon } from 'tdesign-icons-vue-next'
 import { webGetById, webGetAll, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
-import { webListAttachments, webAttachmentPublicUrl, type WebAttachmentMeta } from '../api/attachments'
+import {
+  webListAttachments,
+  webUploadAttachment,
+  webDownloadAttachment,
+  webDeleteAttachment,
+  webAttachmentObjectUrl,
+  webThumbObjectUrl,
+  validateAttachmentFile,
+  type WebAttachmentMeta,
+} from '../api/attachments'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import AppNavBar from '../components/AppNavBar.vue'
 import ToleranceText from '../components/ToleranceText.vue'
 import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
+import AttachmentViewer from '../components/AttachmentViewer.vue'
+import ImageEditor from '../components/ImageEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -116,19 +127,22 @@ async function loadAttachments(screwId: string) {
     // 避免 20s 请求超时期间附件区一直停在加载态
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     attLoading.value = true
-    attachments.value = await webListAttachments(screwId)
-    // 并行取签名 URL（此前逐个 await，N 张图 = N 次串行往返，拖慢附件区）
+    const metas = await webListAttachments(screwId)
+    attachments.value = metas
+    // 释放旧 objectURL，避免长列表反复加载时内存泄漏
+    for (const url of Object.values(attachmentUrls.value)) URL.revokeObjectURL(url)
     const entries = await Promise.all(
-      attachments.value
-        .filter((a) => a.mimeType.startsWith('image/'))
-        .map(async (a): Promise<[string, string] | null> => {
-          try {
-            return [a.id, await webAttachmentPublicUrl(a)]
-          } catch {
-            // 单张图片加载失败不影响其余
-            return null
-          }
-        }),
+      metas.map(async (a): Promise<[string, string] | null> => {
+        try {
+          // 图片：经 CF 代理取原图 objectURL；PDF：有缩略图取缩略图（省流量）
+          if (a.mimeType.startsWith('image/')) return [a.id, await webAttachmentObjectUrl(a)]
+          if (a.thumbPath) return [a.id, await webThumbObjectUrl(a)]
+          return null
+        } catch {
+          // 单个加载失败不影响其余
+          return null
+        }
+      }),
     )
     const urls: Record<string, string> = {}
     for (const e of entries) {
@@ -140,6 +154,134 @@ async function loadAttachments(screwId: string) {
   } finally {
     attLoading.value = false
   }
+}
+
+// ---- 附件查看 / 编辑 / 上传 / 下载 / 删除 ----
+const viewerOpen = ref(false)
+const viewerIndex = ref(0)
+const editorOpen = ref(false)
+const editorSrc = ref('')
+const editingId = ref('')
+const uploading = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
+
+const imageItems = computed(() =>
+  attachments.value
+    .filter((a) => a.mimeType.startsWith('image/') && attachmentUrls.value[a.id])
+    .map((a) => ({ id: a.id, name: a.displayName, url: attachmentUrls.value[a.id] })),
+)
+
+function onAttClick(a: WebAttachmentMeta) {
+  if (a.mimeType.startsWith('image/')) {
+    const idx = imageItems.value.findIndex((x) => x.id === a.id)
+    if (idx >= 0) {
+      viewerIndex.value = idx
+      viewerOpen.value = true
+    }
+    return
+  }
+  if (a.mimeType === 'application/pdf') {
+    router.push(`/pdf-preview?screwSpecId=${encodeURIComponent(id)}&attachmentId=${encodeURIComponent(a.id)}`)
+  }
+}
+
+function onEditAtt(a: WebAttachmentMeta) {
+  const url = attachmentUrls.value[a.id]
+  if (!url) {
+    MessagePlugin.warning('图片尚未加载完成，请稍后再试')
+    return
+  }
+  editingId.value = a.id
+  editorSrc.value = url
+  editorOpen.value = true
+}
+
+function onEditAttById(attachmentId: string) {
+  const a = attachments.value.find((x) => x.id === attachmentId)
+  if (a) onEditAtt(a)
+}
+
+async function onEditorSave(payload: { blob: Blob; displayName: string }) {
+  try {
+    // 派生版本：新唯一 id 上传，derived_from 指向原图；原图永不覆盖
+    await webUploadAttachment({
+      screwSpecId: id,
+      bytes: payload.blob,
+      fileName: `${payload.displayName}.jpg`,
+      mimeType: 'image/jpeg',
+      displayName: payload.displayName,
+      derivedFrom: editingId.value,
+    })
+    editorOpen.value = false
+    MessagePlugin.success('已保存为新图，原图保留')
+    await loadAttachments(id)
+  } catch (e) {
+    MessagePlugin.error(e instanceof Error ? e.message : '保存失败')
+  }
+}
+
+function onPickFiles() {
+  fileInput.value?.click()
+}
+
+async function onFilesChosen(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = [...(input.files ?? [])]
+  input.value = ''
+  if (!files.length) return
+  for (const f of files) {
+    const err = validateAttachmentFile(f)
+    if (err) {
+      MessagePlugin.error(`${f.name}：${err}`)
+      return
+    }
+  }
+  uploading.value = true
+  try {
+    for (const f of files) {
+      await webUploadAttachment({ screwSpecId: id, bytes: f, fileName: f.name, mimeType: f.type })
+    }
+    MessagePlugin.success(`已上传 ${files.length} 个附件`)
+    await loadAttachments(id)
+  } catch (e) {
+    MessagePlugin.error(e instanceof Error ? e.message : '上传失败')
+  } finally {
+    uploading.value = false
+  }
+}
+
+async function onDownloadAtt(a: WebAttachmentMeta) {
+  try {
+    const blob = await webDownloadAttachment(a)
+    const url = URL.createObjectURL(blob)
+    const el = document.createElement('a')
+    el.href = url
+    el.download = a.displayName
+    el.click()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  } catch {
+    MessagePlugin.error('下载失败')
+  }
+}
+
+function onDeleteAtt(a: WebAttachmentMeta) {
+  const dialog = DialogPlugin.confirm({
+    header: '删除附件',
+    body: `确定删除「${a.displayName}」？此操作不可恢复。`,
+    confirmBtn: { content: '删除', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      try {
+        await webDeleteAttachment(a)
+        MessagePlugin.success('已删除')
+        dialog.destroy()
+        await loadAttachments(id)
+      } catch {
+        MessagePlugin.error('删除失败')
+      }
+    },
+    onClose: () => dialog.destroy(),
+  })
 }
 
 function goEdit() {
@@ -294,20 +436,41 @@ watch(() => route.params.id, (v) => {
 
       <!-- 附件 -->
       <section class="detail__card">
-        <h3 class="detail__card-title">附件 <span v-if="!attLoading" class="count">{{ attachments.length }}</span></h3>
+        <div class="att-head">
+          <h3 class="detail__card-title">附件 <span v-if="!attLoading" class="count">{{ attachments.length }}</span></h3>
+          <button class="att-upload" :disabled="uploading" @click="onPickFiles">
+            <UploadIcon /> {{ uploading ? '上传中…' : '上传' }}
+          </button>
+          <input
+            ref="fileInput"
+            type="file"
+            multiple
+            hidden
+            accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+            @change="onFilesChosen"
+          />
+        </div>
         <p v-if="attLoading" class="att-empty">附件加载中…</p>
-        <p v-else-if="!attachments.length" class="att-empty">暂无附件</p>
+        <p v-else-if="!attachments.length" class="att-empty">暂无附件，点右上角「上传」添加图纸 / 图片 / PDF</p>
         <div v-else class="att-list">
           <div
             v-for="a in attachments"
             :key="a.id"
             class="att-item"
-            :class="{ 'is-clickable': a.mimeType === 'application/pdf' }"
-            @click="a.mimeType === 'application/pdf' && router.push(`/pdf-preview?screwSpecId=${encodeURIComponent(id)}&attachmentId=${encodeURIComponent(a.id)}`)"
+            :class="{ 'is-clickable': a.mimeType.startsWith('image/') || a.mimeType === 'application/pdf' }"
+            @click="onAttClick(a)"
           >
             <img v-if="attachmentUrls[a.id]" :src="attachmentUrls[a.id]" class="att-item__thumb" alt="" />
             <span v-else class="att-item__icon"><FileIcon v-if="a.mimeType === 'application/pdf'" /><ImageIcon v-else /></span>
-            <span class="att-item__name">{{ a.displayName }}</span>
+            <span class="att-item__name">
+              {{ a.displayName }}
+              <i v-if="a.derivedFrom" class="att-item__badge">编辑版</i>
+            </span>
+            <span class="att-item__ops">
+              <button v-if="a.mimeType.startsWith('image/')" title="编辑" @click.stop="onEditAtt(a)"><EditIcon /></button>
+              <button title="下载" @click.stop="onDownloadAtt(a)"><DownloadIcon /></button>
+              <button title="删除" class="is-danger" @click.stop="onDeleteAtt(a)"><DeleteIcon /></button>
+            </span>
           </div>
         </div>
       </section>
@@ -316,6 +479,22 @@ watch(() => route.params.id, (v) => {
         <button class="detail__delete" @click="onDelete"><DeleteIcon /> 删除规格</button>
       </div>
     </template>
+
+    <!-- 全屏图片查看器 / 图片编辑器 -->
+    <AttachmentViewer
+      v-if="viewerOpen"
+      :items="imageItems"
+      :start-index="viewerIndex"
+      @close="viewerOpen = false"
+      @edit="onEditAttById"
+    />
+    <ImageEditor
+      v-if="editorOpen"
+      :src="editorSrc"
+      :display-name="attachments.find((a) => a.id === editingId)?.displayName ?? '图片'"
+      @cancel="editorOpen = false"
+      @save="onEditorSave"
+    />
   </div>
 </template>
 
@@ -563,13 +742,80 @@ watch(() => route.params.id, (v) => {
   padding-bottom: 0.3rem;
 }
 
+.att-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+
+.att-head .detail__card-title {
+  margin-bottom: 0;
+}
+
+.att-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0.85rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.att-upload:disabled {
+  opacity: 0.6;
+}
+
+.att-item__ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.att-item__ops button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.att-item__ops button.is-danger {
+  color: var(--danger);
+  border-color: var(--danger-light);
+}
+
+.att-item__badge {
+  font-style: normal;
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  color: var(--brand);
+  background: var(--brand-lighter);
+}
+
 .att-item {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.3rem;
-  width: 4.6rem;
+  min-width: 4.6rem;
+  max-width: 7rem;
 }
 
 .att-item__thumb {
