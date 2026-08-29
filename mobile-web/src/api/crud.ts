@@ -44,6 +44,7 @@ export const webTableEn: Record<string, string> = {
   '上冲使用记录': 'upper_punch_usage',
   '上冲-线材关联': 'upper_punch_wire_rel',
   '上冲库存汇总': 'upper_punch_stock',
+  '最近订单': 'recent_orders',
 }
 
 /** 中文表名是否存在对应英文表。 */
@@ -99,6 +100,7 @@ const TABLE_ID_SEQ: Record<string, { seq: string; prefix: string }> = {
   '上冲入库记录': { seq: 'upper_punch_in', prefix: 'SG' },
   '上冲使用记录': { seq: 'upper_punch_usage', prefix: 'SS' },
   '上冲-线材关联': { seq: 'upper_punch_wire_rel', prefix: 'SL' },
+  '最近订单': { seq: 'recent_order', prefix: 'DO' },
 }
 
 /** 按中文表名申请全局唯一 ID。 */
