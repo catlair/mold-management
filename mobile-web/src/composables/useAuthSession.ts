@@ -7,8 +7,30 @@ import { webSyncFromSupabase } from '../api/sync'
 const loggedIn = ref(false)
 const email = ref<string | null>(null)
 let initialized = false
+// init 超时/失败（弱网、Supabase 不可达）：不确认登录状态，放行离线浏览而非强制跳登录页。
+const initFailed = ref(false)
 // 用户主动选择“先不登录”：一旦设置，本次会话内不再强制跳登录页。
 const skipped = ref(false)
+
+// 会话恢复的兜底超时：auth.getSession 本地即时返回，只有 token 刷新/网络异常才会久拖，
+// 超时后按 init 失败处理，避免路由守卫无限等待白屏。
+const INIT_TIMEOUT_MS = 5000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('init timeout')), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      },
+    )
+  })
+}
 
 export function useAuthSession() {
   /** 从 Supabase 拉取最新会话状态（登录/退出/启动后恢复时调用）。 */
@@ -27,15 +49,19 @@ export function useAuthSession() {
   async function init() {
     if (initialized) return
     initialized = true
-    await refresh()
+    try {
+      await withTimeout(refresh(), INIT_TIMEOUT_MS)
+    } catch {
+      initFailed.value = true
+    }
     if (loggedIn.value) {
       webSyncFromSupabase().catch(() => {})
     }
   }
 
-  /** 是否已确定未登录（已确认过一次会话状态）。 */
+  /** 是否已确定未登录（会话状态已确认且未登录；init 失败时不算确认，放行离线浏览）。 */
   function isConfirmedLoggedOut() {
-    return initialized && !loggedIn.value
+    return initialized && !initFailed.value && !loggedIn.value
   }
 
   /** 用户主动选择“先不登录”：放行业务页面，本次会话不再强制跳转。 */

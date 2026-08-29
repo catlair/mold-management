@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { SearchIcon, AddIcon } from 'tdesign-icons-vue-next'
+import { SearchIcon } from 'tdesign-icons-vue-next'
 import { webGetAll } from '../api/crud'
+import { webCalculateStock, type StockRow } from '../api/stock'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
@@ -14,15 +16,19 @@ const loading = ref(true)
 const keyword = ref('')
 // 牙板 → 关联螺丝名称（唯一真源为 die_screw_rel 关联表）
 const relInfo = ref<Record<string, string[]>>({})
+// 牙板 id → 实时库存（入库-领用，与库存页同源计算）
+const stockMap = ref<Record<string, StockRow>>({})
 
 async function loadData() {
   try {
-    const [dies, rels, screws] = await Promise.all([
+    const [dies, rels, screws, stock] = await Promise.all([
       webGetAll('牙板信息表'),
       webGetAll('牙板-螺丝规格关联'),
       webGetAll('螺丝规格表'),
+      webCalculateStock('die').catch(() => [] as StockRow[]),
     ])
     rows.value = [...dies].sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? ''), 'zh'))
+    stockMap.value = Object.fromEntries(stock.map((s) => [String(s.itemId), s]))
 
     const screwMap = new Map(screws.map((s) => [String(s.id), s]))
     const info: Record<string, string[]> = {}
@@ -46,10 +52,10 @@ useSyncRefresh(loadData)
 onMounted(loadData)
 
 const filtered = computed(() => {
-  const k = keyword.value.trim().toLowerCase()
+  const k = normalizeSearchText(keyword.value.trim())
   if (!k) return rows.value
   return rows.value.filter((r) =>
-    [r.name, r.machineType, r.wireDiameter, r.remark].some((v) => v && String(v).toLowerCase().includes(k)),
+    [r.name, r.machineType, r.wireDiameter, r.remark].some((v) => v && normalizeSearchText(String(v)).includes(k)),
   )
 })
 
@@ -80,6 +86,9 @@ function goDetail(d: any) {
           <span class="die-card__name">{{ r.name }}</span>
         </div>
         <div class="die-card__tags">
+          <span v-if="stockMap[r.id]" class="tag" :class="stockMap[r.id].status === '需入库' ? 'tag--need' : 'tag--ok'">
+            库存 {{ stockMap[r.id].currentStock }}
+          </span>
           <span v-if="r.machineType" class="tag tag--brand">机型 {{ r.machineType }}</span>
           <span v-if="r.wireDiameter" class="tag tag--outline">线径 {{ r.wireDiameter }}</span>
           <span v-if="r.safetyStock != null && r.safetyStock !== ''" class="tag tag--warn">安全库存 {{ r.safetyStock }}</span>
@@ -93,8 +102,7 @@ function goDetail(d: any) {
       </li>
     </ul>
 
-    <button class="fab" @click="router.push('/die/new')"><AddIcon /></button>
-  </div>
+      </div>
 </template>
 
 <style scoped>
@@ -105,12 +113,12 @@ function goDetail(d: any) {
 }
 
 .die__add {
-  padding: 0.45rem 0.9rem;
+  padding: 0.3rem 0.7rem;
   border: none;
   border-radius: 999px;
   background: var(--brand);
   color: #fff;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -184,6 +192,16 @@ function goDetail(d: any) {
   color: var(--warning);
 }
 
+.tag--ok {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.tag--need {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
 .die-card__rel {
   display: flex;
   align-items: center;
@@ -213,22 +231,4 @@ function goDetail(d: any) {
   white-space: nowrap;
 }
 
-.fab {
-  position: fixed;
-  right: 1.2rem;
-  bottom: calc(5rem + var(--safe-bottom));
-  width: 3.4rem;
-  height: 3.4rem;
-  border: none;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.6rem;
-  color: #fff;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-light) 100%);
-  box-shadow: 0 6px 18px rgba(61, 111, 224, 0.35);
-  cursor: pointer;
-  z-index: 60;
-}
 </style>

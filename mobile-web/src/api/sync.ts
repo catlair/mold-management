@@ -77,6 +77,15 @@ interface PullResult {
   watermark: string | null
 }
 
+// 未登录时 Supabase RLS 对 anon 返回「空数据且无错误」，全量拉取会用空表覆盖本地持库、
+// 增量对账会清光本地孤儿行——即未登录同步 = 清空本地数据。同步前必须强制校验会话。
+async function assertLoggedIn(): Promise<void> {
+  const { data } = await getSupabase().auth.getSession()
+  if (!data.session?.access_token) {
+    throw new Error('未登录，已取消云端同步以保护本地数据（请先登录后再同步）')
+  }
+}
+
 async function pullTable(cn: string, en: string, force: boolean): Promise<PullResult> {
   const watermark = readWatermark(en)
   const full = force || !watermark
@@ -148,14 +157,15 @@ async function runSyncRound(
 ): Promise<WebSyncResult> {
   return (async () => {
     try {
-      // C-2：force 全量同步前先备份当前本地持库，误操作可回滚。
-      if (force) {
-        try {
-          onProgress?.('同步前备份本地数据…')
-          await saveSyncBackup()
-        } catch {
-          // 备份失败不阻断同步
-        }
+      // 未登录直接拒绝：任何拉取路径都可能在 RLS 空结果下清空本地持库。
+      await assertLoggedIn()
+      try {
+        onProgress?.('同步前备份本地数据…')
+        // 每轮同步（含首轮全量/增量）都先快照本地持库：全量覆盖与增量对账都有清库能力，
+        // 仅 force 备份覆盖不到「登录后首轮全量覆盖本地旧数据」的场景。
+        await saveSyncBackup()
+      } catch {
+        // 备份失败不阻断同步
       }
       const entries = Object.entries(webTableEn)
       let lastError: unknown = null

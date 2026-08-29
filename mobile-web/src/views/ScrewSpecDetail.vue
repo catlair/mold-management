@@ -26,6 +26,11 @@ const loading = ref(true)
 // 规格名称展示：无名称时回退 #id
 const title = computed(() => (row.value?.name ? String(row.value.name) : `规格 ${id}`))
 
+// 主表 punch/die 列跨端语义：「无」= 无需冲头/牙板；空 = 未选择（真源在关联表）
+function isNone(v: unknown): boolean {
+  return String(v ?? '').trim() === '无'
+}
+
 // 公差参数区（名称 → 字段）
 const specParams = computed(() => {
   if (!row.value) return []
@@ -210,7 +215,7 @@ watch(() => route.params.id, (v) => {
         <dl class="kv">
           <div v-for="[label, key] in baseFields" :key="key" class="kv__row">
             <dt>{{ label }}</dt>
-            <dd>{{ row[key] }}</dd>
+            <dd :class="key === 'headType' ? 'val--head' : key === 'threadType' ? 'val--thread' : ''">{{ row[key] }}</dd>
           </div>
         </dl>
       </section>
@@ -218,7 +223,16 @@ watch(() => route.params.id, (v) => {
       <!-- 关联冲头 -->
       <section class="detail__card">
         <h3 class="detail__card-title">关联冲头 <span class="count">{{ punches.length }}</span></h3>
-        <AppEmpty v-if="!punches.length" text="暂无关联冲头" />
+        <!-- 三态：已关联 / 无需（主表 punch=无）/ 未关联（空） -->
+        <div
+          v-if="!punches.length"
+          class="rel-empty"
+          :class="{ 'is-none': isNone(row.punch) }"
+          @click="!isNone(row.punch) && goEdit()"
+        >
+          <span>{{ isNone(row.punch) ? '无需冲头' : '未关联冲头' }}</span>
+          <span v-if="!isNone(row.punch)" class="rel-empty__action">去关联 ›</span>
+        </div>
         <ul v-else class="rel-list">
           <li v-for="p in punches" :key="p.id" class="rel-item rel-item--link" @click="goPunch(p)">
             <span class="rel-item__name">{{ p.name }}</span>
@@ -233,7 +247,15 @@ watch(() => route.params.id, (v) => {
       <!-- 关联牙板 -->
       <section class="detail__card">
         <h3 class="detail__card-title">关联牙板 <span class="count">{{ dies.length }}</span></h3>
-        <AppEmpty v-if="!dies.length" text="暂无关联牙板" />
+        <div
+          v-if="!dies.length"
+          class="rel-empty"
+          :class="{ 'is-none': isNone(row.die) }"
+          @click="!isNone(row.die) && goEdit()"
+        >
+          <span>{{ isNone(row.die) ? '无需牙板' : '未关联牙板' }}</span>
+          <span v-if="!isNone(row.die)" class="rel-empty__action">去关联 ›</span>
+        </div>
         <ul v-else class="rel-list">
           <li v-for="d in dies" :key="d.id" class="rel-item rel-item--link" @click="goDie(d)">
             <span class="rel-item__name">{{ d.name }}</span>
@@ -247,7 +269,7 @@ watch(() => route.params.id, (v) => {
       <!-- 附件 -->
       <section class="detail__card">
         <h3 class="detail__card-title">附件 <span class="count">{{ attachments.length }}</span></h3>
-        <AppEmpty v-if="!attachments.length" text="暂无附件" />
+        <p v-if="!attachments.length" class="att-empty">暂无附件</p>
         <div v-else class="att-list">
           <div
             v-for="a in attachments"
@@ -417,11 +439,54 @@ watch(() => route.params.id, (v) => {
   word-break: break-all;
 }
 
+/* 头型紫（冲头成形）/ 牙型绿（牙板成形），与列表卡片、关联标签同色系 */
+.kv__row dd.val--head {
+  color: #7c5ce0;
+  font-weight: 600;
+}
+
+.kv__row dd.val--thread {
+  color: var(--success);
+  font-weight: 600;
+}
+
 .rel-list {
   list-style: none;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+/* 空关联占位：细窄一行。未关联 → 虚线+去关联入口；无需 → 灰底实线不可点，明显区分 */
+.rel-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.rel-empty.is-none {
+  border-style: solid;
+  background: var(--bg);
+  cursor: default;
+}
+
+.rel-empty__action {
+  flex-shrink: 0;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.att-empty {
+  padding: 0.3rem 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }
 
 .rel-item {

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { EditIcon, DeleteIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
 import { webGetById, webGetAll, webDelete, webLogOperation } from '../api/crud'
+import { webCalculateStock, type StockRow } from '../api/stock'
 import { loadIdMap } from '../api/outbox'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import AppNavBar from '../components/AppNavBar.vue'
@@ -15,14 +16,18 @@ let id = String(route.params.id)
 const row = ref<any>(null)
 const loading = ref(true)
 
+// 实时库存（入库-领用，与库存页同源计算）
+const stock = ref<StockRow | null>(null)
+
 // 关联螺丝（唯一真源：牙板-螺丝规格关联表）
 const screws = ref<any[]>([])
 
 async function loadData() {
   try {
-    const [r, rels] = await Promise.all([
+    const [r, rels, stockRows] = await Promise.all([
       webGetById('牙板信息表', id),
       webGetAll('牙板-螺丝规格关联'),
+      webCalculateStock('die').catch(() => [] as StockRow[]),
     ])
     // 离线新增的行会在后台同步补推时换发正式 ID（OL- → 正式号）并删除本地 OL- 行，
     // 本页若仍持有旧 OL- id，按换号映射跳转到新地址，避免后续编辑/删除落到幽灵行。
@@ -35,6 +40,7 @@ async function loadData() {
     }
     row.value = r
     if (!r) return
+    stock.value = stockRows.find((s) => String(s.itemId) === id) ?? null
 
     // 按 dieId 过滤关联，去重后逐个查名称
     const screwIds = [...new Set(rels.filter((rel: any) => String(rel.dieId) === id).map((rel: any) => rel.screwSpecId))]
@@ -123,6 +129,13 @@ function onDelete() {
     <section class="detail__section">
       <h2 class="detail__heading">基本信息</h2>
       <dl class="info-grid">
+        <div class="info-item" v-if="stock">
+          <dt>当前库存</dt>
+          <dd class="stock-dd">
+            <b :class="stock.currentStock < stock.safetyStock ? 'is-low' : ''">{{ stock.currentStock }}</b>
+            <span class="tag" :class="stock.status === '需入库' ? 'tag--need' : 'tag--ok'">{{ stock.status }}</span>
+          </dd>
+        </div>
         <div class="info-item" v-if="row.name">
           <dt>名称</dt><dd>{{ row.name }}</dd>
         </div>
@@ -142,7 +155,7 @@ function onDelete() {
     <!-- 关联螺丝 -->
     <section class="detail__section">
       <h2 class="detail__heading">关联螺丝 <span class="count">{{ screws.length }}</span></h2>
-      <div v-if="!screws.length" class="empty-hint">暂无关联螺丝</div>
+      <div v-if="!screws.length" class="empty-hint">未关联螺丝</div>
       <ul v-else class="rel-list">
         <li v-for="s in screws" :key="s.id" class="rel-item rel-item--link" @click="goScrew(s)">
           <span class="rel-item__name">{{ s.name }}</span>
@@ -229,6 +242,30 @@ function onDelete() {
   font-weight: 500;
   color: var(--text-primary);
   word-break: break-all;
+}
+
+.stock-dd {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stock-dd b {
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-dd b.is-low {
+  color: var(--danger);
+}
+
+.tag--ok {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.tag--need {
+  background: var(--danger-light);
+  color: var(--danger);
 }
 
 .detail__remark {

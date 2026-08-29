@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ViewListIcon, CutIcon, DashboardIcon, CartIcon, ChatIcon, FolderIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
+import { ViewListIcon, PinIcon, LayersIcon, CartIcon, ChatIcon, ChevronRightIcon, CutIcon, SwapIcon, TemplateIcon, AlignTopIcon } from 'tdesign-icons-vue-next'
 import { useAuthSession } from '../composables/useAuthSession'
+import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { getTableRows } from '../api/cache'
+import { webCalculateAllStock } from '../api/stock'
 
 const router = useRouter()
 const { email, loggedIn } = useAuthSession()
@@ -25,18 +28,62 @@ const accountName = computed(() => {
 
 const entries = [
   { path: '/screw-spec', label: '螺丝规格', desc: '规格 · 公差 · 附件', icon: ViewListIcon, color: '#3D6FE0' },
-  { path: '/punch', label: '冲头', desc: '冲头台账 · 出入库', icon: CutIcon, color: '#7C5CE0' },
-  { path: '/die', label: '牙板', desc: '牙板台账 · 出入库', icon: DashboardIcon, color: '#2F9E57' },
+  { path: '/punch', label: '冲头', desc: '记录 · 出入库', icon: PinIcon, color: '#7C5CE0' },
+  { path: '/die', label: '牙板', desc: '记录 · 出入库', icon: LayersIcon, color: '#2F9E57' },
   { path: '/inventory', label: '库存', desc: '库存汇总 · 预警', icon: CartIcon, color: '#D98E04' },
 ]
 
 const secondaryEntries = [
   { path: '/agent', label: 'AI 助手', desc: '自然语言管理数据', icon: ChatIcon, color: '#0052D9' },
-  { path: '/business/belt', label: '皮带', desc: '皮带台账 · 出入库', icon: FolderIcon, color: '#667085' },
-  { path: '/business/main-mold', label: '主模具', desc: '主模具台账 · 出入库', icon: FolderIcon, color: '#B0653A' },
-  { path: '/business/scissor', label: '剪刀', desc: '剪刀台账 · 出入库', icon: FolderIcon, color: '#2F8FA0' },
-  { path: '/business/upper-punch', label: '上冲', desc: '上冲台账 · 出入库', icon: FolderIcon, color: '#7C5CE0' },
+  { path: '/business/belt', label: '皮带', desc: '记录 · 出入库', icon: SwapIcon, color: '#667085' },
+  { path: '/business/main-mold', label: '主模具', desc: '记录 · 出入库', icon: TemplateIcon, color: '#B0653A' },
+  { path: '/business/scissor', label: '剪刀', desc: '记录 · 出入库', icon: CutIcon, color: '#2F8FA0' },
+  { path: '/business/upper-punch', label: '上冲', desc: '记录 · 出入库', icon: AlignTopIcon, color: '#7C5CE0' },
 ]
+
+// 首页卡片数据量统计：读本地持库行数；库存为实时计算（在库种类 / 需入库）。
+const counts = ref({ screw: 0, punch: 0, die: 0, invTotal: 0, invNeed: 0 })
+
+function countText(path: string): string {
+  switch (path) {
+    case '/screw-spec':
+      return counts.value.screw > 0 ? `${counts.value.screw} 条规格` : ''
+    case '/punch':
+      return counts.value.punch > 0 ? `${counts.value.punch} 条记录` : ''
+    case '/die':
+      return counts.value.die > 0 ? `${counts.value.die} 条记录` : ''
+    case '/inventory':
+      return counts.value.invTotal > 0
+        ? `在库 ${counts.value.invTotal} 种${counts.value.invNeed > 0 ? ` · 需入库 ${counts.value.invNeed}` : ''}`
+        : ''
+    default:
+      return ''
+  }
+}
+
+async function loadData() {
+  try {
+    const [screw, punch, die, stock] = await Promise.all([
+      getTableRows('螺丝规格表'),
+      getTableRows('冲头信息表'),
+      getTableRows('牙板信息表'),
+      webCalculateAllStock(),
+    ])
+    const flat = Object.values(stock).flat()
+    counts.value = {
+      screw: screw.length,
+      punch: punch.length,
+      die: die.length,
+      invTotal: flat.length,
+      invNeed: flat.filter((r) => r.status === '需入库').length,
+    }
+  } catch (e) {
+    console.error('[home] 卡片统计加载失败', e)
+  }
+}
+
+useSyncRefresh(loadData)
+onMounted(loadData)
 
 function go(path: string) {
   router.push(path)
@@ -51,8 +98,12 @@ function go(path: string) {
           <p class="home__date">{{ dateText }}</p>
           <p class="home__greeting">{{ greeting }}，{{ accountName }}</p>
         </div>
-        <div class="home__badge" :class="loggedIn ? 'is-online' : ''">
-          {{ loggedIn ? '已登录' : '离线' }}
+        <div
+          class="home__badge"
+          :class="loggedIn ? 'is-online' : 'is-tappable'"
+          @click="!loggedIn && go('/login')"
+        >
+          {{ loggedIn ? '已登录' : '去登录' }}
         </div>
       </div>
       <p class="home__slogan">模具配件，一手掌握</p>
@@ -71,6 +122,7 @@ function go(path: string) {
           <span class="entry-card__icon"><component :is="e.icon" /></span>
           <span class="entry-card__label">{{ e.label }}</span>
           <span class="entry-card__desc">{{ e.desc }}</span>
+          <span v-if="countText(e.path)" class="entry-card__count">{{ countText(e.path) }}</span>
         </button>
       </div>
 
@@ -131,6 +183,13 @@ function go(path: string) {
 
 .home__badge.is-online {
   background: rgba(255, 255, 255, 0.32);
+}
+
+.home__badge.is-tappable {
+  background: #fff;
+  color: var(--brand);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .home__slogan {
@@ -199,6 +258,16 @@ function go(path: string) {
 .entry-card__desc {
   font-size: 0.82rem;
   color: var(--text-secondary);
+}
+
+.entry-card__count {
+  margin-top: 0.15rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--entry-color);
+  background: color-mix(in srgb, var(--entry-color) 10%, transparent);
 }
 
 .entry-row {

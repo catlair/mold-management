@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { MessagePlugin } from 'tdesign-vue-next'
-import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon } from 'tdesign-icons-vue-next'
+import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon, RollbackIcon } from 'tdesign-icons-vue-next'
 import { useTheme } from '../composables/useTheme'
 import { useFontScale } from '../composables/useFontScale'
 import { useAuthSession } from '../composables/useAuthSession'
 import { webSyncFromSupabase } from '../api/sync'
+import { listSyncBackups, restoreSyncBackup } from '../api/cache'
 
 const router = useRouter()
 const { themeMode, setTheme } = useTheme()
@@ -14,6 +15,7 @@ const { fontScale, setFontScale } = useFontScale()
 const { email, loggedIn, logout } = useAuthSession()
 
 const syncing = ref(false)
+const restoring = ref(false)
 const loggingOut = ref(false)
 const accountName = computed(() => {
   if (!loggedIn.value || !email.value) return '未登录'
@@ -34,6 +36,10 @@ const fontOptions = [
 
 async function onSync() {
   if (syncing.value) return
+  if (!loggedIn.value) {
+    MessagePlugin.warning('未登录，已取消同步以保护本地数据，请先登录')
+    return
+  }
   syncing.value = true
   MessagePlugin.loading('正在从云端同步…')
   try {
@@ -46,12 +52,53 @@ async function onSync() {
   }
 }
 
+async function onRestore() {
+  if (restoring.value) return
+  let backups: Awaited<ReturnType<typeof listSyncBackups>>
+  try {
+    backups = await listSyncBackups()
+  } catch {
+    backups = []
+  }
+  if (backups.length === 0) {
+    MessagePlugin.warning('暂无同步前快照，无法回滚')
+    return
+  }
+  const latest = backups[0]
+  const dialog = DialogPlugin.confirm({
+    header: '回滚本地数据',
+    body: `将把本地数据回滚到 ${new Date(latest.createdAt).toLocaleString()} 的快照（${latest.tableCount} 张表 / ${latest.rowCount} 条记录）。回滚会整表替换当前本地数据，确定继续吗？`,
+    confirmBtn: { content: '回滚', theme: 'danger' },
+    cancelBtn: '取消',
+    onConfirm: async () => {
+      restoring.value = true
+      try {
+        const r = await restoreSyncBackup()
+        if (r) {
+          MessagePlugin.success(`已回滚 ${r.tableCount} 张表 / ${r.rowCount} 条数据`)
+          window.dispatchEvent(new CustomEvent('mold:data-synced', { detail: {} }))
+        } else {
+          MessagePlugin.error('回滚失败，未找到有效快照')
+        }
+      } finally {
+        restoring.value = false
+        dialog.destroy()
+      }
+    },
+  })
+}
+
 function onUpdateCheck() {
   MessagePlugin.info('当前已是最新版本')
 }
 
 function onAbout() {
   MessagePlugin.info('模具管理 移动端 v0.1.0')
+}
+
+function onProfileClick() {
+  // 未登录时账号卡即登录入口；已登录无动作。
+  if (!loggedIn.value) router.push('/login')
 }
 
 async function onLogout() {
@@ -69,15 +116,18 @@ async function onLogout() {
 
 <template>
   <div class="m-page more">
-    <section class="more__profile">
+    <section
+      class="more__profile"
+      :class="{ 'is-tappable': !loggedIn }"
+      @click="onProfileClick"
+    >
       <div class="more__avatar"><UserIcon /></div>
       <div class="more__info">
         <p class="more__name">{{ accountName }}</p>
-        <p class="more__email">{{ email ?? '本地模式' }}</p>
+        <p class="more__email">{{ loggedIn ? email : '登录后可同步云端数据' }}</p>
       </div>
-      <span class="more__status" :class="loggedIn ? 'is-online' : ''">
-        {{ loggedIn ? '已登录' : '离线' }}
-      </span>
+      <span v-if="!loggedIn" class="more__login-hint">去登录</span>
+      <span v-else class="more__status is-online">已登录</span>
     </section>
 
     <section class="more__card">
@@ -118,7 +168,13 @@ async function onLogout() {
         <LoadingIcon v-if="syncing" class="more__item-icon spin" />
         <RefreshIcon v-else class="more__item-icon" />
         <span class="more__item-label">从云端同步数据</span>
-        <span class="more__item-hint">{{ syncing ? '同步中…' : '手动拉取云端最新数据' }}</span>
+        <span class="more__item-hint">{{ syncing ? '同步中…' : '登录后可同步' }}</span>
+      </button>
+      <button class="more__item" :disabled="restoring" @click="onRestore">
+        <LoadingIcon v-if="restoring" class="more__item-icon spin" />
+        <RollbackIcon v-else class="more__item-icon" />
+        <span class="more__item-label">回滚上次同步前数据</span>
+        <span class="more__item-hint">{{ restoring ? '回滚中…' : '误同步可恢复' }}</span>
       </button>
     </section>
 
@@ -136,7 +192,7 @@ async function onLogout() {
       </button>
     </section>
 
-    <section class="more__card">
+    <section v-if="loggedIn" class="more__card">
       <button class="more__item more__item--danger" @click="onLogout">
         <LogoutIcon class="more__item-icon" />
         <span class="more__item-label">退出登录</span>
@@ -203,6 +259,24 @@ async function onLogout() {
   border-radius: 999px;
   font-size: 0.78rem;
   background: rgba(255, 255, 255, 0.2);
+}
+
+.more__profile.is-tappable {
+  cursor: pointer;
+}
+
+.more__profile.is-tappable:active {
+  transform: scale(0.99);
+}
+
+.more__login-hint {
+  flex-shrink: 0;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #fff;
+  color: var(--brand);
 }
 
 .more__status.is-online {
