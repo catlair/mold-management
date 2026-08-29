@@ -55,6 +55,8 @@ interface RecentOrder {
   deliveryDate: string
 }
 const recentOrders = ref<RecentOrder[]>([])
+// 首屏本地库读取期间显示加载态，避免被误认为「暂无订单」
+const ordersLoading = ref(true)
 
 function goOrderSpec(o: RecentOrder) {
   router.push(`/screw-spec/${encodeURIComponent(o.screwSpecId)}`)
@@ -107,7 +109,9 @@ async function loadData() {
       .sort((a, b) => (a.submitDate < b.submitDate ? 1 : a.submitDate > b.submitDate ? -1 : 0))
       .slice(0, 5)
   } catch (e) {
-    console.error('[home] 卡片统计加载失败', e)
+    console.error('[home] 首页数据加载失败', e)
+  } finally {
+    ordersLoading.value = false
   }
 }
 
@@ -174,7 +178,8 @@ function go(path: string) {
           <button class="home__link" @click="go('/orders')">全部 ›</button>
         </div>
       </div>
-      <p v-if="!recentOrders.length" class="orders-empty">暂无订单</p>
+      <p v-if="ordersLoading" class="orders-empty">订单加载中…</p>
+      <p v-else-if="!recentOrders.length" class="orders-empty">暂无订单</p>
       <ul v-else class="orders-mini">
         <li v-for="o in recentOrders" :key="o.id" class="orders-mini__item" @click="goOrderSpec(o)">
           <span class="orders-mini__name">{{ o.specName }}</span>
