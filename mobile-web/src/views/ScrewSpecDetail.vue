@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
-import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon, UploadIcon, DownloadIcon, LoadingIcon } from 'tdesign-icons-vue-next'
+import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon, UploadIcon, DownloadIcon } from 'tdesign-icons-vue-next'
 import { webGetById, webGetAll, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
 import {
@@ -479,7 +479,7 @@ watch(() => route.params.id, (v) => {
               fit="cover"
             >
               <template #loading>
-                <LoadingIcon class="spin att-item__spin" />
+                <t-loading size="small" />
               </template>
             </t-image>
             <span v-else class="att-item__icon"><FileIcon v-if="a.mimeType === 'application/pdf'" /><ImageIcon v-else /></span>
@@ -883,8 +883,7 @@ watch(() => route.params.id, (v) => {
   background: var(--bg);
 }
 
-.att-item__spin {
-  font-size: 1.4rem;
+.att-item__thumb--td .t-loading {
   color: var(--brand);
 }
 
