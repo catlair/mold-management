@@ -40,6 +40,10 @@ async function onSync() {
     MessagePlugin.warning('未登录，已取消同步以保护本地数据，请先登录')
     return
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    MessagePlugin.warning('当前离线：改动已存本地，联网后会自动同步到云端')
+    return
+  }
   syncing.value = true
   MessagePlugin.loading('正在从云端同步…')
   try {
