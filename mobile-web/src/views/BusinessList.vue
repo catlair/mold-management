@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { SearchIcon, AddIcon } from 'tdesign-icons-vue-next'
+import { SearchIcon } from 'tdesign-icons-vue-next'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { webGetAll } from '../api/crud'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
@@ -53,10 +54,10 @@ useSyncRefresh(loadData)
 onMounted(loadData)
 
 const filtered = computed(() => {
-  const k = keyword.value.trim().toLowerCase()
+  const k = normalizeSearchText(keyword.value.trim())
   if (!k) return rows.value
   return rows.value.filter((r) =>
-    [r.name, ...AUX_FIELDS.map((f) => r[f])].some((v) => v && String(v).toLowerCase().includes(k)),
+    [r.name, ...AUX_FIELDS.map((f) => r[f])].some((v) => v && normalizeSearchText(String(v)).includes(k)),
   )
 })
 
@@ -105,8 +106,7 @@ function auxOf(r: any): { label: string; value: string }[] {
       </li>
     </ul>
 
-    <button class="fab" @click="notifyNotReady"><AddIcon /></button>
-  </div>
+      </div>
 </template>
 
 <style scoped>
@@ -117,12 +117,12 @@ function auxOf(r: any): { label: string; value: string }[] {
 }
 
 .biz__add {
-  padding: 0.45rem 0.9rem;
+  padding: 0.3rem 0.7rem;
   border: none;
   border-radius: 999px;
   background: var(--brand);
   color: #fff;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -175,22 +175,4 @@ function auxOf(r: any): { label: string; value: string }[] {
   color: var(--text-secondary);
 }
 
-.fab {
-  position: fixed;
-  right: 1.2rem;
-  bottom: calc(5rem + var(--safe-bottom));
-  width: 3.4rem;
-  height: 3.4rem;
-  border: none;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.6rem;
-  color: #fff;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-light) 100%);
-  box-shadow: 0 6px 18px rgba(61, 111, 224, 0.35);
-  cursor: pointer;
-  z-index: 60;
-}
 </style>

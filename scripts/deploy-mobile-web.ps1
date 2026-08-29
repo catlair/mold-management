@@ -1,4 +1,4 @@
-# 移动端 Web（mobile-web/，Vue + TDesign）部署脚本。
+﻿# 移动端 Web（mobile-web/，Vue + TDesign）部署脚本。
 #
 # 架构（实际线上形态，cy.thefish.icu）：
 #   单个 Cloudflare Worker（mold_mobile/wrangler.toml，name = cymy-lsgl）承载全部流量：

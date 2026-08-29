@@ -23,10 +23,13 @@ app.config.errorHandler = (err, instance, info) => {
 
 app.use(TDesign)
 app.use(router)
-app.mount('#app')
-
-// 移除启动遮罩（index.html 中的 #app-loading），避免遮住已挂载的应用。
-document.getElementById('app-loading')?.remove()
+// 等首次导航完成（路由守卫内会恢复登录会话，可能重定向到 /login）再挂载，
+// 避免 #app-loading 遮罩先移除、视图尚未就绪造成的白屏。
+router.isReady().then(() => {
+  app.mount('#app')
+  // 移除启动遮罩（index.html 中的 #app-loading），避免遮住已挂载的应用。
+  document.getElementById('app-loading')?.remove()
+})
 
 // 启动 Web 自动备份：监听首轮同步完成事件做启动快照 + 按配置间隔定时快照。
 initWebAutoBackup()

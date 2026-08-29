@@ -9,6 +9,7 @@ import { toFullName } from '../utils/punchName'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppField from '../components/AppField.vue'
 import AppButton from '../components/AppButton.vue'
+import SpecField from '../components/SpecField.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -106,7 +107,7 @@ onMounted(loadData)
       </AppField>
 
       <AppField label="坯料规格">
-        <t-input v-model="form.spec" size="large" placeholder="如 12*15、18*18" clearable />
+        <SpecField v-model="form.spec" placeholder="如 12*15、18*18" />
       </AppField>
 
       <AppField label="材质">

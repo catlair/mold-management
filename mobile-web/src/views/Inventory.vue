@@ -92,7 +92,7 @@ const summary = computed(() => {
 .inventory {
   min-height: 100%;
   background: var(--bg);
-  padding-bottom: calc(2rem + var(--safe-bottom));
+  padding-bottom: calc(5rem + var(--safe-bottom));
 }
 
 .inventory__summary {

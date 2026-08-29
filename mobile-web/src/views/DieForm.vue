@@ -8,6 +8,7 @@ import { loadIdMap } from '../api/outbox'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppField from '../components/AppField.vue'
 import AppButton from '../components/AppButton.vue'
+import SpecField from '../components/SpecField.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -118,7 +119,7 @@ onMounted(loadData)
       </AppField>
 
       <AppField label="线径">
-        <t-input v-model="form.wireDiameter" size="large" placeholder="如 1.2" clearable />
+        <SpecField v-model="form.wireDiameter" placeholder="如 1.2" />
       </AppField>
 
       <AppField label="安全库存">

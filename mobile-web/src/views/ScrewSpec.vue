@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { SearchIcon, AddIcon } from 'tdesign-icons-vue-next'
+import { SearchIcon } from 'tdesign-icons-vue-next'
 import { webGetAll } from '../api/crud'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
 import ToleranceText from '../components/ToleranceText.vue'
+import { normalizeSearchText } from '../utils/searchNormalize'
 
 const router = useRouter()
 const rows = ref<any[]>([])
@@ -57,10 +58,10 @@ useSyncRefresh(loadData)
 onMounted(loadData)
 
 const filtered = computed(() => {
-  const k = keyword.value.trim().toLowerCase()
+  const k = normalizeSearchText(keyword.value.trim())
   if (!k) return rows.value
   return rows.value.filter((r) =>
-    [r.name, r.customerInventoryCode, r.externalId, r.remark, r.customer].some((v) => v && String(v).toLowerCase().includes(k)),
+    [r.name, r.customerInventoryCode, r.externalId, r.remark, r.customer].some((v) => v && normalizeSearchText(String(v)).includes(k)),
   )
 })
 
@@ -106,37 +107,42 @@ function paramsOf(r: any): { label: string; value: string }[] {
       <li v-for="r in filtered" :key="r.id" class="screw-card" @click="goDetail(r.id)">
         <div class="screw-card__head">
           <span class="screw-card__name">{{ r.name }}</span>
-          <span v-if="r.customerInventoryCode" class="screw-card__code">{{ r.customerInventoryCode }}</span>
+          <span v-if="r.headType" class="type-tag type-tag--head">{{ r.headType }}</span>
+          <span v-if="r.threadType" class="type-tag type-tag--thread">{{ r.threadType }}</span>
         </div>
         <div v-if="paramsOf(r).length" class="screw-card__params">
           <span v-for="p in paramsOf(r)" :key="p.label" class="param">
             <i>{{ p.label }}</i><b><ToleranceText :value="p.value" /></b>
           </span>
         </div>
-        <div class="screw-card__foot">
-          <span v-if="r.headType" class="meta">{{ r.headType }}</span>
-          <span v-if="r.plating" class="meta">{{ r.plating }}</span>
-          <span v-if="r.customer" class="meta meta--customer">{{ r.customer }}</span>
+        <div v-if="r.customerInventoryCode || r.externalId || r.customer || r.plating" class="screw-card__codes">
+          <span v-if="r.customerInventoryCode" class="meta meta--code">{{ r.customerInventoryCode }}</span>
           <span v-if="r.externalId" class="meta meta--ext">{{ r.externalId }}</span>
+          <span v-if="r.customer" class="meta meta--customer">{{ r.customer }}</span>
+          <span v-if="r.plating" class="meta">{{ r.plating }}</span>
         </div>
-        <div v-if="relInfo[r.id]?.punches?.length || relInfo[r.id]?.dies?.length" class="screw-card__rel">
-          <span v-if="relInfo[r.id]?.punches?.length" class="rel-chip rel-chip--punch">
-            冲头 {{ relInfo[r.id].punches.length }}
-          </span>
-          <span v-if="relInfo[r.id]?.dies?.length" class="rel-chip rel-chip--die">
-            牙板 {{ relInfo[r.id].dies.length }}
-          </span>
-          <span class="screw-card__rel-names">
-            {{ (relInfo[r.id].punches[0] ?? '') }}{{ relInfo[r.id].punches[0] && relInfo[r.id].dies[0] ? '、' : '' }}{{ (relInfo[r.id].dies[0] ?? '') }}
-          </span>
+        <p v-if="r.remark" class="screw-card__remark">{{ r.remark }}</p>
+        <div
+          v-if="relInfo[r.id]?.punches?.length || relInfo[r.id]?.dies?.length || r.punch === '无' || r.die === '无'"
+          class="screw-card__rel"
+        >
+          <span
+            v-for="p in relInfo[r.id]?.punches ?? []"
+            :key="`p-${p}`"
+            class="rel-name rel-name--punch"
+          >{{ p }}</span>
+          <span v-if="!relInfo[r.id]?.punches?.length && r.punch === '无'" class="rel-none">无需冲头</span>
+          <span
+            v-for="d in relInfo[r.id]?.dies ?? []"
+            :key="`d-${d}`"
+            class="rel-name rel-name--die"
+          >{{ d }}</span>
+          <span v-if="!relInfo[r.id]?.dies?.length && r.die === '无'" class="rel-none">无需牙板</span>
         </div>
       </li>
     </ul>
 
-    <button class="fab" @click="goNew">
-      <AddIcon />
-    </button>
-  </div>
+      </div>
 </template>
 
 <style scoped>
@@ -147,12 +153,12 @@ function paramsOf(r: any): { label: string; value: string }[] {
 }
 
 .screw__add {
-  padding: 0.45rem 0.9rem;
+  padding: 0.3rem 0.7rem;
   border: none;
   border-radius: 999px;
   background: var(--brand);
   color: #fff;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -187,24 +193,35 @@ function paramsOf(r: any): { label: string; value: string }[] {
 .screw-card__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .screw-card__name {
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.screw-card__code {
+/* 名称后跟随的头型 / 牙型：紫色=头型（冲头成形），绿色=牙型（牙板成形），与关联标签同色系 */
+.type-tag {
   flex-shrink: 0;
-  padding: 0.2rem 0.6rem;
+  padding: 0.12rem 0.5rem;
   border-radius: 6px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--brand);
-  background: var(--brand-lighter);
+  font-size: 0.78rem;
+  font-weight: 500;
+  border: 1px solid currentColor;
+}
+
+.type-tag--head {
+  color: #7c5ce0;
+}
+
+.type-tag--thread {
+  color: var(--success);
 }
 
 .screw-card__params {
@@ -232,7 +249,8 @@ function paramsOf(r: any): { label: string; value: string }[] {
   color: var(--text-primary);
 }
 
-.screw-card__foot {
+/* 库存码 / 外部ID / 客户 / 电镀：单独一排 */
+.screw-card__codes {
   display: flex;
   gap: 0.4rem;
   margin-top: 0.65rem;
@@ -247,6 +265,12 @@ function paramsOf(r: any): { label: string; value: string }[] {
   padding: 0.12rem 0.5rem;
 }
 
+.meta--code {
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-lighter);
+}
+
 .meta--customer {
   color: var(--brand);
 }
@@ -255,63 +279,59 @@ function paramsOf(r: any): { label: string; value: string }[] {
   color: var(--text-muted);
 }
 
-.screw-card__rel {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.65rem;
-  padding-top: 0.6rem;
-  border-top: 1px dashed var(--border);
-}
-
-.rel-chip {
-  flex-shrink: 0;
-  padding: 0.1rem 0.45rem;
-  border-radius: 5px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.rel-chip--punch {
-  background: #f0ebff;
-  color: #7c5ce0;
-}
-
-.rel-chip--die {
-  background: var(--success-light);
-  color: var(--success);
-}
-
-.screw-card__rel-names {
-  flex: 1;
-  min-width: 0;
+.screw-card__remark {
+  margin-top: 0.55rem;
   font-size: 0.82rem;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.fab {
-  position: fixed;
-  right: 1.2rem;
-  bottom: calc(5rem + var(--safe-bottom));
-  width: 3.4rem;
-  height: 3.4rem;
-  border: none;
-  border-radius: 50%;
-  display: inline-flex;
+/* 关联冲头 / 牙板：彩色文字 + 同色边框区分，直接列名字 */
+.screw-card__rel {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 1.6rem;
-  color: #fff;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-light) 100%);
-  box-shadow: 0 6px 18px rgba(61, 111, 224, 0.35);
-  cursor: pointer;
-  z-index: 60;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed var(--border);
+  flex-wrap: wrap;
 }
 
-.fab:active {
-  transform: scale(0.95);
+.rel-name {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.12rem 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.rel-name--punch {
+  color: #7c5ce0;
+}
+
+.rel-name--die {
+  color: var(--success);
+}
+
+/* 无需冲头/牙板：灰色虚边，与彩色关联标签明显区分 */
+.rel-none {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.55rem;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: var(--bg);
+}
+
+
 </style>

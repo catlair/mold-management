@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { LockOnIcon, LoadingIcon } from 'tdesign-icons-vue-next'
 import { useAuthSession } from '../composables/useAuthSession'
 
+const route = useRoute()
 const router = useRouter()
 const { login, skipLogin } = useAuthSession()
 
@@ -33,6 +34,24 @@ function onSkip() {
   skipLogin()
   router.replace('/home')
 }
+
+// 链接带 ?u=账号&p=密码 时自动登录（供扫码/收藏直达），成功后清掉地址栏明文参数。
+onMounted(async () => {
+  const u = String(route.query.u ?? '').trim()
+  const p = String(route.query.p ?? '')
+  if (!u || !p || loading.value) return
+  username.value = u
+  password.value = p
+  loading.value = true
+  const err = await login(u, p)
+  loading.value = false
+  if (err) {
+    MessagePlugin.error(`自动登录失败：${err}`)
+    return
+  }
+  MessagePlugin.success('登录成功')
+  router.replace('/home')
+})
 </script>
 
 <template>

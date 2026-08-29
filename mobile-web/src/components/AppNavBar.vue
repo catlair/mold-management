@@ -8,9 +8,11 @@ const router = useRouter()
 
 <template>
   <header class="m-navbar">
-    <button v-if="showBack" class="m-navbar__back" @click="router.back()">
-      <ArrowLeftIcon />
-    </button>
+    <div class="m-navbar__left">
+      <button v-if="showBack" class="m-navbar__back" @click="router.back()">
+        <ArrowLeftIcon />
+      </button>
+    </div>
     <h1 class="m-navbar__title">{{ title }}</h1>
     <div class="m-navbar__right">
       <slot name="right" />
@@ -23,13 +25,20 @@ const router = useRouter()
   position: sticky;
   top: 0;
   z-index: 50;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 0.25rem;
   height: 3rem;
   padding: 0 0.5rem;
   background: var(--card);
   border-bottom: 1px solid var(--border);
+}
+
+.m-navbar__left {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .m-navbar__back {
@@ -47,7 +56,7 @@ const router = useRouter()
 }
 
 .m-navbar__title {
-  flex: 1;
+  min-width: 0;
   font-size: 1.15rem;
   font-weight: 600;
   color: var(--text-primary);
@@ -60,7 +69,8 @@ const router = useRouter()
 .m-navbar__right {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  justify-self: end;
+  min-width: 0;
   gap: 0.25rem;
 }
 </style>
