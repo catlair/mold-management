@@ -4,12 +4,14 @@ import { useRouter } from 'vue-router'
 import { ViewListIcon, PinIcon, LayersIcon, CartIcon, ChatIcon, ChevronRightIcon, CutIcon, SwapIcon, TemplateIcon, AlignTopIcon } from 'tdesign-icons-vue-next'
 import { useAuthSession } from '../composables/useAuthSession'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { useSyncing } from '../composables/useSyncing'
 import { getTableRows } from '../api/cache'
 import { webCalculateAllStock } from '../api/stock'
 import { formatQuantity } from '../utils/quantity'
 
 const router = useRouter()
 const { email, loggedIn } = useAuthSession()
+const { syncing } = useSyncing()
 
 const now = new Date()
 const dateText = `${now.getMonth() + 1}月${now.getDate()}日 周${'日一二三四五六'[now.getDay()]}`
@@ -174,6 +176,8 @@ function go(path: string) {
       <div class="home__section-head">
         <h2 class="home__section-title">最近订单</h2>
         <div class="home__section-actions">
+          <!-- 同步进行中提示：本地先显示的数据可能随后被云端结果更新 -->
+          <span v-if="syncing && !ordersLoading" class="home__syncing">同步中…</span>
           <button class="home__link" @click="go('/order/new')">新增</button>
           <button class="home__link" @click="go('/orders')">全部 ›</button>
         </div>
@@ -293,6 +297,11 @@ function go(path: string) {
   font-weight: 600;
   color: var(--brand);
   cursor: pointer;
+}
+
+.home__syncing {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .orders-empty {
