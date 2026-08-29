@@ -47,6 +47,10 @@ async function renderPage(n: number) {
     canvas.width = Math.floor(viewport.width)
     canvas.height = Math.floor(viewport.height)
     canvas.className = 'pdf__canvas'
+    // 动态创建的 canvas 不带 scoped 属性标记，宽度必须写内联样式（否则按物理像素显示，高分屏上被放大数倍）
+    canvas.style.width = '100%'
+    canvas.style.height = 'auto'
+    canvas.style.display = 'block'
     await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise
     wrap.appendChild(canvas)
     // 画完才撤占位，渲染中途失败/挂起时该页保持转圈而不是空白
