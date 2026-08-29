@@ -77,8 +77,11 @@ async function onSubmit() {
     MessagePlugin.warning('请选择螺丝规格')
     return
   }
-  const qty = Number(form.value.quantity)
-  if (!form.value.quantity.trim() || !Number.isInteger(qty) || qty <= 0) {
+  // t-input type="number" 的 v-model 可能返回 number（非 string），
+  // 统一转 String 再校验，避免对数字调 .trim() 抛 TypeError 静默中断提交
+  const qtyRaw = String(form.value.quantity ?? '').trim()
+  const qty = Number(qtyRaw)
+  if (!qtyRaw || !Number.isInteger(qty) || qty <= 0) {
     MessagePlugin.warning('请输入正确的下单数量（正整数）')
     return
   }
