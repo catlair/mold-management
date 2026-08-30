@@ -91,6 +91,16 @@ async function pullTable(cn: string, en: string, force: boolean): Promise<PullRe
   const full = force || !watermark
   let q = getSupabase().from(en).select('*')
   if (!full) q = q.gt('updated_at', watermark as string)
+  // 增量模式对账（云端已删除的行不会出现在增量拉取中）与主拉取并行，省一半往返
+  const idQuery = full
+    ? null
+    : getSupabase()
+        .from(en)
+        .select('id')
+        .then(
+          (res) => res,
+          () => null, // 对账失败不影响主增量同步
+        )
   const { data, error } = await q
   if (error) throw error
   const rows = toRows(data ?? [])
@@ -101,15 +111,10 @@ async function pullTable(cn: string, en: string, force: boolean): Promise<PullRe
   if (rows.length > 0) {
     await upsertTableRows(cn, rows)
   }
-  // 增量模式对账：云端已删除的行不会出现在增量拉取中，需单独比对全量 id 清理本地孤儿行。
-  try {
-    const { data: idRows, error: idErr } = await getSupabase().from(en).select('id')
-    if (!idErr && idRows) {
-      const cloudIds = new Set((idRows as { id: unknown }[]).map((r) => String(r.id)))
-      await deleteRowsNotIn(cn, cloudIds)
-    }
-  } catch {
-    // 对账失败不影响主增量同步
+  const idRes = await idQuery
+  if (idRes && !idRes.error && idRes.data) {
+    const cloudIds = new Set((idRes.data as { id: unknown }[]).map((r) => String(r.id)))
+    await deleteRowsNotIn(cn, cloudIds)
   }
   return { count: rows.length, full: false, watermark: rows.length > 0 ? maxUpdatedAt(rows) : null }
 }
@@ -175,9 +180,8 @@ async function runSyncRound(
       } catch {
         // 备份失败不阻断同步
       }
-      const entries = Object.entries(webTableEn)
-      let lastError: unknown = null
       let result: WebSyncResult | null = null
+      let lastError: unknown = null
       for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
         try {
           onProgress?.('正在从云端同步数据…')
@@ -187,18 +191,27 @@ async function runSyncRound(
           let total = 0
           let fullTables = 0
           let incrementalTables = 0
-          for (const [cn, en] of entries) {
-            onProgress?.(`正在同步「${cn}」…`)
-            const r = await pullTable(cn, en, force)
-            tableCounts[cn] = r.count
-            total += r.count
-            if (r.full) {
-              fullTables++
-              fullTablesSet.add(en)
-            } else {
-              incrementalTables++
+          const entries = Object.entries(webTableEn)
+          // 批内并行拉取（每批 6 表）：30+ 张表逐张串行在移动网络下整轮要 60+ 次往返，
+          // 批量并行可把整轮时间压缩到接近 RTT×批数；失败整轮重试的语义不变。
+          const BATCH = 6
+          for (let i = 0; i < entries.length; i += BATCH) {
+            const batch = entries.slice(i, i + BATCH)
+            for (const [cn] of batch) onProgress?.(`正在同步「${cn}」…`)
+            const results = await Promise.all(
+              batch.map(async ([cn, en]) => ({ cn, en, r: await pullTable(cn, en, force) })),
+            )
+            for (const { cn, en, r } of results) {
+              tableCounts[cn] = r.count
+              total += r.count
+              if (r.full) {
+                fullTables++
+                fullTablesSet.add(en)
+              } else {
+                incrementalTables++
+              }
+              if (r.watermark) watermarks[en] = r.watermark
             }
-            if (r.watermark) watermarks[en] = r.watermark
           }
           // 整轮成功后统一推进水位，避免中途失败重试时漏拉。
           // C-3：增量表仅允许水位前进；整体 force / 首轮全量表允许重置为当前实际值。
