@@ -4,8 +4,9 @@ import { getSupabase } from './supabaseClient'
 import { webTableEn, webGetAll } from './crud'
 import { upsertTableRows, deleteTableRow } from './cache'
 
-// CF LLM 代理网关（隐藏 Key + 解决浏览器 CORS），与移动端 kCfLlmProxyBase 一致。
-export const WEB_CF_LLM_PROXY = 'https://mold-llm-proxy.thefish.icu/v1'
+// LLM 代理网关（隐藏 Key + 解决浏览器 CORS）。默认 Supabase Edge Function——OpenCode Zen 免费档按 IP 限流，
+// CF Worker 共享出口被打满；CF 版 worker（mold-llm-proxy）保留作后备。各端基址一致（kCfLlmProxyBase / WEB_LLM_PROXY）。
+export const WEB_LLM_PROXY = 'https://xdujtbamwdvayishwzqi.supabase.co/functions/v1/llm-proxy/v1'
 
 export interface WebAgentConfig {
   id: string
@@ -48,7 +49,18 @@ export function webGetAgentConfigs(): WebAgentConfig[] {
         raw = legacy
       }
     }
-    return raw ? (JSON.parse(raw) as WebAgentConfig[]) : []
+    const configs: WebAgentConfig[] = raw ? (JSON.parse(raw) as WebAgentConfig[]) : []
+    // 迁移：旧默认 CF 代理（mold-llm-proxy）共享出口 IP 被 Zen 免费档持续限流，切到 Supabase 代理；
+    // 默认免费模型 deepseek-v4-flash-free 上游已下线，同步替换
+    return configs.map((c) =>
+      c.endpoint === 'https://mold-llm-proxy.thefish.icu/v1' || c.model === 'deepseek-v4-flash-free'
+        ? {
+            ...c,
+            endpoint: c.endpoint === 'https://mold-llm-proxy.thefish.icu/v1' ? WEB_LLM_PROXY : c.endpoint,
+            model: c.model === 'deepseek-v4-flash-free' ? 'hy3-free' : c.model,
+          }
+        : c,
+    )
   } catch {
     return []
   }
@@ -152,8 +164,8 @@ export async function webAgentStream(
     ...messages.map((m) => ({ role: m.role, content: m.content })),
   ]
 
-  const url = config.endpoint.trim() || WEB_CF_LLM_PROXY
-  const viaCfProxy = url.startsWith(WEB_CF_LLM_PROXY) || !!config.provider
+  const url = config.endpoint.trim() || WEB_LLM_PROXY
+  const viaCfProxy = url.startsWith(WEB_LLM_PROXY) || !!config.provider
 
   const payload: Record<string, unknown> = {
     model: config.model.trim(),

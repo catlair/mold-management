@@ -78,7 +78,10 @@ export default {
     }
 
     // 透传客户端 Authorization（用户自己的 Key），其余请求头复制。
-    const upstream = provider.base + url.pathname;
+    // 注意：客户端按 <base>/v1/chat/completions 形式请求，路径里的 /v1 必须剥掉——
+    // 版本段由 provider.base 携带（如 opencode 的 /zen/v1），否则拼出 /zen/v1/v1/... 命中网页路由。
+    const path = url.pathname.replace(/^\/v1(?=\/|$)/, '');
+    const upstream = provider.base + path;
     const newHeaders = new Headers();
     for (const [k, v] of request.headers.entries()) {
       if (/^(host|cf-|origin|referer|accept-encoding)/i.test(k)) continue;

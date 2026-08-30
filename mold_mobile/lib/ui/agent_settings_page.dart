@@ -438,7 +438,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                   )
                 else
                   _field(_modelCtrl, label: '模型名称',
-                      hint: 'deepseek-v4-flash-free'),
+                      hint: 'hy3-free'),
                 const SizedBox(height: 14),
                 _field(_apiKeyCtrl, label: 'API Key（选填）', obscure: true, hint: 'sk-…'),
               ],

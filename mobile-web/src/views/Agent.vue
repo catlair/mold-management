@@ -26,7 +26,7 @@ const config = ref<WebAgentConfig | null>(null)
 
 // 配置弹窗
 const cfgVisible = ref(false)
-const cfg = ref({ name: '移动端 AI', endpoint: 'https://mold-llm-proxy.thefish.icu/v1', model: '', apiKey: '', provider: 'opencode', needsApiKey: true })
+const cfg = ref({ name: '移动端 AI', endpoint: 'https://xdujtbamwdvayishwzqi.supabase.co/functions/v1/llm-proxy/v1', model: 'hy3-free', apiKey: '', provider: 'opencode', needsApiKey: true })
 const PROVIDERS = ['opencode', 'deepseek', 'openai', 'glm', 'qwen']
 
 function scrollBottom() {
@@ -52,7 +52,7 @@ function saveConfig() {
   const newCfg: WebAgentConfig = {
     id: `mobile-${Date.now()}`,
     name: cfg.value.name,
-    endpoint: cfg.value.endpoint.trim() || 'https://mold-llm-proxy.thefish.icu/v1',
+    endpoint: cfg.value.endpoint.trim() || 'https://xdujtbamwdvayishwzqi.supabase.co/functions/v1/llm-proxy/v1',
     model: cfg.value.model.trim(),
     apiKey: cfg.value.apiKey.trim(),
     needsApiKey: cfg.value.needsApiKey,
@@ -204,11 +204,11 @@ onMounted(() => {
         </label>
         <label class="agent__cfg-field">
           <span>模型名称</span>
-          <t-input v-model="cfg.model" size="large" placeholder="如 deepseek-chat、glm-4-flash" clearable />
+          <t-input v-model="cfg.model" size="large" placeholder="免费可用：hy3-free、mimo-v2.5-free 等" clearable />
         </label>
         <label class="agent__cfg-field">
           <span>接口地址</span>
-          <t-input v-model="cfg.endpoint" size="large" placeholder="留空使用 CF 代理" clearable />
+          <t-input v-model="cfg.endpoint" size="large" placeholder="留空使用默认代理（Supabase）" clearable />
         </label>
         <label class="agent__cfg-field">
           <span>API Key</span>
