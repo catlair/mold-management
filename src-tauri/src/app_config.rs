@@ -60,7 +60,7 @@ impl Default for AgentProfile {
             provider: AGENT_PROVIDER_OPENCODE_ZEN_FREE.to_string(),
             format: AGENT_PROTOCOL_OPENAI.to_string(),
             endpoint: String::new(),
-            model: "deepseek-v4-flash-free".to_string(),
+            model: "hy3-free".to_string(),
         }
     }
 }
@@ -468,6 +468,25 @@ pub(crate) const OPENCODE_ZEN_MODELS: &[ZenModelPreset] = &[
         protocol: AGENT_PROTOCOL_OPENAI,
         free: true,
     },
+    // 实测可用免费模型排前（2026-08-30：deepseek-v4-flash-free 上游已下线不可用）
+    ZenModelPreset {
+        id: "hy3-free",
+        label: "Hy3 Free",
+        protocol: AGENT_PROTOCOL_OPENAI,
+        free: true,
+    },
+    ZenModelPreset {
+        id: "mimo-v2.5-free",
+        label: "MiMo-V2.5 Free",
+        protocol: AGENT_PROTOCOL_OPENAI,
+        free: true,
+    },
+    ZenModelPreset {
+        id: "ling-3.0-flash-fin-free",
+        label: "Ling-3.0-flash-fin Free",
+        protocol: AGENT_PROTOCOL_OPENAI,
+        free: true,
+    },
     ZenModelPreset {
         id: "nemotron-3-ultra-free",
         label: "Nemotron 3 Ultra Free",
@@ -581,7 +600,7 @@ pub(crate) fn agent_preset(provider: &str) -> Option<AgentPreset> {
         }),
         AGENT_PROVIDER_OPENCODE_ZEN_FREE => Some(AgentPreset {
             endpoint: OPENCODE_ZEN_ENDPOINT,
-            model: "deepseek-v4-flash-free",
+            model: "hy3-free",
             protocol: AGENT_PROTOCOL_OPENAI,
             key_account: secret_store::AGENT_API_KEY,
             needs_api_key: false,

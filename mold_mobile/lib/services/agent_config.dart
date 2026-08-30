@@ -20,7 +20,7 @@ const String kOpenCodeZenBase = 'https://opencode.ai/zen/v1';
 /// Cloudflare Workers LLM 代理网关地址（隐藏 API Key + 解决浏览器 CORS）。
 /// 当配置 endpoint 指向此代理时，请求走 CF 代理，apiKey 由 Worker 持有，
 /// 通过 X-Provider 头选择上游服务商。
-const String kCfLlmProxyBase = 'https://mold-llm-proxy.thefish.icu/v1';
+const String kCfLlmProxyBase = 'https://xdujtbamwdvayishwzqi.supabase.co/functions/v1/llm-proxy/v1';
 
 /// 内置服务商预设（对齐 PC 端 builtin_agent_providers）。
 class AgentPreset {
@@ -119,13 +119,12 @@ const List<ZenModel> kZenModelPresets = [
   ZenModel('kimi-k2.6', 'Kimi K2.6'),
   ZenModel('kimi-k2.7-code', 'Kimi K2.7 Code'),
   ZenModel('kimi-k3', 'Kimi K3'),
-  ZenModel('big-pickle', 'Big Pickle', free: true),
+  // 免费模型排前且实测可用（2026-08-30 实测：deepseek-v4-flash-free 上游已下线不可用）
+  ZenModel('hy3-free', 'Hy3 Free', free: true),
   ZenModel('mimo-v2.5-free', 'MiMo-V2.5 Free', free: true),
-  ZenModel('laguna-s-2.1-free', 'Laguna S 2.1 Free', free: true),
-  ZenModel('ling-3.0-tiny-free', 'Ling-3.0-tiny Free', free: true),
-  ZenModel('longcat-2.0-free', 'LongCat-2.0 Free', free: true),
-  ZenModel('north-mini-code-free', 'North Mini Code Free', free: true),
   ZenModel('nemotron-3-ultra-free', 'Nemotron 3 Ultra Free', free: true),
+  ZenModel('laguna-s-2.1-free', 'Laguna S 2.1 Free', free: true),
+  ZenModel('ling-3.0-flash-fin-free', 'Ling-3.0-flash-fin Free', free: true),
   ZenModel('deepseek-v4-flash-free', 'DeepSeek V4 Flash Free', free: true),
 ];
 
@@ -139,7 +138,7 @@ const List<AgentPreset> kAgentPresets = [
     id: 'opencode-zen-free',
     label: 'OpenCode Zen（免费）',
     endpoint: '$kOpenCodeZenBase/chat/completions',
-    model: 'deepseek-v4-flash-free',
+    model: 'hy3-free',
     needsApiKey: false,
   ),
   AgentPreset(

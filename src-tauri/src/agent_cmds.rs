@@ -268,7 +268,7 @@ pub(crate) fn builtin_agent_providers() -> Value {
         {"value":"openai","label":"OpenAI","model":"gpt-4.1-mini","protocol":"openai","needsApiKey":true},
         {"value":"glm","label":"智谱 GLM","model":"glm-4-flash-250414","protocol":"openai","needsApiKey":true},
         {"value":"anthropic","label":"Claude Code","model":"claude-sonnet-4-6","protocol":"anthropic","needsApiKey":true},
-        {"value":"opencode-zen-free","label":"OpenCode Zen（免费）","model":"deepseek-v4-flash-free","protocol":"openai","needsApiKey":false},
+        {"value":"opencode-zen-free","label":"OpenCode Zen（免费）","model":"hy3-free","protocol":"openai","needsApiKey":false},
         {"value":"opencode-zen","label":"OpenCode Zen（需 Key）","model":"deepseek-v4-flash","protocol":"openai","needsApiKey":true},
         {"value":"qwen","label":"通义千问","model":"qwen-plus","protocol":"openai","needsApiKey":true},
         {"value":"gemini","label":"Gemini","model":"gemini-3.6-flash","protocol":"gemini","needsApiKey":true}

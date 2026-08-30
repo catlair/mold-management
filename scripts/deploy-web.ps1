@@ -25,7 +25,8 @@ $distDir = Join-Path $root "dist"
 if (-not (Test-Path $distDir)) { Write-Error "未找到构建产物 $distDir"; exit 1 }
 
 Write-Output "[deploy-web] 部署到 Cloudflare Pages（mold-pc-web）..."
-npx wrangler pages deploy $distDir --project-name mold-pc-web --commit-dirty=true
+# 必须显式 --branch main：当前 git 分支非 main 时，缺省会被部署成分支预览而非生产
+npx wrangler pages deploy $distDir --project-name mold-pc-web --branch main --commit-dirty=true
 if ($LASTEXITCODE -ne 0) { Write-Error "wrangler pages deploy 失败（请先在 CF Dashboard 创建 mold-pc-web Pages 项目）"; exit 1 }
 
 Write-Output "[deploy-web] 完成。访问：https://cyweb.thefish.icu"
