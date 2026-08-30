@@ -27,6 +27,8 @@ import ImageEditor from '../components/ImageEditor.vue'
 const route = useRoute()
 const router = useRouter()
 let id = String(route.params.id ?? '')
+// 加载序号：快速切换规格/同步触发重载时，旧的异步加载（关联/附件）不得覆盖新结果
+let loadSeq = 0
 
 const row = ref<any>(null)
 const punches = ref<any[]>([])
@@ -75,8 +77,10 @@ const baseFields = computed(() => {
 })
 
 async function loadData() {
+  const seq = ++loadSeq
   try {
     const r = await webGetById('螺丝规格表', id)
+    if (seq !== loadSeq) return
     // 离线新增的规格会在后台同步补推时换发正式 ID（OL- → 正式号）并删除本地 OL- 行，
     // 本页若仍持有旧 OL- id，按换号映射跳转到新地址，避免后续编辑/删除落到幽灵行。
     if (!r) {
@@ -89,8 +93,8 @@ async function loadData() {
     row.value = r
     if (r) {
       // 三段独立加载：主数据就绪即渲染首屏；关联（本地）与附件（云端）各自后台加载、分区显示加载态
-      loadRels(String(r.id))
-      loadAttachments(String(r.id))
+      loadRels(String(r.id), seq)
+      loadAttachments(String(r.id), seq)
     }
   } catch (e) {
     console.error('[screw-detail] 加载失败', e)
@@ -100,7 +104,7 @@ async function loadData() {
   }
 }
 
-async function loadRels(screwId: string) {
+async function loadRels(screwId: string, seq: number) {
   try {
     relsLoading.value = true
     const [punchRels, dieRels, punchInfos, dieInfos] = await Promise.all([
@@ -109,6 +113,7 @@ async function loadRels(screwId: string) {
       webGetAll('冲头信息表'),
       webGetAll('牙板信息表'),
     ])
+    if (seq !== loadSeq) return
     const punchMap = new Map(punchInfos.map((p) => [String(p.id), p]))
     const dieMap = new Map(dieInfos.map((d) => [String(d.id), d]))
     // 关联行去重后映射，避免重复关联渲染出重复 <li>（重复 key）
@@ -123,7 +128,7 @@ async function loadRels(screwId: string) {
   }
 }
 
-async function loadAttachments(screwId: string) {
+async function loadAttachments(screwId: string, seq: number) {
   try {
     // 断网时直接跳过云端附件查询（附件元数据不进本地持库，本地无数据可读），
     // 避免 20s 请求超时期间附件区一直停在加载态
@@ -131,6 +136,7 @@ async function loadAttachments(screwId: string) {
     attLoading.value = true
     attachmentFailed.value = {}
     const metas = await webListAttachments(screwId)
+    if (seq !== loadSeq) return
     attachments.value = metas
     // 释放旧 objectURL，避免长列表反复加载时内存泄漏
     for (const url of Object.values(attachmentUrls.value)) URL.revokeObjectURL(url)
@@ -217,7 +223,7 @@ async function onEditorSave(payload: { blob: Blob; displayName: string }) {
     })
     editorOpen.value = false
     MessagePlugin.success('已保存为新图，原图保留')
-    await loadAttachments(id)
+    await loadAttachments(id, loadSeq)
   } catch (e) {
     MessagePlugin.error(e instanceof Error ? e.message : '保存失败')
   }
@@ -252,7 +258,7 @@ async function onFilesChosen(event: Event) {
       await webUploadAttachment({ screwSpecId: id, bytes: f, fileName: f.name, mimeType: resolveFileMime(f) })
     }
     MessagePlugin.success(`已上传 ${files.length} 个附件`)
-    await loadAttachments(id)
+    await loadAttachments(id, loadSeq)
   } catch (e) {
     MessagePlugin.error(e instanceof Error ? e.message : '上传失败')
   } finally {
@@ -285,7 +291,7 @@ function onDeleteAtt(a: WebAttachmentMeta) {
         await webDeleteAttachment(a)
         MessagePlugin.success('已删除')
         dialog.destroy()
-        await loadAttachments(id)
+        await loadAttachments(id, loadSeq)
       } catch {
         MessagePlugin.error('删除失败')
       }
