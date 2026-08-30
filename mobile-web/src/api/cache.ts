@@ -223,7 +223,13 @@ export async function deleteRowsNotIn(table: string, ids: Set<string>): Promise<
       req.onerror = () => reject(req.error)
     })
     if (!current) return
-    const kept = current.rows.filter((r) => ids.has(String((r as Record<string, unknown>)?.id)))
+    const kept = current.rows.filter((r) => {
+      const id = String((r as Record<string, unknown>)?.id ?? '')
+      // OL- 行是离线新建、尚待补推换号的记录（必有待同步 op）：不能按「云端不存在」删掉，
+      // 否则补推前的一轮同步会把用户离线建的数据当孤儿行清空
+      if (id.startsWith('OL-')) return true
+      return ids.has(id)
+    })
     if (kept.length !== current.rows.length) {
       store.put({ table, rows: kept, savedAt: Date.now() } as StoreEntry)
     }
