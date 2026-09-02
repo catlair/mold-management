@@ -83,24 +83,36 @@ class SupabaseClient {
   Future<void> _ensure() => ensureInitialized();
 
   /// 拉取单张表数据（camelCase 列名）。
-  /// [since] 非空时增量拉取：只取 updated_at 严格大于 since 的行（增量同步）。
+  /// [since] 非空时增量拉取：只取 updated_at 大于等于 since 的行（gte：与水位同时间戳的行
+  /// 会重复拉取、由本地 upsert 幂等吸收，保证同秒批量写入不漏）。
+  /// 分页拉取（每页 1000 行，带稳定排序）：单请求默认截断 1000 行，
+  /// 截断结果整表写入/推进水位会永久漏数据。
   Future<List<Map<String, String>>> pullTable(
       String sheetName, {String? since}) async {
     final tableEn = kTableEn[sheetName];
     if (tableEn == null) return const [];
     await _ensure();
-    var query = Supabase.instance.client.from(tableEn).select();
-    if (since != null && since.isNotEmpty) {
-      query = query.gt('updated_at', since);
-    }
-    final data = await query;
+    const page = 1000;
+    // 安全上限：防异常服务端翻页不收敛
+    const hardLimit = 200000;
+    final incremental = since != null && since.isNotEmpty;
     final out = <Map<String, String>>[];
-    for (final item in data) {
-      final row = <String, String>{};
-      item.forEach((k, v) {
-        row[k] = v == null ? '' : v.toString();
-      });
-      out.add(row);
+    for (var offset = 0; offset < hardLimit; offset += page) {
+      // 分页链：过滤/排序必须在 range 之前（稳定排序保证翻页不丢行/不重行）
+      final data = incremental
+          ? await Supabase.instance.client.from(tableEn).select().gte(
+              'updated_at', since!).order('updated_at').order('id').range(
+              offset, offset + page - 1)
+          : await Supabase.instance.client.from(tableEn).select().order('id').range(
+              offset, offset + page - 1);
+      for (final item in data) {
+        final row = <String, String>{};
+        item.forEach((k, v) {
+          row[k] = v == null ? '' : v.toString();
+        });
+        out.add(row);
+      }
+      if (data.length < page) break;
     }
     return out;
   }

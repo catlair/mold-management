@@ -538,10 +538,12 @@ create index if not exists idx_att_meta_screw on public.attachments_meta("screwS
 
 alter table public.attachments_meta enable row level security;
 
--- 附件 Storage bucket（对象存储，存图片/PDF 二进制）
+-- 附件 Storage bucket（对象存储，存图片/PDF 二进制）。
+-- 私有桶（2026-08-28 migrate_attachment_private_and_derived.sql 已将线上桶转私有）：
+-- 读取经 CF Worker /att 代理做登录校验，公开 URL 不可访问。此处与线上一致保持 private。
 insert into storage.buckets (id, name, public)
-values ('mold-attachments', 'mold-attachments', true)
-on conflict (id) do nothing;
+values ('mold-attachments', 'mold-attachments', false)
+on conflict (id) do update set public = false;
 
 -- ---------------------------------------------------------------------------
 -- 12. 操作日志表（桌面 Web 端 webLogOperation 写入；桌面端用本地 SQLite、移动端用本地日志，均不写云端）

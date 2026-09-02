@@ -246,6 +246,29 @@
         :close-btn="false"
         class="webdav-alert"
       />
+      <!-- 离线模式：完全离线使用，云端读写全部暂停（本地读写/outbox 入队照常） -->
+      <div class="auth-status-row offline-row">
+        <t-tag :theme="offlineMode ? 'warning' : 'default'" size="medium">
+          {{ offlineMode ? '离线模式：已断开云端（本地照常使用，退出后自动补推）' : '在线模式：自动与云端同步' }}
+        </t-tag>
+        <t-button
+          size="small"
+          :theme="offlineMode ? 'primary' : 'default'"
+          variant="outline"
+          :loading="offlineSwitching"
+          @click="toggleOfflineMode"
+        >
+          <template #icon><t-icon :name="offlineMode ? 'cloud' : 'cloud-off'" /></template>
+          {{ offlineMode ? '退出离线模式' : '切换为离线版本' }}
+        </t-button>
+      </div>
+      <t-alert
+        v-if="offlineMode"
+        title="离线模式说明：所有新增/编辑/删除只保存在本机并进入待推送队列；云端同步、手动拉取、补推与更新检查全部暂停。退出离线模式后会自动把队列中的变更补推到云端。适合完全断网或不想联网的场景。"
+        theme="warning"
+        :close-btn="false"
+        class="webdav-alert"
+      />
       <div class="auth-status-row">
         <t-tag :theme="loggedIn ? 'success' : 'default'" size="medium">
           {{ loggedIn ? `已登录：${email}` : '未登录（仅本地数据可用，云端同步已暂停）' }}
@@ -316,6 +339,13 @@
         <t-alert
           :title="`有 ${supabasePending} 条本地变更尚未推送到云端（云端不可用时自动排队，网络恢复后点「补推待同步」或重启应用会自动重试）`"
           theme="warning"
+          :close-btn="false"
+        />
+      </div>
+      <div v-if="supabaseDead > 0" class="webdav-status" aria-live="polite">
+        <t-alert
+          :title="`有 ${supabaseDead} 条本地变更多次推送失败已停止自动重试！本地数据仍保留，但云端没有这些数据——请检查网络/登录状态后重新操作这些记录，或在 Supabase 控制台核对失败原因`"
+          theme="error"
           :close-btn="false"
         />
       </div>
@@ -530,7 +560,7 @@ import {
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
 import { useAuthSession } from '../composables/useAuthSession'
-import { isTauriEnvironment } from '../api'
+import { isTauriEnvironment, offlineModeApi } from '../api'
 import { pickWebFile, downloadBlob } from '../api/web/fileDialog'
 import { webExportBackup, webParseBackup, webRestoreBackup } from '../api/web/backup'
 import { exportGroupXlsx, parseXlsxFile, importXlsxRows } from '../api/web/excel'
@@ -640,6 +670,46 @@ const webdavWriteBusy = computed(
   () => webdavSaving.value || webdavUploading.value || webdavDownloading.value
 )
 const webdavStatus = ref<WebDavRemoteStatus | null>(null)
+
+// ---- 离线模式（完全离线使用） ----
+const offlineMode = ref(false)
+const offlineSwitching = ref(false)
+
+async function loadOfflineMode() {
+  try {
+    offlineMode.value = await offlineModeApi.get()
+  } catch {
+    offlineMode.value = false
+  }
+}
+
+async function toggleOfflineMode() {
+  if (offlineSwitching.value) return
+  offlineSwitching.value = true
+  const target = !offlineMode.value
+  try {
+    await offlineModeApi.set(target)
+    offlineMode.value = target
+    if (target) {
+      MessagePlugin.success('已切换为离线版本：本地照常使用，云端同步已暂停')
+    } else {
+      MessagePlugin.success('已退出离线模式：正在恢复云端同步并补推本地变更')
+      // 退出离线模式：立即补推队列 + 拉取云端（fire-and-forget，sync-bar 展示进度）
+      try {
+        await supabaseApi.retryOutbox()
+      } catch {
+        // 补推失败不阻塞，自动同步会重试
+      }
+      if (!isTauriEnvironment()) {
+        webSyncFromSupabase().catch(() => {})
+      }
+    }
+  } catch (error) {
+    showDetailedError('切换离线模式', error)
+  } finally {
+    offlineSwitching.value = false
+  }
+}
 const webdavConfig = ref<WebDavConfigView>({
   url: '',
   remotePath: 'mold-management.moldpkg',
@@ -669,6 +739,7 @@ const supabaseConfig = ref<SupabaseConfigView>({ url: '', configured: false })
 const supabaseForm = ref({ url: '', serviceKey: '' })
 const supabaseTestResult = ref<SupabaseTestResult | null>(null)
 const supabasePending = ref(0)
+const supabaseDead = ref(0)
 const supabaseRetrying = ref(false)
 
 // 登录会话状态：未登录时本地数据可用，云端同步受限（提示登录）。
@@ -717,6 +788,7 @@ async function handleAllowDeleteChange(value: boolean) {
 
 onMounted(async () => {
   await authSession.init()
+  await loadOfflineMode()
   if (isWeb) {
     // 浏览器版本：无桌面文件系统/WebDAV，但有 IndexedDB 自动备份与备份记录
     await loadWebBackupConfig()
@@ -791,12 +863,18 @@ async function loadSupabaseOutbox() {
   try {
     const status = await supabaseApi.getOutboxStatus()
     supabasePending.value = status.pending || 0
+    supabaseDead.value = (status as { dead?: number }).dead || 0
   } catch {
     supabasePending.value = 0
+    supabaseDead.value = 0
   }
 }
 
 async function handleRetrySupabaseOutbox() {
+  if (offlineMode.value) {
+    MessagePlugin.warning('离线模式已开启：云端补推已暂停（本地数据照常保存）')
+    return
+  }
   if (!requireLogin()) return
   supabaseRetrying.value = true
   try {
@@ -853,6 +931,10 @@ async function handleTestSupabase() {
 }
 
 async function handlePullSupabase() {
+  if (offlineMode.value) {
+    MessagePlugin.warning('离线模式已开启：云端拉取已暂停（本地数据照常可用）')
+    return
+  }
   if (!requireLogin()) return
   supabasePulling.value = true
   try {

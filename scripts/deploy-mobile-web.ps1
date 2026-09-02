@@ -2,8 +2,7 @@
 #
 # 架构（实际线上形态，cy.thefish.icu）：
 #   单个 Cloudflare Worker（mold_mobile/wrangler.toml，name = cymy-lsgl）承载全部流量：
-#     - Worker 静态资源绑定 mobile-web/dist（not_found_handling = single-page-application，
-#       run_worker_first = true，由 worker.js 统一设置缓存头）
+#     - Worker 静态资源绑定 mobile-web/dist（run_worker_first = true，SPA 路由与缓存头由 worker.js 处理）
 #     - Worker 内处理 /updates/* 反代（Supabase Storage：mobile.json / update.json / APK）
 #     - custom_domain = cy.thefish.icu（SSL 证书由 CF 自动签发）
 #   注意：不走 CF Pages（mold-mobile-web Pages 项目未绑定该域名，勿按旧文档绑 Pages）。

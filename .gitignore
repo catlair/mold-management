@@ -94,3 +94,9 @@ core/target/
 core/pkg/
 .codebuddy/plans/
   
+# 退役的 Flutter Web 产物（2026-08-30 review 清理）
+mold_mobile/web/
+# TS 增量编译缓存
+*.tsbuildinfo
+# CodeBuddy 本地个人配置
+.codebuddy/settings.local.json

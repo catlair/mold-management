@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { EditIcon, DeleteIcon, FileIcon, ImageIcon, ChevronRightIcon, UploadIcon, DownloadIcon } from 'tdesign-icons-vue-next'
@@ -133,6 +133,7 @@ async function loadAttachments(screwId: string, seq: number) {
     // 断网时直接跳过云端附件查询（附件元数据不进本地持库，本地无数据可读），
     // 避免 20s 请求超时期间附件区一直停在加载态
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    attachmentsDisposed = false
     attLoading.value = true
     attachmentFailed.value = {}
     const metas = await webListAttachments(screwId)
@@ -156,7 +157,13 @@ async function loadAttachments(screwId: string, seq: number) {
     })
     for (const task of tasks) {
       const e = await task
-      if (e) attachmentUrls.value = { ...attachmentUrls.value, [e[0]]: e[1] }
+      if (!e) continue
+      if (attachmentsDisposed) {
+        // 组件已卸载：立即回收，不入 ref
+        URL.revokeObjectURL(e[1])
+        continue
+      }
+      attachmentUrls.value = { ...attachmentUrls.value, [e[0]]: e[1] }
     }
   } catch (e) {
     console.warn('[screw-detail] 附件加载失败', e)
@@ -164,6 +171,14 @@ async function loadAttachments(screwId: string, seq: number) {
     attLoading.value = false
   }
 }
+
+// 卸载时回收全部附件 blob URL（P2：此前只在下次加载时释放，长会话 PWA 泄漏内存）
+let attachmentsDisposed = false
+onBeforeUnmount(() => {
+  attachmentsDisposed = true
+  for (const url of Object.values(attachmentUrls.value)) URL.revokeObjectURL(url)
+  attachmentUrls.value = {}
+})
 
 // ---- 附件查看 / 编辑 / 上传 / 下载 / 删除 ----
 const viewerOpen = ref(false)

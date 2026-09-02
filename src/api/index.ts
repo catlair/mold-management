@@ -28,6 +28,8 @@ import {
   resolveFileMime,
   webUpdateAttachmentMeta as webUpdateAttachmentMetaImpl,
   webAgentStream as webAgentStreamImpl,
+  webSyncFromSupabase as webSyncFromSupabaseImpl,
+  webPushPending as webPushPendingImpl,
   webGetAgentConfigs as webGetAgentConfigsImpl,
   webGetCurrentAgentConfig as webGetCurrentAgentConfigImpl,
   webSaveAgentConfigs as webSaveAgentConfigsImpl,
@@ -304,7 +306,8 @@ export const screwAttachmentApi = isTauri()
         return metas.map(webMetaToScrewAttachment)
       },
       counts: async () => {
-        const { data } = await getSupabaseClientForCounts().from('attachments_meta').select('screwSpecId')
+        const { data, error } = await getSupabaseClientForCounts().from('attachments_meta').select('screwSpecId')
+        if (error) throw new Error(`读取附件统计失败: ${error.message}`)
         const counts: Record<string, number> = {}
         for (const row of data ?? []) {
           const key = String(row['screwSpecId'] ?? '')
@@ -324,7 +327,8 @@ export const screwAttachmentApi = isTauri()
       },
       read: async (attachmentId: string): Promise<AttachmentContent> => {
         // 读取二进制（需先拿到元数据获取 relativePath）
-        const { data } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
+        const { data, error } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
+        if (error) throw new Error(`读取附件元数据失败: ${error.message}`)
         if (!data) throw new Error('附件不存在')
         const meta = webMetaToScrewAttachment(data as Record<string, unknown>)
         const blob = await webDownloadAttachmentImpl(meta as any)
@@ -333,12 +337,14 @@ export const screwAttachmentApi = isTauri()
       },
       update: async (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) => {
         await webUpdateAttachmentMetaImpl(attachmentId, data as any)
-        const { data: row } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
+        const { data: row, error: rowErr } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
+        if (rowErr) throw new Error(`读取附件元数据失败: ${rowErr.message}`)
         if (!row) throw new Error('附件不存在')
         return webMetaToScrewAttachment(row as Record<string, unknown>)
       },
       remove: async (attachmentId: string) => {
-        const { data } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
+        const { data, error } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
+        if (error) throw new Error(`读取附件元数据失败: ${error.message}`)
         if (data) await webDeleteAttachmentImpl(webMetaToScrewAttachment(data as Record<string, unknown>) as any)
         return true
       },
@@ -567,9 +573,19 @@ export const supabaseApi = isTauri()
           return { success: false, screwCount: 0 }
         }
       },
-      pull: async (): Promise<SupabasePullResult> => ({ success: true, total: 0, tables: {} }),
-      getOutboxStatus: async (): Promise<SupabaseOutboxStatus> => ({ success: true, pending: 0 }),
-      retryOutbox: async (): Promise<SupabaseOutboxRetryResult> => ({ success: true, sent: 0, remain: 0 }),
+      pull: async (): Promise<SupabasePullResult> => {
+        // P1 修复：此前是硬编码成功的空操作，DataBackup 还会弹「已拉取 0 条」假成功提示
+        const result = await webSyncFromSupabaseImpl({ force: false })
+        return { success: true, total: result.total, tables: result.tableCounts }
+      },
+      getOutboxStatus: async (): Promise<SupabaseOutboxStatus> => {
+        const { pendingCount: webGetPendingCount } = await import('./web/outbox')
+        return { success: true, pending: webGetPendingCount() }
+      },
+      retryOutbox: async (): Promise<SupabaseOutboxRetryResult> => {
+        const r = await webPushPendingImpl()
+        return { success: true, sent: r.flushed, remain: r.remaining }
+      },
       login: async (username: string, password: string): Promise<SupabaseLoginResult> => {
         const err = await webLoginImpl(username, password)
         if (err) throw new Error(err)
@@ -660,6 +676,35 @@ export const backupApi = isTauri()
       restore: async (id: number | string) => {
         const summary = await webRestoreSnapshotImpl(String(id))
         return { success: true, summary }
+      },
+    }
+
+// 离线模式（完全离线使用）：桌面端持久化在应用配置（Rust 侧同步门控），
+// 浏览器端存 localStorage（web 端同步触发点读取同一 key）。
+export const OFFLINE_MODE_KEY = 'mold_offline_mode'
+
+export function webOfflineModeEnabled(): boolean {
+  try {
+    return localStorage.getItem(OFFLINE_MODE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+export const offlineModeApi = isTauri()
+  ? {
+      get: () => invoke<boolean>('get_offline_mode'),
+      set: (offline: boolean) => invoke<{ success: boolean; offline: boolean }>('set_offline_mode', { offline }),
+    }
+  : {
+      get: async () => webOfflineModeEnabled(),
+      set: async (offline: boolean) => {
+        try {
+          localStorage.setItem(OFFLINE_MODE_KEY, String(offline))
+        } catch {
+          // 存储不可用时忽略（本次会话仍生效，由调用方自行持有状态）
+        }
+        return { success: true, offline }
       },
     }
 

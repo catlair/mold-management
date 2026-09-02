@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide SupabaseClient;
 
 import '../data/db_service.dart';
 import 'supabase_client.dart';
@@ -88,6 +89,26 @@ class SyncService extends ChangeNotifier {
   }
 
   /// 单表拉取，带瞬时错误自动重试（网络抖动/超时/5xx），退避 1s/3s/7s。
+  /// 分页拉取某表全量云端 id（删除对账用）。
+  Future<List<String>> _pullAllIds(String tableEn) async {
+    const page = 1000;
+    const hardLimit = 200000;
+    final ids = <String>[];
+    for (var offset = 0; offset < hardLimit; offset += page) {
+      final data = await Supabase.instance.client
+          .from(tableEn)
+          .select('id')
+          .order('id')
+          .range(offset, offset + page - 1);
+      for (final item in data) {
+        final id = item['id'];
+        if (id != null) ids.add(id.toString());
+      }
+      if (data.length < page) break;
+    }
+    return ids;
+  }
+
   Future<List<Map<String, String>>> _pullTableWithRetry(
     SupabaseClient client,
     String sheetName, {
@@ -261,6 +282,20 @@ class SyncService extends ChangeNotifier {
           final latest = _maxUpdatedAt(rows);
           if (latest != null && latest.compareTo(watermark) > 0) {
             nextWatermarks[name] = latest;
+          }
+        }
+        // 删除对账（P1：此前增量从不传播删除，云端已删的行在本地永久保留）：
+        // 分页拉全量云端 id，本地多出的行删除。失败不阻断同步（下轮再试）。
+        final tableEn = kTableEn[name];
+        if (tableEn != null) {
+          try {
+            final cloudIds = await _pullAllIds(tableEn);
+            await DbService.instance.pruneAbsentIds(name, cloudIds.toSet());
+          } catch (e) {
+            // 对账失败仅记录，不影响主同步
+            if (kDebugMode) {
+              print('「$name」删除对账失败（下轮重试）: $e');
+            }
           }
         }
       }

@@ -77,6 +77,45 @@ interface PullResult {
   watermark: string | null
 }
 
+const PAGE_SIZE = 1000
+// 安全上限：防止异常服务端翻页永远不结束时死循环（远超业务量）
+const PAGE_HARD_LIMIT = 200_000
+
+/** 分页拉取整表/增量数据。必须带稳定排序，否则 PostgREST 无序分页会丢行/重复行。 */
+async function fetchPagedRows(en: string, full: boolean, watermark: string | null): Promise<unknown[]> {
+  const all: unknown[] = []
+  for (let from = 0; from < PAGE_HARD_LIMIT; from += PAGE_SIZE) {
+    let q = getSupabase().from(en).select('*')
+    if (!full) q = q.gte('updated_at', watermark as string).order('updated_at').order('id')
+    else q = q.order('id')
+    const { data, error } = await q.range(from, from + PAGE_SIZE - 1)
+    if (error) throw error
+    if (data?.length) all.push(...data)
+    if (!data || data.length < PAGE_SIZE) break
+  }
+  return all
+}
+
+/** 分页拉取全量 id（增量对账用）。失败由调用方兜底（对账失败不阻断同步）。 */
+async function fetchPagedIds(en: string): Promise<string[] | null> {
+  try {
+    const ids: string[] = []
+    for (let from = 0; from < PAGE_HARD_LIMIT; from += PAGE_SIZE) {
+      const { data, error } = await getSupabase()
+        .from(en)
+        .select('id')
+        .order('id')
+        .range(from, from + PAGE_SIZE - 1)
+      if (error) return null
+      if (data?.length) for (const r of data) ids.push(String((r as { id: unknown }).id))
+      if (!data || data.length < PAGE_SIZE) break
+    }
+    return ids
+  } catch {
+    return null
+  }
+}
+
 // 未登录时 Supabase RLS 对 anon 返回「空数据且无错误」，全量拉取会用空表覆盖本地持库、
 // 增量对账会清光本地孤儿行——即未登录同步 = 清空本地数据。同步前必须强制校验会话。
 async function assertLoggedIn(): Promise<void> {
@@ -89,21 +128,11 @@ async function assertLoggedIn(): Promise<void> {
 async function pullTable(cn: string, en: string, force: boolean): Promise<PullResult> {
   const watermark = readWatermark(en)
   const full = force || !watermark
-  let q = getSupabase().from(en).select('*')
-  if (!full) q = q.gt('updated_at', watermark as string)
-  // 增量模式对账（云端已删除的行不会出现在增量拉取中）与主拉取并行，省一半往返
-  const idQuery = full
-    ? null
-    : getSupabase()
-        .from(en)
-        .select('id')
-        .then(
-          (res) => res,
-          () => null, // 对账失败不影响主增量同步
-        )
-  const { data, error } = await q
-  if (error) throw error
-  const rows = toRows(data ?? [])
+  // 增量模式对账（云端已删除的行不会出现在增量拉取中）与主拉取并行，省一半往返；
+  // 对账 id 全量分页拉取（P0：此前单请求默认截断 1000 行会把真实数据误当孤儿删除）
+  const idQuery = full ? null : fetchPagedIds(en)
+  // 主拉取分页：单请求默认截断 1000 行，截断结果整表替换/水位推进都会永久漏数据
+  const rows = toRows(await fetchPagedRows(en, full, watermark))
   if (full) {
     await setTableRows(cn, rows)
     return { count: rows.length, full: true, watermark: maxUpdatedAt(rows) }
@@ -111,11 +140,12 @@ async function pullTable(cn: string, en: string, force: boolean): Promise<PullRe
   if (rows.length > 0) {
     await upsertTableRows(cn, rows)
   }
-  const idRes = await idQuery
-  if (idRes && !idRes.error && idRes.data) {
-    const cloudIds = new Set((idRes.data as { id: unknown }[]).map((r) => String(r.id)))
+  const cloudIdList = await idQuery
+  if (cloudIdList) {
+    const cloudIds = new Set(cloudIdList)
     await deleteRowsNotIn(cn, cloudIds)
   }
+  // gte 语义：与水位同时间戳的行会重复拉取（upsert 幂等），保证不漏；水位仅前进
   return { count: rows.length, full: false, watermark: rows.length > 0 ? maxUpdatedAt(rows) : null }
 }
 
@@ -127,6 +157,16 @@ const REL_TABLES = new Set([
   '剪刀-线材关联',
   '上冲-线材关联',
 ])
+
+// 补推互斥：并发触发（同步轮内 flush + 手动「推送待同步数据」）串行执行，
+// 否则两路各自读到同一批 OL- 行、各取一个正式 ID，云端留下孤儿行。
+let flushChain: Promise<unknown> = Promise.resolve()
+
+function flushOfflineQueueExclusive(): Promise<{ flushed: number; remaining: number }> {
+  const run = flushChain.then(() => flushOfflineQueue())
+  flushChain = run.catch(() => undefined)
+  return run
+}
 
 async function flushOfflineQueue(): Promise<{ flushed: number; remaining: number }> {
   const ops = getPendingOps()
@@ -156,11 +196,29 @@ async function flushOfflineQueue(): Promise<{ flushed: number; remaining: number
  * 执行一轮同步（全量或增量 + 补推离线队列）。
  * @param force 强制全量（默认 false：无水位表全量、有水位表增量）
  */
+// 离线模式（PC 端「离线版本」开关，localStorage）：完全离线使用——云端拉取/推送全部跳过，
+// 写入照常进离线队列，关闭后统一补推。桌面端由 Rust 侧门控（同语义）。
+function offlineModeOn(): boolean {
+  try {
+    return localStorage.getItem('mold_offline_mode') === 'true'
+  } catch {
+    return false
+  }
+}
+
 async function runSyncRound(
   force: boolean,
   onProgress?: (msg: string) => void,
 ): Promise<WebSyncResult> {
   return (async () => {
+    if (offlineModeOn()) {
+      window.dispatchEvent(
+        new CustomEvent('mold:sync-status', {
+          detail: { status: 'skipped', message: '离线模式：云端同步已暂停（本地照常可用）' },
+        }),
+      )
+      throw new Error('离线模式已开启：云端同步已暂停（可在设置中关闭）')
+    }
     try {
       // 广播同步开始：页面可据此显示「同步中」提示，避免本地旧数据被误认为最终结果
       window.dispatchEvent(
@@ -238,7 +296,7 @@ async function runSyncRound(
       }
       // 同步成功后补推离线期间产生的本地待同步变更（联网即自动上云）。
       try {
-        const { flushed, remaining } = await flushOfflineQueue()
+        const { flushed, remaining } = await flushOfflineQueueExclusive()
         if (flushed > 0) {
           window.dispatchEvent(
             new CustomEvent('mold:sync-status', {
@@ -312,5 +370,7 @@ export async function webSyncFromSupabase(opts?: {
  */
 export async function webPushPending(): Promise<{ flushed: number; remaining: number }> {
   if (syncPromise) await syncPromise.catch(() => undefined)
-  return flushOfflineQueue()
+  // 离线模式：不上云，报告队列长度（无 flushed）
+  if (offlineModeOn()) return { flushed: 0, remaining: getPendingOps().length }
+  return flushOfflineQueueExclusive()
 }

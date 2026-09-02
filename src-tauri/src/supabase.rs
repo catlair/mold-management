@@ -107,7 +107,17 @@ pub fn push_change_async(
     }
     match crate::db::connect(&file_path) {
         Ok(conn) => {
-            crate::outbox::enqueue(&conn, &sheet_name, &operation, &row, &id, "");
+            // 入队失败（磁盘满/库锁死等）时降级为同步直推：本地已写成功，若也不推
+            // 该变更将哪都不在（静默丢失）。直推失败仅能记日志，属最后防线。
+            if let Err(e) = crate::outbox::enqueue(&conn, &sheet_name, &operation, &row, &id, "") {
+                eprintln!("{}；降级为直接推送", e);
+                if let Err(e) = push_change(&sheet_name, &operation, &row, &id) {
+                    eprintln!(
+                        "Supabase 推送{}失败(「{}」)：该变更既未入队也未上云，请手动重新操作该记录: {}",
+                        operation, sheet_name, e
+                    );
+                }
+            }
         }
         Err(e) => {
             // 本地数据库不可用时退化为直接推送（尽力而为，与旧行为一致）。
@@ -833,6 +843,9 @@ impl SupabaseClient {
 
     /// 从云端增量拉取某表数据（默认全部；可传 updated_after）。
     /// 返回 (表格英文名, 行列表)，行内键为 camelCase 列名。
+    /// 分页拉取（每页 1000 行，带稳定排序）：PostgREST 单请求默认截断 1000 行，
+    /// 截断结果整表写入/推进水位会永久漏数据。增量用 gte：与水位同时间戳的行重复
+    /// 拉取由本地 upsert 幂等吸收，保证同秒批量写入不漏。
     pub fn pull_table(
         &self,
         sheet_name: &str,
@@ -845,50 +858,129 @@ impl SupabaseClient {
         if !cfg.is_configured() {
             return Ok(Vec::new());
         }
-        let mut url = self.endpoint(table_en);
-        if let Some(after) = updated_after {
+        const PAGE: usize = 1000;
+        // 安全上限：防异常服务端翻页不收敛
+        const HARD_LIMIT: usize = 200_000;
+        let incremental = updated_after.is_some();
+        let mut out: Vec<HashMap<String, String>> = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let mut url = self.endpoint(table_en);
             let sep = if url.contains('?') { "&" } else { "?" };
-            url = format!("{}{}updated_at=gt.{}", url, sep, url_encode(after));
-        }
-        let resp = self
-            .inner
-            .client
-            .get(url)
-            .headers(self.headers())
-            .header("Prefer", "count=exact")
-            .send()
-            .map_err(|e| format!("拉取「{}」失败: {}", sheet_name, e))?;
-        if !self.ok(&resp) {
-            let status = resp.status();
-            let text = resp.text().unwrap_or_default();
-            return Err(format!("拉取「{}」失败: HTTP {} {}", sheet_name, status, text));
-        }
-        let arr: Vec<serde_json::Value> = resp
-            .json()
-            .map_err(|e| format!("解析「{}」响应失败: {}", sheet_name, e))?;
-        let mut out = Vec::new();
-        for item in arr {
-            let mut map = HashMap::new();
-            if let Some(obj) = item.as_object() {
-                for (k, v) in obj {
-                    match v {
-                        serde_json::Value::String(s) => {
-                            map.insert(k.clone(), s.clone());
+            url = format!(
+                "{}{}order={}&offset={}&limit={}",
+                url,
+                sep,
+                if incremental {
+                    // PostgREST order 多列用逗号，需要编码
+                    url_encode("updated_at.asc,id.asc")
+                } else {
+                    url_encode("id.asc")
+                },
+                offset,
+                PAGE
+            );
+            if let Some(after) = updated_after {
+                url = format!("{}&updated_at=gte.{}", url, url_encode(after));
+            }
+            let resp = self
+                .inner
+                .client
+                .get(url)
+                .headers(self.headers())
+                .send()
+                .map_err(|e| format!("拉取「{}」失败: {}", sheet_name, e))?;
+            if !self.ok(&resp) {
+                let status = resp.status();
+                let text = resp.text().unwrap_or_default();
+                return Err(format!(
+                    "拉取「{}」失败: HTTP {} {}",
+                    sheet_name, status, text
+                ));
+            }
+            let arr: Vec<serde_json::Value> = resp
+                .json()
+                .map_err(|e| format!("解析「{}」响应失败: {}", sheet_name, e))?;
+            let page_len = arr.len();
+            for item in arr {
+                let mut map = HashMap::new();
+                if let Some(obj) = item.as_object() {
+                    for (k, v) in obj {
+                        match v {
+                            serde_json::Value::String(s) => {
+                                map.insert(k.clone(), s.clone());
+                            }
+                            serde_json::Value::Number(n) => {
+                                map.insert(k.clone(), n.to_string());
+                            }
+                            serde_json::Value::Bool(b) => {
+                                map.insert(k.clone(), b.to_string());
+                            }
+                            _ => {}
                         }
-                        serde_json::Value::Number(n) => {
-                            map.insert(k.clone(), n.to_string());
-                        }
-                        serde_json::Value::Bool(b) => {
-                            map.insert(k.clone(), b.to_string());
-                        }
-                        _ => {}
                     }
                 }
+                // 保留 updated_at（增量同步需用它计算水位；写入本地表时会被 schema 过滤丢弃）。
+                out.push(map);
             }
-            // 保留 updated_at（增量同步需用它计算水位；写入本地表时会被 schema 过滤丢弃）。
-            out.push(map);
+            if page_len < PAGE {
+                break;
+            }
+            offset += PAGE;
         }
         Ok(out)
+    }
+
+    /// 分页拉取某表全量 id（删除对账用）。表名未知时返回 None（跳过对账）。
+    pub fn pull_table_ids(&self, sheet_name: &str) -> Result<Option<Vec<String>>, String> {
+        let Some(table_en) = table_name_en(sheet_name) else {
+            return Ok(None);
+        };
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Ok(None);
+        }
+        const PAGE: usize = 1000;
+        const HARD_LIMIT: usize = 200_000;
+        let mut ids = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let url = format!(
+                "{}?select=id&order=id.asc&offset={}&limit={}",
+                self.endpoint(table_en),
+                offset,
+                PAGE
+            );
+            let resp = self
+                .inner
+                .client
+                .get(url)
+                .headers(self.headers())
+                .send()
+                .map_err(|e| format!("拉取「{}」id 集合失败: {}", sheet_name, e))?;
+            if !self.ok(&resp) {
+                let status = resp.status();
+                let text = resp.text().unwrap_or_default();
+                return Err(format!(
+                    "拉取「{}」id 集合失败: HTTP {} {}",
+                    sheet_name, status, text
+                ));
+            }
+            let arr: Vec<serde_json::Value> = resp
+                .json()
+                .map_err(|e| format!("解析「{}」id 响应失败: {}", sheet_name, e))?;
+            let page_len = arr.len();
+            for item in arr {
+                if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                    ids.push(id.to_string());
+                }
+            }
+            if page_len < PAGE || ids.len() >= HARD_LIMIT {
+                break;
+            }
+            offset += PAGE;
+        }
+        Ok(Some(ids))
     }
 
     /// 读取 AI 助手指定会话的消息（按 createdAt 升序，旧→新）。
@@ -1330,29 +1422,46 @@ impl SupabaseClient {
     }
 
     /// 拉取云端附件元数据全量（attachments_meta）。PWA/其他端上传的附件靠此同步到本地索引。
+    /// 分页拉取（每页 1000 行）：此前 limit=5000 截断后，"seen ids 对账删除"会误删最旧的本地附件。
     pub fn pull_attachment_metas(&self) -> Result<Vec<Value>, String> {
         let cfg = self.cfg();
         if !cfg.is_configured() {
             return Ok(Vec::new());
         }
-        let url = format!(
-            "{}?select=*&order=updated_at.desc&limit=5000",
-            self.endpoint("attachments_meta")
-        );
-        let resp = self
-            .inner
-            .client
-            .get(url)
-            .headers(self.headers())
-            .send()
-            .map_err(|e| format!("拉取附件元数据失败: {}", e))?;
-        if !self.ok(&resp) {
-            let status = resp.status();
+        const PAGE: usize = 1000;
+        const HARD_LIMIT: usize = 200_000;
+        let mut all: Vec<Value> = Vec::new();
+        let mut offset = 0usize;
+        loop {
+            let url = format!(
+                "{}?select=*&order=id.asc&offset={}&limit={}",
+                self.endpoint("attachments_meta"),
+                offset,
+                PAGE
+            );
+            let resp = self
+                .inner
+                .client
+                .get(url)
+                .headers(self.headers())
+                .send()
+                .map_err(|e| format!("拉取附件元数据失败: {}", e))?;
+            if !self.ok(&resp) {
+                let status = resp.status();
+                let text = resp.text().unwrap_or_default();
+                return Err(format!("拉取附件元数据失败: HTTP {} {}", status, text));
+            }
             let text = resp.text().unwrap_or_default();
-            return Err(format!("拉取附件元数据失败: HTTP {} {}", status, text));
+            let page: Vec<Value> =
+                serde_json::from_str(&text).map_err(|e| format!("解析附件元数据失败: {}", e))?;
+            let page_len = page.len();
+            all.extend(page);
+            if page_len < PAGE || all.len() >= HARD_LIMIT {
+                break;
+            }
+            offset += PAGE;
         }
-        let text = resp.text().unwrap_or_default();
-        serde_json::from_str::<Vec<Value>>(&text).map_err(|e| format!("解析附件元数据失败: {}", e))
+        Ok(all)
     }
 
     /// 推送附件元数据到 attachments_meta（upsert）。

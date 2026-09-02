@@ -1,7 +1,7 @@
 // Tauri 自动更新封装：隔离 @tauri-apps/plugin-updater 的调用，供 App.vue 启动检测与手动检查共用。
 // 浏览器预览（非 Tauri）环境下 check 直接返回 null，不抛错、不影响页面。
 import { check as tauriCheck } from '@tauri-apps/plugin-updater'
-import { isTauriEnvironment } from '../api'
+import { isTauriEnvironment, offlineModeApi } from '../api'
 
 export interface UpdateInfo {
   version: string
@@ -22,6 +22,12 @@ const DISMISSED_VERSION_KEY = 'updater_dismissed_version'
 // 检查是否有可用更新。无更新 / 非 Tauri 环境 / 网络异常均返回 null（静默）。
 export async function checkForUpdates(timeoutMs = 10000): Promise<UpdateInfo | null> {
   if (!isTauriEnvironment()) return null
+  // 离线模式：完全不联网，跳过更新检查
+  try {
+    if (await offlineModeApi.get()) return null
+  } catch {
+    // 读取失败按在线处理
+  }
   try {
     const update = await tauriCheck({ timeout: timeoutMs })
     if (!update) return null
