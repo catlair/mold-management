@@ -111,7 +111,7 @@ export async function webUploadAttachment(input: {
   const client = getSupabase()
   const id = newAttachmentId()
 
-  // 图片自动压缩（GIF 除外）：超 2MB 触发，JPEG 重编码；压缩后按 20MB 终检
+  // 图片自动压缩（GIF 除外）：超 1MB 触发，JPEG 重编码；压缩后按 20MB 终检
   let blob = input.bytes
   let mime = input.mimeType ?? (('name' in input.bytes ? resolveFileMime(input.bytes as File) : '') || guessMime(input.fileName))
   let fileName = input.fileName
@@ -155,7 +155,11 @@ export async function webUploadAttachment(input: {
   const { error: metaErr } = await client
     .from('attachments_meta')
     .upsert({ ...metaRow, thumb_path: thumbPath, derived_from: derivedFrom })
-  if (metaErr) throw metaErr
+  if (metaErr) {
+    // 元数据失败时清理已上传的二进制，避免 Storage 留下无索引的孤儿对象
+    await client.storage.from(WEB_ATTACHMENT_BUCKET).remove([basePath])
+    throw metaErr
+  }
   return meta
 }
 

@@ -389,10 +389,12 @@ pub fn upsert_rows(
 }
 
 /// 删除对账：删除本地存在但云端已无的 id 行（云端为真源）。
+/// protected 中的 id 跳过：本地有未上云的新改动（outbox pending），不能当孤儿删除。
 pub fn prune_absent_ids(
     conn: &mut Connection,
     sheet_name: &str,
     cloud_ids: &HashSet<String>,
+    protected: &HashSet<String>,
 ) -> Result<usize, String> {
     let keys = column_keys(sheet_name);
     if !keys.contains(&"id") {
@@ -414,7 +416,7 @@ pub fn prune_absent_ids(
     };
     let missing: Vec<String> = local_ids
         .into_iter()
-        .filter(|id| !cloud_ids.contains(id))
+        .filter(|id| !cloud_ids.contains(id) && !protected.contains(id))
         .collect();
     let tx = conn
         .transaction()
@@ -870,7 +872,7 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        let removed = prune_absent_ids(&mut conn, "螺丝规格表", &cloud).unwrap();
+        let removed = prune_absent_ids(&mut conn, "螺丝规格表", &cloud, &Default::default()).unwrap();
         assert_eq!(removed, 1);
         let all = get_all(&conn, "螺丝规格表").unwrap();
         assert_eq!(all.len(), 2);

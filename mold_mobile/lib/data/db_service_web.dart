@@ -322,6 +322,19 @@ class DbService {
     return before - rows.length;
   }
 
+  /// 删除对账：删除表中不在 cloudIds 内的行（云端为真源）。返回删除行数。
+  /// 增量同步的删除传播此前缺失，云端已删的行会在本地永久保留。
+  Future<int> pruneAbsentIds(String tableName, Set<String> cloudIds) async {
+    final rows = await _readTable(tableName);
+    final missing = rows
+        .map((r) => '${r['id'] ?? ''}')
+        .where((id) => id.isNotEmpty && !cloudIds.contains(id))
+        .toList();
+    rows.removeWhere((r) => !cloudIds.contains('${r['id'] ?? ''}'));
+    await _writeTable(tableName, rows);
+    return missing.length;
+  }
+
   /// 执行一条 UPDATE 语句（用于同步库存汇总名称等场景）。
   /// 支持模式：`UPDATE "表名" SET col = ? WHERE col = ?`。
   Future<int> rawUpdate(String sql, [List<Object?>? args]) async {

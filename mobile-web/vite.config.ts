@@ -29,8 +29,9 @@ export default defineConfig({
       includeAssets: ['favicon.png', 'favicon.svg', 'icons/Icon-192.png', 'icons/Icon-512.png'],
       manifest: false, // manifest.webmanifest 在 public/ 自管（复用 Flutter PWA 图标）
       workbox: {
-        // 预缓存范围：哈希产物 + 图标字体等静态资源；mjs 是 pdf.js 的 worker 脚本（离线 PDF 需要）
-        globPatterns: ['**/*.{js,mjs,css,html,ico,svg,png,woff2,wasm}'],
+        // 预缓存范围：哈希产物 + 图标字体等静态资源；mjs 是 pdf.js 的 worker 脚本（离线 PDF），
+        // webmanifest 是 PWA 清单（离线冷启动安装/图标需要）
+        globPatterns: ['**/*.{js,mjs,css,html,ico,svg,png,woff2,wasm,webmanifest}'],
         // SPA 回退：导航请求离线时回 index.html；/updates/* 更新清单不参与（必须走网络）
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/updates\//],

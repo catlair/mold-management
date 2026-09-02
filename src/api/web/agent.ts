@@ -1,7 +1,7 @@
 // Web 版 AI 助手：OpenAI 兼容 SSE 流式对话（浏览器 fetch + ReadableStream），
 // 支持 CF LLM 代理（X-Provider 头）绕过 CORS。业务数据上下文注入与变更执行对齐桌面端。
 import { getSupabase } from './supabaseClient'
-import { webTableEn, webGetAll } from './crud'
+import { webTableEn, webGetAll, webAdd, webUpdate, webDelete } from './crud'
 import { upsertTableRows, deleteTableRow } from './cache'
 
 // LLM 代理网关（隐藏 Key + 解决浏览器 CORS）。默认 Supabase Edge Function——OpenCode Zen 免费档按 IP 限流，
@@ -272,24 +272,24 @@ export interface WebAgentChange {
 export async function webApplyAgentChanges(changes: WebAgentChange[]): Promise<number> {
   let applied = 0
   for (const change of changes) {
-    const en = webTableEn[change.table]
-    if (!en) continue
+    if (!webTableEn[change.table]) continue
     try {
-      if (change.action === 'add' || change.action === 'update') {
+      // P1 修复：走业务写层（webAdd/webUpdate/webDelete）而不是直写云端——
+      // 业务写层带业务唯一键查重、离线 outbox 补推、级联删除与统一错误分类，
+      // 此前直写会绕开这些保障且失败仅 console.warn（用户无感知）。
+      if (change.action === 'add') {
+        // 新增一律由业务写层取号：剥离 AI 可能幻觉出的 id，防止主键冲突/覆盖
+        const { id: _strip, ...rest } = (change.data ?? {}) as Record<string, unknown>
+        void _strip
+        await webAdd(change.table, rest)
+        applied++
+      } else if (change.action === 'update') {
         if (!change.data?.id) continue
-        const row = { ...change.data, updated_at: new Date().toISOString() }
-        // supabase-js 不抛异常，必须检查 error，否则失败也被计入 applied
-        const { error } = await getSupabase().from(en).upsert(row)
-        if (error) throw error
-        // 云端成功后写透本地。
-        await upsertTableRows(change.table, [row])
+        await webUpdate(change.table, String(change.data.id), change.data)
         applied++
       } else if (change.action === 'delete' && change.data?.id) {
-        const { error } = await getSupabase().from(en).delete().eq('id', String(change.data.id))
-        if (error) throw error
-        // 云端成功后写透本地。
-        await deleteTableRow(change.table, String(change.data.id))
-        applied++
+        const ok = await webDelete(change.table, String(change.data.id))
+        if (ok) applied++
       }
     } catch (e) {
       console.warn(`[agent] 变更失败 ${change.table}`, e)

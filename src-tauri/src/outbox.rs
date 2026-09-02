@@ -48,6 +48,7 @@ fn now_rfc3339() -> String {
 /// 写入一条待重试变更：同一 (sheet, op, record_id) 已存在则更新 payload 与时间，
 /// 避免同一行反复失败时队列无限增长。payload 为序列化的行（delete 时为空 JSON）。
 /// `error` 为本次入队原因；正常写入入队时传空串（尚无失败），重放失败时由 retry_all 更新。
+/// 返回 Err = 入队失败（调用方应降级为直接推送，否则该变更会静默丢失）。
 pub fn enqueue(
     conn: &Connection,
     sheet_name: &str,
@@ -55,25 +56,36 @@ pub fn enqueue(
     row: &HashMap<String, String>,
     id: &str,
     error: &str,
-) {
-    let Ok(payload) = serde_json::to_string(row) else {
-        eprintln!("outbox 序列化 payload 失败: {}|{}|{}", sheet_name, operation, id);
-        return;
-    };
+) -> Result<(), String> {
+    let payload = serde_json::to_string(row)
+        .map_err(|e| format!("outbox 序列化 payload 失败: {}|{}|{}: {}", sheet_name, operation, id, e))?;
     let _ = ensure_table(conn);
     let now = now_rfc3339();
-    let result = conn.execute(
-        &format!(
-            "INSERT INTO {OUTBOX_TABLE} (sheet, op, record_id, payload, retries, last_error, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6) \
-             ON CONFLICT(sheet, op, record_id) DO UPDATE SET \
-               payload = excluded.payload, last_error = excluded.last_error, updated_at = excluded.updated_at",
-        ),
-        params![sheet_name, operation, id, payload, error, now],
-    );
-    if let Err(e) = result {
-        eprintln!("outbox 写入待重试记录失败(「{}」|{}|{}): {}", sheet_name, operation, id, e);
+    // SQLite busy 等瞬态错误重试一次（后台排水线程与主线程并发写同一库文件）
+    let mut last_err = None;
+    for _ in 0..2 {
+        let result = conn.execute(
+            &format!(
+                "INSERT INTO {OUTBOX_TABLE} (sheet, op, record_id, payload, retries, last_error, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6) \
+                 ON CONFLICT(sheet, op, record_id) DO UPDATE SET \
+                   payload = excluded.payload, last_error = excluded.last_error, updated_at = excluded.updated_at",
+            ),
+            params![sheet_name, operation, id, payload, error, now],
+        );
+        match result {
+            Ok(_) => return Ok(()),
+            Err(e) => last_err = Some(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
+    Err(format!(
+        "outbox 写入待重试记录失败(「{}」|{}|{}): {}",
+        sheet_name,
+        operation,
+        id,
+        last_err.map(|e| e.to_string()).unwrap_or_default()
+    ))
 }
 
 /// 待重试记录数（供界面提示）。
@@ -85,6 +97,39 @@ pub fn pending_count(conn: &Connection) -> usize {
         |row| row.get::<_, i64>(0),
     )
     .unwrap_or(0) as usize
+}
+
+/// 已放弃重试的失败记录数（retries >= MAX_RETRIES）：本地变更未能到达云端，
+/// 需要用户在界面看到并人工处理（检查数据/重新操作），绝不静默删除。
+pub fn dead_count(conn: &Connection) -> usize {
+    let _ = ensure_table(conn);
+    conn.query_row(
+        &format!("SELECT COUNT(*) FROM {OUTBOX_TABLE} WHERE retries >= {MAX_RETRIES}"),
+        [],
+        |row| row.get::<_, i64>(0),
+    )
+    .unwrap_or(0) as usize
+}
+
+/// 某表当前所有待推送变更的 record_id 集合。
+/// 用途：云端拉取合并时跳过这些行——本地有未上云的新改动，不能被云端旧值覆盖或当孤儿删除。
+pub fn pending_ids_for_sheet(
+    conn: &Connection,
+    sheet_name: &str,
+) -> std::collections::HashSet<String> {
+    let _ = ensure_table(conn);
+    let mut out = std::collections::HashSet::new();
+    let Ok(mut stmt) = conn.prepare(&format!(
+        "SELECT DISTINCT record_id FROM {OUTBOX_TABLE} WHERE sheet = ?1"
+    )) else {
+        return out;
+    };
+    if let Ok(rows) = stmt.query_map(params![sheet_name], |row| row.get::<_, String>(0)) {
+        for r in rows.flatten() {
+            out.insert(r);
+        }
+    }
+    out
 }
 
 /// 单次重放允许尝试的最大条数。云端持续不可达时，避免每次启动都把所有失败记录
@@ -106,11 +151,11 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT seq, sheet, op, record_id, payload, retries FROM {OUTBOX_TABLE} \
-                 ORDER BY seq LIMIT ?1"
+                 WHERE retries < ?2 ORDER BY seq LIMIT ?1"
             ))
             .map_err(|e| format!("读取待重试队列失败: {}", e))?;
         let rows = stmt
-            .query_map([RETRY_BATCH_LIMIT], |row| {
+            .query_map(params![RETRY_BATCH_LIMIT, MAX_RETRIES], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
@@ -134,12 +179,9 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
     let mut consecutive_failures = 0usize;
     let now = now_rfc3339();
     for (seq, sheet, op, id, payload, retries) in items {
-        // 过期（retries >= MAX）记录在此删除；正常记录单次重放轮内全部尝试。
+        // 超过最大重试次数的记录保留不再重试（dead）：此前在此直接删除 = 本地变更静默
+        // 丢失且永不到达云端。dead 记录计入 dead_count，由界面提示用户检查/重新操作。
         if retries >= MAX_RETRIES {
-            let _ = conn.execute(
-                &format!("DELETE FROM {OUTBOX_TABLE} WHERE seq = ?1"),
-                params![seq],
-            );
             continue;
         }
         let row: HashMap<String, String> = if payload.is_empty() || payload == "{}" || op == "delete" {
@@ -181,11 +223,8 @@ pub fn retry_all(file_path: &str) -> Result<(usize, usize), String> {
             }
         }
     }
-    // 清理超过最大重试次数的记录（避免队列无限膨胀），仅在全部尝试后执行。
-    let _ = conn.execute(
-        &format!("DELETE FROM {OUTBOX_TABLE} WHERE retries > ?1"),
-        params![MAX_RETRIES],
-    );
+    // 超过最大重试次数的记录保留在队列中（不再重试），供 dead_count 提示用户——
+    // 此前在此批量 DELETE = 失败变更静默丢失。
     // 剩余条数按数据库实际统计：包含熔断跳过、失败保留、超批次上限未尝试的条目，
     // 保证 UI 展示的队列深度不因中途停止而低估。
     let remain = pending_count(&conn);
@@ -227,6 +266,10 @@ pub fn wake_drain(file_path: &str) {
 fn drain_loop(rx: Receiver<String>) {
     while let Ok(file_path) = rx.recv() {
         loop {
+            // 离线模式：只入队不发送（唤醒被消费掉即可），退出离线模式后的下次唤醒/启动再补推
+            if crate::app_config::offline_mode_enabled() {
+                break;
+            }
             match retry_all(&file_path) {
                 Ok((sent, remain)) => {
                     if remain == 0 || sent == 0 {
@@ -261,8 +304,8 @@ mod tests {
         ensure_table(&conn).unwrap();
         let mut row = HashMap::new();
         row.insert("name".to_string(), "M3x8".to_string());
-        enqueue(&conn, "螺丝规格表", "add", &row, "LS0001", "网络超时");
-        enqueue(&conn, "螺丝规格表", "add", &row, "LS0001", "网络超时2");
+        let _ = enqueue(&conn, "螺丝规格表", "add", &row, "LS0001", "网络超时");
+        let _ = enqueue(&conn, "螺丝规格表", "add", &row, "LS0001", "网络超时2");
         assert_eq!(pending_count(&conn), 1);
         drop(conn);
         let _ = std::fs::remove_file(&path);
@@ -279,7 +322,7 @@ mod tests {
         let mut row = HashMap::new();
         row.insert("id".to_string(), "LS0001".to_string());
         row.insert("name".to_string(), "M3x8".to_string());
-        enqueue(&conn, "螺丝规格表", "update", &row, "LS0001", "网络超时");
+        let _ = enqueue(&conn, "螺丝规格表", "update", &row, "LS0001", "网络超时");
         drop(conn);
 
         // 未配置 Supabase 时 push_change 返回 Ok（跳过），队列应被清空。

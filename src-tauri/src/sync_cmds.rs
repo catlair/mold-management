@@ -441,6 +441,10 @@ pub(crate) fn pull_supabase_to_local(
 /// 从云端拉取全部业务表并合并到本地 SQLite（云端为真源）。
 #[tauri::command]
 pub(crate) async fn pull_supabase_now(state: State<'_, AppState>) -> Result<Value, String> {
+    // 离线模式：拒绝手动拉取，明确告知（前端入口也会隐藏）
+    if app_config::offline_mode_enabled() {
+        return Err("离线模式已开启：云端拉取已暂停，请先在设置中关闭离线模式".to_string());
+    }
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     let config = state.config.lock().map_err(|e| e.to_string())?.clone();
     let client = state.supabase_client.clone();
@@ -495,12 +499,36 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
         drop(conn);
         incremental |= table_watermark.is_some();
 
-        let rows = client.pull_table(sheet_name, table_watermark.as_deref())?;
+        let mut rows = client.pull_table(sheet_name, table_watermark.as_deref())?;
+        // LWW 保护：拉取窗口内用户新编辑的行（outbox 有 pending 条目）不能被云端旧值
+        // 盲覆盖（INSERT OR REPLACE 无新旧比较）——跳过这些行，等补推时以本地为准上云。
+        {
+            let conn = db::connect(file_path)?;
+            let pending_ids = outbox::pending_ids_for_sheet(&conn, sheet_name);
+            drop(conn);
+            rows.retain(|r| r.get("id").map_or(true, |id| !pending_ids.contains(id.as_str())));
+        }
         total += rows.len() as u64;
         obj.insert(sheet_name.to_string(), json!(rows.len()));
         if !rows.is_empty() {
             let mut conn = db::connect(file_path)?;
             db::upsert_rows(&mut conn, sheet_name, &rows)?;
+        }
+
+        // 删除对账（P1：此前桌面端从不传播删除，云端删的行在本地永久复活）：
+        // 分页拉全量 id，本地多出的行删除；outbox 待推送的行跳过（本地新数据不是孤儿）。
+        // 对账失败不阻断同步（下次轮再试）。
+        if let Ok(Some(cloud_ids)) = client.pull_table_ids(sheet_name) {
+            let mut conn = db::connect(file_path)?;
+            let protected = outbox::pending_ids_for_sheet(&conn, sheet_name);
+            let cloud_set: std::collections::HashSet<String> = cloud_ids.into_iter().collect();
+            match db::prune_absent_ids(&mut conn, sheet_name, &cloud_set, &protected) {
+                Ok(pruned) if pruned > 0 => {
+                    eprintln!("「{}」删除对账：清理 {} 条云端已删行", sheet_name, pruned);
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("「{}」删除对账失败（下轮重试）: {}", sheet_name, e),
+            }
         }
 
         // 本表成功写入本地后再推进自己的水位，避免其他表的较新时间戳
@@ -540,6 +568,14 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
 /// 避免用户误以为需要手动点击同步（与移动端登录后自动加载提示一致）。
 /// 事件载荷：{"status":"syncing"|"done"|"skipped"|"error", "message": "…"}
 pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
+    // 离线模式：完全离线使用，不发起任何云端请求（outbox 照常入队但不发送）
+    if app_config::offline_mode_enabled() {
+        let _ = app.emit(
+            "sync-status",
+            json!({ "status": "skipped", "message": "离线模式：云端同步已暂停" }),
+        );
+        return;
+    }
     let Some(client) = supabase::global() else {
         return;
     };
@@ -596,13 +632,19 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
         }
         Err(error) => {
             eprintln!("启动自动同步拉取失败（云端不可用），保留本地数据: {}", error);
-            if !client.is_logged_in() {
+            let msg = if !client.is_logged_in() {
                 // 拉取过程触发会话刷新失败/401：登录态已失效，明确提示重新登录，
                 // 避免用户以为「已登录却同步不了」。
                 "云端登录已失效，请在「个人中心」重新登录后重试".to_string()
             } else {
                 format!("云端拉取失败，保留本地数据：{}", error)
-            }
+            };
+            // 失败必须以 error 状态广播：此前发 done 会让前端隐藏同步提示，用户无感知。
+            let _ = app.emit(
+                "sync-status",
+                json!({ "status": "error", "message": msg }),
+            );
+            return;
         }
     };
     // 通知前端：同步结束（前端据此隐藏提示）。
@@ -616,6 +658,10 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
 /// 重放本地待推送队列（outbox）：上次云端推送失败的变更在此补推。
 #[tauri::command]
 pub(crate) async fn retry_sync_outbox(state: State<'_, AppState>) -> Result<Value, String> {
+    // 离线模式：不发起云端请求，队列原样保留（本地改动零丢失，退出离线模式后统一补推）
+    if app_config::offline_mode_enabled() {
+        return Ok(json!({ "success": true, "sent": 0, "remain": -1, "offline": true }));
+    }
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     // 阻塞线程执行：重放含逐条云端网络推送，移出主线程避免界面长时间无响应。
     tauri::async_runtime::spawn_blocking(move || {
@@ -628,13 +674,15 @@ pub(crate) async fn retry_sync_outbox(state: State<'_, AppState>) -> Result<Valu
 
 
 /// 查询待推送队列状态（供界面提示「有 N 条变更待同步」）。
+/// dead = 已放弃重试的失败记录（本地变更未到达云端，需用户人工处理）。
 #[tauri::command]
 pub(crate) async fn get_sync_outbox_status(state: State<'_, AppState>) -> Result<Value, String> {
     let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::connect(&file_path)?;
         let pending = outbox::pending_count(&conn);
-        Ok(json!({ "success": true, "pending": pending }))
+        let dead = outbox::dead_count(&conn);
+        Ok(json!({ "success": true, "pending": pending, "dead": dead }))
     })
     .await
     .map_err(|e| format!("查询同步队列失败: {}", e))?

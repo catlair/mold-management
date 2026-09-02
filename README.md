@@ -8,7 +8,7 @@
 |---|---|
 | 桌面端 | Tauri 2（Rust）+ Vue 3 + TypeScript + TDesign |
 | 移动端 | Flutter（Dart），Android APK |
-| 移动 Web 端 | Flutter PWA（cy.thefish.icu） |
+| 移动 Web 端 | Vue3 + TDesign 移动 Web PWA（cy.thefish.icu，离线优先） |
 | 桌面 Web 端 | Vue 3 + Supabase 直连 + Rust WASM 核心计算（cyweb.thefish.icu） |
 | 云端 | Supabase（PostgreSQL + PostgREST），本地 SQLite 副本（桌面端/移动端）+ IndexedDB 持库（两端 Web） |
 
@@ -26,7 +26,7 @@
 
 - **云端是唯一真源**，四端各自维护本地副本（桌面端/移动端为 SQLite，两个 Web 端为 IndexedDB）。
 - **同步方向**：云端 → 本地（启动增量拉取 `updated_at > 水位` + 首次全量）；本地录入 → 云端（双写/写透，失败入 outbox 重试队列）。
-- **版本号**：四端统一（见 `CHANGELOG.md`），移动端当前 v0.2.1。
+- **版本号**：四端统一（见 `CHANGELOG.md`），移动端当前 v0.2.5。
 
 ## 目录结构
 

@@ -159,8 +159,11 @@ pub fn run() {
         log::init_context(cfg_dir, Some(supabase_client.clone()));
     }
     // 启动时重放上次云端推送失败的变更（outbox）。未登录（员工账号未登录）时跳过，
-    // 待用户登录后由前端触发一次补推与拉取。
-    if !supabase_client.is_logged_in() {
+    // 待用户登录后由前端触发一次补推与拉取。离线模式下同样跳过（只入队不发送）。
+    app_config::set_offline_mode_enabled(config.offline_mode);
+    if config.offline_mode {
+        eprintln!("离线模式已开启：跳过云端待推送队列重放（关闭离线模式后自动补推）");
+    } else if !supabase_client.is_logged_in() {
         eprintln!("未登录，跳过云端待推送队列重放（登录后自动补推）");
     } else if let Err(error) = outbox::retry_all(&data_path) {
         eprintln!("重放云端待推送变更失败: {}", error);
@@ -212,6 +215,8 @@ pub fn run() {
             backup_mgr::restore_backup,
             records::get_allow_delete,
             records::set_allow_delete,
+            records::get_offline_mode,
+            records::set_offline_mode,
             records::get_die_machine_types,
             records::set_die_machine_types,
             records::get_punch_specs,

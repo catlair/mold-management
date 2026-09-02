@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ViewListIcon, PinIcon, LayersIcon, CartIcon, ChatIcon, ChevronRightIcon, CutIcon, SwapIcon, TemplateIcon, AlignTopIcon } from 'tdesign-icons-vue-next'
 import { useAuthSession } from '../composables/useAuthSession'
@@ -13,10 +13,18 @@ const router = useRouter()
 const { email, loggedIn } = useAuthSession()
 const { syncing } = useSyncing()
 
-const now = new Date()
-const dateText = `${now.getMonth() + 1}月${now.getDate()}日 周${'日一二三四五六'[now.getDay()]}`
+// 日期每分钟刷新：常驻 PWA 跨天/跨日不更新（此前固定在 setup 时刻）
+const now = ref(new Date())
+let clockTimer = 0
+onMounted(() => {
+  clockTimer = window.setInterval(() => (now.value = new Date()), 60_000)
+})
+onBeforeUnmount(() => clearInterval(clockTimer))
+const dateText = computed(
+  () => `${now.value.getMonth() + 1}月${now.value.getDate()}日 周${'日一二三四五六'[now.value.getDay()]}`,
+)
 const greeting = computed(() => {
-  const h = new Date().getHours()
+  const h = now.value.getHours()
   if (h < 6) return '夜深了'
   if (h < 12) return '早上好'
   if (h < 14) return '中午好'

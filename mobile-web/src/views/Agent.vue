@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { SettingIcon, SendIcon, LoadingIcon } from 'tdesign-icons-vue-next'
 import {
@@ -82,6 +82,9 @@ async function send() {
   let acc = ''
   scrollBottom()
 
+  // 离开页面时中止流式请求：否则后台继续跑且回调持续写已卸载组件的 ref
+  const abort = new AbortController()
+  activeStreams.add(abort)
   try {
     const history = messages.value
       .slice(0, -1)
@@ -96,14 +99,16 @@ async function send() {
         last.content = acc
         scrollBottom()
       },
-      undefined,
+      abort.signal,
       '',
     )
     last.content = answer
   } catch (e) {
+    if (abort.signal.aborted) return // 主动中止不算错误
     last.content = `出错了：${e instanceof Error ? e.message : String(e)}`
     console.error('[agent] 对话失败', e)
   } finally {
+    activeStreams.delete(abort)
     sending.value = false
     scrollBottom()
   }
@@ -120,6 +125,13 @@ function onInputKeydown(e: KeyboardEvent) {
   e.preventDefault()
   void send()
 }
+
+// 进行中的流式请求：卸载时全部中止
+const activeStreams = new Set<AbortController>()
+onBeforeUnmount(() => {
+  for (const s of activeStreams) s.abort()
+  activeStreams.clear()
+})
 
 function openCfg() {
   if (config.value) {
