@@ -110,6 +110,9 @@ body {
   font-size: 1rem;
   color: var(--text-primary);
   background: var(--bg);
+  /* 全局状态栏/刘海补偿：壳内 WebView 若处于 edge-to-edge（Android e2e 或 iOS），所有页面统一让出顶部。
+     传统窗口模式下系统已 inset，env 取 0，无副作用。.m-page 不再单独处理，避免双倍。 */
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 /* ---------- 通用工具类 ---------- */
@@ -118,7 +121,7 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   padding-bottom: calc(4.5rem + var(--safe-bottom));
-  padding-top: env(safe-area-inset-top, 0px); /* 适配刘海/状态栏 */
+  /* 顶部补偿由 body 统一处理（env(safe-area-inset-top)），此处不再单独加，避免双倍 */
 }
 
 /* 按钮内旋转加载图标（配合 tdesign-icons 的 LoadingIcon 使用） */

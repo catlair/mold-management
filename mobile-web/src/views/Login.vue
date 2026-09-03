@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { LockOnIcon, LoadingIcon } from 'tdesign-icons-vue-next'
 import { useAuthSession } from '../composables/useAuthSession'
+import { isTauri } from '../utils/isTauri'
+import { reportSyncError } from '../utils/syncError'
 
 const route = useRoute()
 const router = useRouter()
@@ -12,6 +14,55 @@ const { login, skipLogin } = useAuthSession()
 const username = ref('')
 const password = ref('')
 const loading = ref(false)
+// 记住账号密码：勾选后存入 localStorage，热更/重开自动回填，无需每次手输。
+// 密码仅做 base64 混淆（个人设备内部工具；明文入库有风险，这里非安全边界）。
+const remember = ref(false)
+const REMEMBER_KEY = 'mold:login_remember'
+
+function loadRemembered() {
+  try {
+    const raw = localStorage.getItem(REMEMBER_KEY)
+    if (!raw) return
+    const o = JSON.parse(raw) as { u?: unknown; p?: unknown; remember?: unknown }
+    if (o?.remember) {
+      if (typeof o.u === 'string') username.value = o.u
+      if (typeof o.p === 'string') {
+        try {
+          password.value = atob(o.p)
+        } catch {
+          /* 旧格式/损坏忽略 */
+        }
+      }
+      remember.value = true
+    }
+  } catch {
+    /* 读取失败不阻塞 */
+  }
+}
+
+function persistRemembered() {
+  try {
+    if (remember.value && username.value.trim() && password.value) {
+      localStorage.setItem(
+        REMEMBER_KEY,
+        JSON.stringify({
+          u: username.value.trim(),
+          p: btoa(password.value),
+          remember: true,
+        }),
+      )
+    } else {
+      localStorage.removeItem(REMEMBER_KEY)
+    }
+  } catch {
+    /* 写入失败忽略 */
+  }
+}
+
+// 真实版本：构建版本恒定；壳内再取热更运行版本/来源，避免「不知道跑的是哪个包」。
+const buildVersion = __APP_VERSION__
+const runningVersion = ref('')
+const runningSource = ref('')
 
 async function onSubmit() {
   if (loading.value) return // 防止连点/回车重复提交
@@ -19,11 +70,13 @@ async function onSubmit() {
     MessagePlugin.warning('请输入账号和密码')
     return
   }
+  // 无论登录成败都先记住输入的账号密码：登录失败（如网络原因）下次也能直接重试，不用重输
+  persistRemembered()
   loading.value = true
   const err = await login(username.value.trim(), password.value)
   loading.value = false
   if (err) {
-    MessagePlugin.error(err)
+    reportSyncError(new Error(err), '登录失败')
     return
   }
   MessagePlugin.success('登录成功')
@@ -37,6 +90,7 @@ function onSkip() {
 
 // 链接带 ?u=账号&p=密码 时自动登录（供扫码/收藏直达），成功后清掉地址栏明文参数。
 onMounted(async () => {
+  loadRemembered()
   const u = String(route.query.u ?? '').trim()
   const p = String(route.query.p ?? '')
   if (!u || !p || loading.value) return
@@ -49,8 +103,22 @@ onMounted(async () => {
     MessagePlugin.error(`自动登录失败：${err}`)
     return
   }
+  persistRemembered()
   MessagePlugin.success('登录成功')
   router.replace('/home')
+})
+
+// 壳内展示真实运行包版本（热更 OTA / 内置），便于排查「到底跑的是哪个」。
+onMounted(async () => {
+  if (!isTauri()) return
+  try {
+    const { currentBundle } = await import('tauri-plugin-hot-update-api')
+    const b = await currentBundle()
+    runningVersion.value = b.version
+    runningSource.value = b.source === 'ota' ? '热更' : '内置'
+  } catch {
+    /* 非壳或插件不可用：仅显示构建版本 */
+  }
 })
 </script>
 
@@ -82,6 +150,10 @@ onMounted(async () => {
         />
       </label>
 
+      <div class="login__remember">
+        <t-checkbox v-model="remember" @change="persistRemembered">记住账号和密码</t-checkbox>
+      </div>
+
       <button class="login__submit" :disabled="loading" @click="onSubmit">
         <LoadingIcon v-if="loading" class="spin" />
         {{ loading ? '登录中…' : '登 录' }}
@@ -89,7 +161,9 @@ onMounted(async () => {
       <button class="login__skip" @click="onSkip">先不登录，仅查看本地数据</button>
     </div>
 
-    <p class="login__version">模具管理 · 移动端 v0.1.0</p>
+    <p class="login__version">
+      模具管理 · 移动端 v{{ buildVersion }}<template v-if="runningVersion"> · 运行 v{{ runningVersion }}（{{ runningSource }}）</template>
+    </p>
   </div>
 </template>
 
@@ -159,6 +233,12 @@ onMounted(async () => {
   font-size: 1rem;
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.login__remember {
+  align-self: flex-start;
+  margin-top: -0.35rem;
+  font-size: 0.95rem;
 }
 
 .login__submit {

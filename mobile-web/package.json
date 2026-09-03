@@ -1,17 +1,26 @@
 {
   "name": "mold-mobile-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.15",
   "type": "module",
   "scripts": {
     "dev": "vite --mode web",
     "build": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build --mode web",
-    "preview": "vite preview"
+    "build:tauri": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build --mode tauri",
+    "preview": "npm run build && wrangler dev",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",
+    "@tauri-apps/plugin-opener": "^2.5.5",
     "exceljs": "^4.4.0",
     "pdfjs-dist": "^4.10.38",
+    "tauri-plugin-hot-update-api": "^0.1.0",
     "tdesign-icons-vue-next": "^0.4.9",
     "tdesign-vue-next": "^1.20.6",
     "vite-plugin-wasm": "^3.6.0",
@@ -19,6 +28,8 @@
     "vue-router": "^5.1.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.54.3",
+    "@tauri-apps/cli": "^2.9.0",
     "@types/node": "^24.13.2",
     "@vitejs/plugin-vue": "^6.0.7",
     "@vue/tsconfig": "^0.9.1",
@@ -26,6 +37,7 @@
     "vite": "^8.1.0",
     "vite-plugin-pwa": "^1.3.0",
     "vite-plugin-static-copy": "^4.1.1",
-    "vue-tsc": "^3.3.5"
+    "vue-tsc": "^3.3.5",
+    "wrangler": "^4.128.0"
   }
 }

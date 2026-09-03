@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon, RollbackIcon, ClearIcon } from 'tdesign-icons-vue-next'
 import { useTheme } from '../composables/useTheme'
 import { useFontScale } from '../composables/useFontScale'
 import { useAuthSession } from '../composables/useAuthSession'
+import { isTauri } from '../utils/isTauri'
+import { checkAndApplyHotUpdate } from '../utils/hotUpdate'
+import { fetchRemoteUpdate, isNewerVersion, downloadUpdate } from '../utils/appUpdate'
+import { reportSyncError } from '../utils/syncError'
 import { webSyncFromSupabase } from '../api/sync'
 import { listSyncBackups, restoreSyncBackup } from '../api/cache'
 
@@ -13,6 +17,24 @@ const router = useRouter()
 const { themeMode, setTheme } = useTheme()
 const { fontScale, setFontScale } = useFontScale()
 const { email, loggedIn, logout } = useAuthSession()
+// 是否运行在 Tauri 壳内：Service Worker 相关功能仅存在于 Web PWA
+const inTauri = isTauri()
+// 构建期注入的版本号（declare const 全局常量在模板作用域不可达，桥接为局部变量）
+const appVersion = __APP_VERSION__
+// 壳内运行包版本（热更来源），用于「检查更新」结果展示与版本卡。
+const runningVersion = ref('')
+const runningSource = ref('')
+onMounted(async () => {
+  if (!isTauri) return
+  try {
+    const { currentBundle } = await import('tauri-plugin-hot-update-api')
+    const b = await currentBundle()
+    runningVersion.value = b.version
+    runningSource.value = b.source === 'ota' ? '热更' : '内置'
+  } catch {
+    /* 非壳或插件不可用 */
+  }
+})
 
 const syncing = ref(false)
 const restoring = ref(false)
@@ -50,7 +72,7 @@ async function onSync() {
     await webSyncFromSupabase({ force: true })
     MessagePlugin.success('同步完成')
   } catch (e) {
-    MessagePlugin.error(e instanceof Error ? e.message : '同步失败')
+    reportSyncError(e)
   } finally {
     syncing.value = false
   }
@@ -122,12 +144,66 @@ async function onForceReload() {
   })
 }
 
-function onUpdateCheck() {
-  MessagePlugin.info('当前已是最新版本')
+async function onUpdateCheck() {
+  if (!inTauri) {
+    // Web PWA 由 Service Worker autoUpdate 自动更新，无需人工检查
+    MessagePlugin.info('当前已是最新版本')
+    return
+  }
+  // 壳内：检查更新 = ① 前端 OTA 热更包（插件校验签名/哈希，staged 后下次冷启动生效）
+  //        ② 完整版 APK（manifest 取自 mold-updates/tauri-mobile.json，无更新则在 App 内给下载链接）
+  const checking = await MessagePlugin.loading('正在检查更新…')
+  let outcome: Awaited<ReturnType<typeof checkAndApplyHotUpdate>>
+  try {
+    outcome = await checkAndApplyHotUpdate()
+  } catch (e) {
+    checking.close()
+    MessagePlugin.error(`检查更新失败：${e instanceof Error ? e.message : String(e)}`)
+    return
+  }
+  checking.close()
+  if (outcome.status === 'staged') {
+    MessagePlugin.success(`新版本${outcome.version ? ` v${outcome.version}` : ''}已下载，完全退出 App 后重新打开生效`)
+    return
+  }
+  // 完整版（APK）通道：热更无新包/已暂存后，若发布了更高的完整版则弹下载链接
+  const current = runningVersion.value || appVersion
+  let remote: Awaited<ReturnType<typeof fetchRemoteUpdate>> = null
+  try {
+    remote = await fetchRemoteUpdate()
+  } catch {
+    // 清单拉取失败（弱网等）：不阻塞下面的 OTA 结果提示
+  }
+  if (remote && current && isNewerVersion(remote.version, current)) {
+    const dialog = DialogPlugin.confirm({
+      header: '发现完整版更新',
+      body: `检测到新安装包 v${remote.version}（当前 v${current}）。${remote.notes ? `更新说明：${remote.notes}。` : ''}安装包链接：${remote.apkUrl}`,
+      confirmBtn: { content: `下载 v${remote.version}`, theme: 'primary' },
+      cancelBtn: '暂不',
+      onConfirm: async () => {
+        try {
+          await downloadUpdate(remote)
+          MessagePlugin.success('已打开下载页，请到浏览器/通知栏查看下载进度')
+        } catch {
+          MessagePlugin.warning('打开浏览器失败，请复制链接下载')
+        }
+        dialog.destroy()
+      },
+      onClose: () => dialog.destroy(),
+    })
+    return
+  }
+  // 两端（OTA + 完整版）都无更新
+  if (outcome.status === 'upToDate' || outcome.status === 'alreadyStaged') {
+    MessagePlugin.info(`已是最新（运行 v${runningVersion.value || appVersion}）`)
+  } else {
+    MessagePlugin.warning(`暂无可用更新（${outcome.status}）`)
+  }
 }
 
 function onAbout() {
-  MessagePlugin.info('模具管理 移动端 v0.1.0')
+  const run = runningVersion.value ? `（运行 v${runningVersion.value} ${runningSource.value}）` : ''
+  MessagePlugin.info(`模具管理 移动端 v${appVersion}${run}`)
 }
 
 function onProfileClick() {
@@ -217,9 +293,10 @@ async function onLogout() {
       <button class="more__item" @click="onUpdateCheck">
         <DocumentUpdateIcon class="more__item-icon" />
         <span class="more__item-label">检查更新</span>
-        <span class="more__item-hint">v0.1.0</span>
+        <span class="more__item-hint">{{ runningVersion ? '运行 v' + runningVersion + (runningSource ? '（' + runningSource + '）' : '') : 'v' + appVersion }}</span>
       </button>
-      <button class="more__item" @click="onForceReload">
+      <!-- 强制刷新清理的是 Service Worker 与 Cache Storage，仅 Web PWA 存在该机制，壳内隐藏 -->
+      <button v-if="!inTauri" class="more__item" @click="onForceReload">
         <ClearIcon class="more__item-icon" />
         <span class="more__item-label">强制刷新</span>
         <span class="more__item-hint">清除页面缓存并重载</span>
@@ -238,7 +315,7 @@ async function onLogout() {
       </button>
     </section>
 
-    <p class="more__version">模具管理 · 移动端 v0.1.0</p>
+    <p class="more__version">模具管理 · 移动端 v{{ appVersion }}</p>
   </div>
 </template>
 

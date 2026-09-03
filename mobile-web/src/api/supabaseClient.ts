@@ -2,6 +2,7 @@
 // 仅用 anon/publishable key + 员工账号登录（authenticated 角色受 RLS 约束），
 // 不内置账号密码。会话自动持久化到 localStorage。
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { reportDiagnostics } from '../utils/diagReport'
 
 // 构建期注入：vite 以 --mode web 构建时从 .env.web 读取（.env.web 不进 git，
 // 模板见 .env.web.example；部署用 scripts/deploy-mobile-web.ps1）。
@@ -58,8 +59,47 @@ export async function webLogin(username: string, password: string): Promise<stri
     // 登录后的云端同步由 useAuthSession.login 触发（首轮无水位自动全量覆盖旧数据）。
     return error ? error.message : null
   } catch (e) {
-    return e instanceof Error ? e.message : String(e)
+    return await describeLoginFailure(e)
   }
+}
+
+/**
+ * 网络层登录失败的诊断信息：拼接「实际请求的服务器 + 当前页面 origin + 直连探针」，
+ * 用于区分「还在连旧的 supabase.co（构建/缓存陈旧）」vs「连代理被 CORS/网络拦截」。
+ */
+async function describeLoginFailure(e: unknown): Promise<string> {
+  const err = e instanceof Error ? e : new Error(String(e))
+  const base = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || ''
+  const origin = typeof window !== 'undefined' ? window.location.origin : '?'
+  // 直连探针：不带复杂头、不打鉴权，只验证「这个 WebView 能否够到 /auth/v1/health」
+  let probe = ''
+  try {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 8000)
+    const resp = await fetch(`${base}/auth/v1/health`, {
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      signal: ctrl.signal,
+    })
+    clearTimeout(timer)
+    probe = `直连探针 HTTP ${resp.status}`
+  } catch (pe) {
+    probe = `直连探针失败：${pe instanceof Error ? pe.message : String(pe)}`
+  }
+  const status = (e as { status?: unknown }).status
+  const parts = [
+    `错误：${err.message}`,
+    `请求服务器：${base || '（未注入，构建缺 .env）'}`,
+    `页面来源：${origin}`,
+    probe,
+  ]
+  if (status != null) parts.push(`HTTP ${String(status)}`)
+  const joined = parts.join('｜')
+  try {
+    reportDiagnostics('login', joined)
+  } catch {
+    /* 忽略 */
+  }
+  return joined
 }
 
 /** 获取当前会话（未登录返回 logged_in=false）。 */

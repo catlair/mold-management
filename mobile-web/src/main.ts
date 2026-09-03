@@ -7,6 +7,7 @@ import router from './router'
 import { initializeTheme } from './composables/useTheme'
 import { initializeFontScale } from './composables/useFontScale'
 import { initWebAutoBackup } from './api/autoBackup'
+import { isTauri } from './utils/isTauri'
 
 // 在应用挂载前同步主题与字号档位，避免启动闪烁 / 字号突变。
 initializeTheme()
@@ -33,3 +34,11 @@ router.isReady().then(() => {
 
 // 启动 Web 自动备份：监听首轮同步完成事件做启动快照 + 按配置间隔定时快照。
 initWebAutoBackup()
+
+// App 壳内：前端热更初始化（声明 bundle 健康 + 静默检查下载，见 utils/hotUpdate.ts）。
+// Web PWA 走 Service Worker autoUpdate，无需此流程。
+if (isTauri()) {
+  import('./utils/hotUpdate')
+    .then(({ setupHotUpdate }) => setupHotUpdate())
+    .catch(() => {})
+}

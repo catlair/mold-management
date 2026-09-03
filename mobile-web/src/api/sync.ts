@@ -19,6 +19,18 @@ const WATERMARK_PREFIX = 'last_sync_at:'
 const EPOCH = '1970-01-01T00:00:00.000Z'
 const MAX_RETRY = 3
 
+// 云端无 `id` 列的整表同步表（schema.sql 中主键为各自 camelCase 列名，如 "punchId" text primary key）：
+// 不能走 id 排序/水位增量/id 对账（order by id / select id 会报 42703 column does not exist），
+// 一律全量拉取 + 按各自主键列分页 + 整表替换本地，且不推进水位（避免误入增量路径）。
+const IDLESS_SORT_COL: Record<string, string> = {
+  punch_stock: 'punchId',
+  die_stock: 'dieId',
+  belt_stock: 'beltId',
+  main_mold_stock: 'mainMoldId',
+  scissor_stock: 'scissorId',
+  upper_punch_stock: 'upperPunchId',
+}
+
 /** C-5：进行中的同步 Promise，并发触发共享，避免重复执行与「同步 0 条」误报。 */
 let syncPromise: Promise<WebSyncResult> | null = null
 
@@ -82,14 +94,23 @@ const PAGE_SIZE = 1000
 const PAGE_HARD_LIMIT = 200_000
 
 /** 分页拉取整表/增量数据。必须带稳定排序，否则 PostgREST 无序分页会丢行/重复行。 */
-async function fetchPagedRows(en: string, full: boolean, watermark: string | null): Promise<unknown[]> {
+async function fetchPagedRows(
+  en: string,
+  full: boolean,
+  watermark: string | null,
+  sortCol = 'id',
+): Promise<unknown[]> {
   const all: unknown[] = []
   for (let from = 0; from < PAGE_HARD_LIMIT; from += PAGE_SIZE) {
     let q = getSupabase().from(en).select('*')
-    if (!full) q = q.gte('updated_at', watermark as string).order('updated_at').order('id')
-    else q = q.order('id')
+    if (!full) q = q.gte('updated_at', watermark as string).order('updated_at').order(sortCol)
+    else q = q.order(sortCol)
     const { data, error } = await q.range(from, from + PAGE_SIZE - 1)
-    if (error) throw error
+    if (error) {
+      const m = (error as { message?: string }).message || JSON.stringify(error)
+      const code = (error as { code?: string }).code
+      throw new Error(`[${en}] 云端拉取失败: ${m}${code ? ' [' + code + ']' : ''}`)
+    }
     if (data?.length) all.push(...data)
     if (!data || data.length < PAGE_SIZE) break
   }
@@ -126,16 +147,20 @@ async function assertLoggedIn(): Promise<void> {
 }
 
 async function pullTable(cn: string, en: string, force: boolean): Promise<PullResult> {
-  const watermark = readWatermark(en)
-  const full = force || !watermark
+  // 库存汇总等无 id 表：恒全量整表替换（主键为各自 Id 列），不读/写水位，不做增量与 id 对账
+  const sortCol = IDLESS_SORT_COL[en] ?? 'id'
+  const alwaysFull = sortCol !== 'id'
+  const watermark = alwaysFull ? null : readWatermark(en)
+  const full = alwaysFull || force || !watermark
   // 增量模式对账（云端已删除的行不会出现在增量拉取中）与主拉取并行，省一半往返；
   // 对账 id 全量分页拉取（P0：此前单请求默认截断 1000 行会把真实数据误当孤儿删除）
   const idQuery = full ? null : fetchPagedIds(en)
   // 主拉取分页：单请求默认截断 1000 行，截断结果整表替换/水位推进都会永久漏数据
-  const rows = toRows(await fetchPagedRows(en, full, watermark))
+  const rows = toRows(await fetchPagedRows(en, full, watermark, sortCol))
   if (full) {
     await setTableRows(cn, rows)
-    return { count: rows.length, full: true, watermark: maxUpdatedAt(rows) }
+    // 无 id 表不推进水位：下轮仍走全量，避免以 id 为锚的增量路径误处理
+    return { count: rows.length, full: true, watermark: alwaysFull ? null : maxUpdatedAt(rows) }
   }
   if (rows.length > 0) {
     await upsertTableRows(cn, rows)
@@ -253,28 +278,53 @@ async function runSyncRound(
           // 批内并行拉取（每批 6 表）：30+ 张表逐张串行在移动网络下整轮要 60+ 次往返，
           // 批量并行可把整轮时间压缩到接近 RTT×批数；失败整轮重试的语义不变。
           const BATCH = 6
+          const failedTables: { cn: string; msg: string }[] = []
           for (let i = 0; i < entries.length; i += BATCH) {
             const batch = entries.slice(i, i + BATCH)
             for (const [cn] of batch) onProgress?.(`正在同步「${cn}」…`)
-            const results = await Promise.all(
-              batch.map(async ([cn, en]) => ({ cn, en, r: await pullTable(cn, en, force) })),
-            )
-            for (const { cn, en, r } of results) {
-              tableCounts[cn] = r.count
-              total += r.count
-              if (r.full) {
+            const results = (await Promise.all(
+              batch.map(async ([cn, en]) => {
+                try {
+                  return { cn, en, r: await pullTable(cn, en, force) }
+                } catch (e) {
+                  const msg =
+                    e && (e as { message?: string }).message
+                      ? (e as { message?: string }).message!
+                      : String(e)
+                  return { cn, en, err: msg }
+                }
+              }),
+            )) as Array<{ cn: string; en: string; r?: PullResult; err?: string }>
+            for (const item of results) {
+              if (item.err != null) {
+                failedTables.push({ cn: item.cn, msg: item.err })
+                continue
+              }
+              const { cn, en, r } = item
+              tableCounts[cn] = r!.count
+              total += r!.count
+              if (r!.full) {
                 fullTables++
                 fullTablesSet.add(en)
               } else {
                 incrementalTables++
               }
-              if (r.watermark) watermarks[en] = r.watermark
+              if (r!.watermark) watermarks[en] = r!.watermark
             }
           }
           // 整轮成功后统一推进水位，避免中途失败重试时漏拉。
           // C-3：增量表仅允许水位前进；整体 force / 首轮全量表允许重置为当前实际值。
+          // 仅对「成功拉取的表」推进水位；失败表不推进，下次可重试补齐。
           for (const [en, wm] of Object.entries(watermarks)) {
             writeWatermark(en, wm, force || fullTablesSet.has(en))
+          }
+          if (failedTables.length > 0) {
+            const summary = failedTables.map((f) => `${f.cn}: ${f.msg}`).join('；')
+            lastError = new Error(
+              `部分表同步失败（${failedTables.length}/${entries.length}）：${summary}`,
+            )
+            // 仍有失败表：进入外层重试（重新拉取全部表；成功表走增量更快），不 advance 整轮结果。
+            continue
           }
           result = { total, fullTables, incrementalTables, tableCounts }
           lastError = null
@@ -287,9 +337,11 @@ async function runSyncRound(
         }
       }
       if (lastError) {
+        // 原始错误透传到广播与上层：通用文案无法定位环境性问题（壳内 WebView 网络栈差异等）
+        const reason = lastError instanceof Error ? lastError.message : String(lastError)
         window.dispatchEvent(
           new CustomEvent('mold:sync-status', {
-            detail: { status: 'error', message: '从云端同步失败，请检查网络后重试' },
+            detail: { status: 'error', message: `从云端同步失败：${reason}` },
           }),
         )
         throw lastError

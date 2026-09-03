@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { webGetSession, webLogin, webLogout } from '../api/supabaseClient'
 import { webSyncFromSupabase } from '../api/sync'
+import { reportSyncError } from '../utils/syncError'
 
 // 全局登录会话状态（模块级单例，所有页面共享）：
 // 未登录时本地持库照常使用（离线只读），仅云端同步受限。
@@ -57,7 +58,7 @@ export function useAuthSession() {
     if (loggedIn.value) {
       // 离线时跳过自动同步（避免三轮重试空转），联网后的轮次会正常拉取
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        webSyncFromSupabase().catch(() => {})
+        webSyncFromSupabase().catch((e) => reportSyncError(e))
       }
     }
   }
@@ -82,7 +83,7 @@ export function useAuthSession() {
       email.value = session.email
       // 登录成功后触发从云端同步（fire-and-forget，sync-bar 展示进度）；离线时跳过
       if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-        webSyncFromSupabase().catch(() => {})
+        webSyncFromSupabase().catch((e) => reportSyncError(e))
       }
       return null
     } catch (error) {
