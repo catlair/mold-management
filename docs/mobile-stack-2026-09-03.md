@@ -10,11 +10,11 @@
 |---|---|---|---|
 | 移动 Web 端 | `mobile-web/` | Vue 3 + TDesign，`vite --mode web` | PWA @ https://cy.thefish.icu（离线 IndexedDB + Service Worker） |
 | 移动 App（Android） | `mobile-web/src-tauri/` | Tauri 2（Rust + Android WebView），前端同 `mobile-web`（`--mode tauri`） | APK：`cy.thefish.icu/updates/mold-management-tauri-arm64-<v>.apk` |
-| 边缘 Worker | `mold_mobile/`（仅部署文件） | Cloudflare Worker `cymy-lsgl` | 见下（目录已非 Flutter 工程） |
+| 边缘 Worker | `mobile-web/worker/` | Cloudflare Worker `cymy-lsgl` | 承载 cy.thefish.icu（见下） |
 
-> 说明：`mold_mobile/` 目录名沿用旧称，现只包含 Worker 部署文件（`worker.js`/`wrangler.toml`/`cf/`），
-> 静态资源绑定 `mobile-web/dist`。`cy.thefish.icu` 由该 Worker 提供：`/api/supabase/*` 反代、
-> `/updates/*` 更新文件、`/att/*` 附件鉴权读取、静态资源+SPA。
+> 说明：Worker 部署文件统一放在 `mobile-web/worker/`（与前端、Tauri 壳同在一个 mobile-web 工程内，无独立移动目录）。
+> 部署内容：`worker.js`（主 Worker）、`wrangler.toml`（name=cymy-lsgl，静态资源绑定 `../dist`）、`cf/`（附属代理）。
+> `cy.thefish.icu` 由该 Worker 提供：`/api/supabase/*` 反代、`/updates/*` 更新文件、`/att/*` 附件鉴权读取、静态资源+SPA。
 
 ## 统一云端链路（重要）
 
@@ -48,6 +48,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-mobile-tauri.ps1
 ### Web PWA + Worker（cy.thefish.icu）
 
 ```powershell
+# 构建前端（mobile-web，mode web）→ 在 mobile-web/worker 执行 wrangler deploy
 powershell -ExecutionPolicy Bypass -File scripts/deploy-mobile-web.ps1
 ```
 

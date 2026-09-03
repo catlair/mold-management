@@ -36,8 +36,8 @@
 ```
 ├── src/               # 桌面端（Tauri）前端 + 桌面 Web 端（Vue 3，浏览器分支）
 ├── src-tauri/         # 桌面端（Tauri）后端（Rust）
-├── mobile-web/        # 移动 Web 端（Vue PWA）+ 移动 App 前端；src-tauri/ 为 Tauri Android 壳
-├── mold_mobile/       # 仅 Cloudflare Worker 部署文件（worker.js/wrangler.toml），非 Flutter 工程
+├── mobile-web/        # 移动 Web 端（Vue PWA）+ 移动 App 前端；src-tauri/ = Tauri Android 壳；
+│                      #   worker/ = Cloudflare Worker 部署（worker.js/wrangler.toml）
 ├── supabase/          # 云端 schema 与迁移脚本
 ├── scripts/           # 构建、迁移、管理脚本（含部署/发版脚本）
 ├── docs/              # 架构与功能文档（移动端权威见 docs/mobile-stack-2026-09-03.md）

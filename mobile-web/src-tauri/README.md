@@ -54,8 +54,8 @@ iOS 需在 macOS 上执行 `npx tauri ios init` / `npx tauri ios build`（本仓
 ## 本机踩坑备忘
 
 - `services.gradle.org` 不可直连：`gen/android/gradle/wrapper/gradle-wrapper.properties`
-  已改为腾讯镜像（`mirrors.cloud.tencent.com/gradle/...`），与 `mold_mobile/android` 一致，
-  可复用 `~/.gradle/wrapper/dists` 中已下载的 Gradle 8.14.3 缓存。
-- 生成的 Android 工程使用 AGP 8.11.0，与 Flutter 工程相同，Maven 依赖命中本地 Gradle 缓存。
+  已改为腾讯镜像（`mirrors.cloud.tencent.com/gradle/...`），可复用 `~/.gradle/wrapper/dists`
+  中已下载的 Gradle 8.14.3 缓存。
+- 生成的 Android 工程使用 AGP 8.11.0，Maven 依赖命中本地 Gradle 缓存。
 - release 构建未配置正式签名时产出 `-unsigned.apk`；正式发布需在
   `gen/android` 配置 `keystore.properties`（已在 .gitignore 中）。

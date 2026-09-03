@@ -11,7 +11,7 @@ compatibility_date = "2025-08-17"
 #   版本更替后旧页面会把 HTML 当 JS 执行并 immutable 长缓存 → 白屏且无法自愈。
 # 注意：本环境 zone 开启了 Automatic Compression，CF 会剥离 Worker 设置的 Content-Encoding。
 # /updates/* 更新文件反代在 worker.js 中处理（移动端 mobile.json / 桌面 update.json / APK）。
-assets = { directory = "../mobile-web/dist", binding = "ASSETS", not_found_handling = "none", run_worker_first = true }
+assets = { directory = "../dist", binding = "ASSETS", not_found_handling = "none", run_worker_first = true }
 
 # 绑定已接入 Cloudflare 的自定义域名（CF 自动加 DNS 记录 + 签发 SSL 证书）。
 routes = [{ pattern = "cy.thefish.icu", custom_domain = true }]

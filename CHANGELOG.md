@@ -15,7 +15,7 @@
 - **失败可复制 + 自动上报**：登录/同步失败弹框可一键复制，并自动写入云端 `app_diagnostics` 表（匿名写、服务端读），排障无需人工转发
 - **记住账号密码**：点登录即保存，更新/重开自动回填
 - **App 内完整版更新**：「我的 → 检查更新」可直接发现并下载新 APK（复用 tauri-mobile.json 清单）
-- **Flutter 移动端退役**：移除 `mold_mobile/` Flutter 源码，目录仅保留 Cloudflare Worker 部署文件
+- **Flutter 移动端退役**：移除 `mold_mobile/` Flutter 源码并删除该目录；Cloudflare Worker 部署文件并入 `mobile-web/worker/`（单一移动 Web 目录）
 
 ### Web 端
 - 沿用移动端同一套同步修复与错误上报（cy.thefish.icu / 移动 Web PWA）

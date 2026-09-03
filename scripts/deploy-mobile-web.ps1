@@ -1,7 +1,7 @@
 ﻿# 移动端 Web（mobile-web/，Vue + TDesign）部署脚本。
 #
 # 架构（实际线上形态，cy.thefish.icu）：
-#   单个 Cloudflare Worker（mold_mobile/wrangler.toml，name = cymy-lsgl）承载全部流量：
+#   单个 Cloudflare Worker（mobile-web/worker/wrangler.toml，name = cymy-lsgl）承载全部流量：
 #     - Worker 静态资源绑定 mobile-web/dist（run_worker_first = true，SPA 路由与缓存头由 worker.js 处理）
 #     - Worker 内处理 /updates/* 反代（Supabase Storage：mobile.json / update.json / APK）
 #     - custom_domain = cy.thefish.icu（SSL 证书由 CF 自动签发）
@@ -15,7 +15,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $mobileWeb = Join-Path $root "mobile-web"
-$moldMobile = Join-Path $root "mold_mobile"
+$workerDir = Join-Path $mobileWeb "worker"
 
 if (-not (Test-Path $mobileWeb)) {
   Write-Error "未找到 mobile-web/ 目录，请确认分支 feat/mobile-web-vue"
@@ -31,9 +31,9 @@ if ($LASTEXITCODE -ne 0) { Write-Error "build 失败"; exit 1 }
 $distDir = Join-Path $mobileWeb "dist"
 if (-not (Test-Path $distDir)) { Write-Error "未找到构建产物 $distDir"; exit 1 }
 
-# 2. 部署 Worker（静态资源 + 自定义域 cy.thefish.icu + /updates/* 反代，见 wrangler.toml）
+# 2. 部署 Worker（静态资源 + 自定义域 cy.thefish.icu + /updates/* 反代，见 worker/wrangler.toml）
 Write-Output "[deploy-mobile-web] 部署 Worker（cymy-lsgl → cy.thefish.icu）..."
-Set-Location $moldMobile
+Set-Location $workerDir
 npx wrangler deploy
 if ($LASTEXITCODE -ne 0) {
   Write-Error "wrangler deploy 失败（请先 npx wrangler login）"

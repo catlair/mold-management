@@ -44,23 +44,9 @@ quick-run/
 gen/
 src-tauri/src-tauri/
 
-# Flutter / 移动端构建产物与日志
-mold_mobile/build/
-mold_mobile/.dart_tool/
-mold_mobile/.flutter-plugins-dependencies
-mold_mobile/.idea/
-# 移动端构建日志（build*.txt），不提交也不应留在本地
-mold_mobile/build*.txt
-mold_mobile/*_err.txt
-mold_mobile/*.iml
-mold_mobile/android/build/
-mold_mobile/android/.gradle/
-mold_mobile/android/local.properties
-mold_mobile/android/gradle/wrapper/gradle-wrapper.jar
-mold_mobile/android/gradlew
-mold_mobile/android/gradlew.bat
-mold_mobile/android/*.iml
-mold_mobile/android/app/src/main/java/
+# Cloudflare Worker（mobile-web/worker）本地缓存与产物
+mobile-web/worker/.wrangler/
+mobile-web/worker/cf/**/.wrangler/
 
 # APK 构建工具目录
 tool/
@@ -84,18 +70,12 @@ generated-images/
 _tmp_*
 **/_tmp_*
 
-# Flutter Web / Cloudflare 构建缓存
-mold_mobile/.wrangler/
-
 # PC Web 化：本地工具 / 构建产物 / 临时错误 / agent 计划
 .tools/
 build.err
 core/target/
 core/pkg/
 .codebuddy/plans/
-  
-# 退役的 Flutter Web 产物（2026-08-30 review 清理）
-mold_mobile/web/
 # TS 增量编译缓存
 *.tsbuildinfo
 # CodeBuddy 本地个人配置

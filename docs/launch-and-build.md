@@ -194,8 +194,8 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-hot-update.ps1 -Version
 
 ## 5. 移动 Web 端（Vue PWA + Cloudflare Workers）
 
-移动 Web 端是 `mobile-web/`（Vue3 + TDesign），构建后由 Cloudflare Worker（`mold_mobile/`，name=cymy-lsgl）托管，
-静态资源绑定 `mobile-web/dist`，访问地址 **https://cy.thefish.icu**。
+移动 Web 端是 `mobile-web/`（Vue3 + TDesign），构建后由 Cloudflare Worker（`mobile-web/worker/`，name=cymy-lsgl）托管，
+静态资源绑定 `mobile-web/dist`（wrangler.toml 的 `../dist`），访问地址 **https://cy.thefish.icu**。
 鉴权：publishable key + Supabase Auth 登录（`authenticated` 角色，受 RLS 约束，策略见 `supabase/rls_security.sql`）。
 云端请求统一走同源反代 `/api/supabase/*`（不直连 supabase.co）。
 
@@ -214,7 +214,7 @@ npm run build        # 产物 mobile-web/dist
 ```
 
 - 缓存：Vite 带哈希资源 immutable 长缓存；index.html no-cache；Service Worker（PWA）autoUpdate 自动更新。
-- Worker 职责（`mold_mobile/worker.js`）：`/updates/*` 更新文件反代、`/api/supabase/*` Supabase API 反代、
+- Worker 职责（`mobile-web/worker/worker.js`）：`/updates/*` 更新文件反代、`/api/supabase/*` Supabase API 反代、
   `/att/*` 附件鉴权读取、静态资源 + SPA 回退（历史 Flutter PWA 破冰逻辑已随退役移除）。
 
 ### PWA 改动后的自检顺序

@@ -1,4 +1,4 @@
-// llm-proxy: Supabase Edge Function 版 LLM CORS 中继（与 mold_mobile/cf/llm_proxy/worker.js 同逻辑）。
+// llm-proxy: Supabase Edge Function 版 LLM CORS 中继（与 mobile-web/worker/cf/llm_proxy/worker.js 同逻辑）。
 //
 // 为什么有第二份：OpenCode Zen 免费档按来源 IP 限流，Cloudflare Worker 的共享出口 IP
 // 被打满（FreeUsageLimitError），免费无 Key 请求经 CF 出去基本必被限。

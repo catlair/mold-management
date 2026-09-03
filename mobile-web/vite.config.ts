@@ -71,7 +71,7 @@ export default defineConfig(({ mode }) => {
       watch: {
         // 忽略其他项目的目录（Flutter 产物 / Rust target 等）；注意不能忽略本应用 src/，
         // 否则开发时改代码不会触发 HMR / 热更新。src-tauri 变更经 tauri dev 自行重建。
-        ignored: ['**/mold_mobile/**', '**/pc-web/**', '**/build/**', '**/target/**', '**/target-*/**', '**/node_modules/**', '**/dist/**'],
+        ignored: ['**/pc-web/**', '**/build/**', '**/target/**', '**/target-*/**', '**/node_modules/**', '**/dist/**'],
       },
     },
     cacheDir: 'node_modules/.vite-runtime',
