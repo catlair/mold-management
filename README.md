@@ -7,10 +7,12 @@
 | 端 | 技术 |
 |---|---|
 | 桌面端 | Tauri 2（Rust）+ Vue 3 + TypeScript + TDesign |
-| 移动端 | Flutter（Dart），Android APK |
-| 移动 Web 端 | Vue3 + TDesign 移动 Web PWA（cy.thefish.icu，离线优先） |
+| 移动 App（Android） | Tauri 2 壳 + Vue3 移动 Web 前端（`mobile-web/src-tauri`） |
+| 移动 Web 端 | Vue3 + TDesign 移动 Web PWA（`mobile-web`，cy.thefish.icu，离线优先） |
 | 桌面 Web 端 | Vue 3 + Supabase 直连 + Rust WASM 核心计算（cyweb.thefish.icu） |
-| 云端 | Supabase（PostgreSQL + PostgREST），本地 SQLite 副本（桌面端/移动端）+ IndexedDB 持库（两端 Web） |
+| 云端 | Supabase（PostgreSQL + PostgREST），本地 SQLite 副本（桌面端）+ IndexedDB 持库（Web/移动端） |
+
+> 历史：Flutter 移动端（APK/PWA）已于 2026-09-03 退役，详见 `docs/mobile-stack-2026-09-03.md`。
 
 ## 架构总览
 
@@ -19,24 +21,26 @@
   业务表 + updated_at 触发器（增量同步基石）
    ┌──────────┬──────────┬──────────┬──────────┐
    │          │          │          │          │
- 桌面端 Tauri 移动端    移动 Web 端  桌面 Web 端
- SQLite 副本 SQLite 副本 PWA(IndexedDB) Vue(IndexedDB)
- WebDAV 快照  本地备份   ServiceWorker  CF Pages
+ 桌面端 Tauri 移动App    移动Web端  桌面 Web 端
+ SQLite 副本 IndexedDB   IndexedDB  IndexedDB
+ WebDAV 快照 (Tauri壳)   Vue PWA   Vue(cyweb)
 ```
 
-- **云端是唯一真源**，四端各自维护本地副本（桌面端/移动端为 SQLite，两个 Web 端为 IndexedDB）。
-- **同步方向**：云端 → 本地（启动增量拉取 `updated_at > 水位` + 首次全量）；本地录入 → 云端（双写/写透，失败入 outbox 重试队列）。
-- **版本号**：四端统一（见 `CHANGELOG.md`），移动端当前 v0.2.5。
+- **云端是唯一真源**，各端维护本地副本（桌面端为 SQLite，Web/移动端为 IndexedDB）。
+- **同步方向**：云端 → 本地（启动增量拉取 `updated_at > 水位` + 首次全量）；本地录入 → 云端（写透，失败入 outbox 重试队列）。
+- **版本号**：四端统一（见 `CHANGELOG.md`），当前移动端 v0.2.15。
+- 移动端登录/同步统一走 CF 代理（`cy.thefish.icu/api/supabase`），不直连 `supabase.co`。
 
 ## 目录结构
 
 ```
 ├── src/               # 桌面端（Tauri）前端 + 桌面 Web 端（Vue 3，浏览器分支）
 ├── src-tauri/         # 桌面端（Tauri）后端（Rust）
-├── mold_mobile/       # 移动端（Flutter APK）+ 移动 Web 端（Flutter PWA）
+├── mobile-web/        # 移动 Web 端（Vue PWA）+ 移动 App 前端；src-tauri/ 为 Tauri Android 壳
+├── mold_mobile/       # 仅 Cloudflare Worker 部署文件（worker.js/wrangler.toml），非 Flutter 工程
 ├── supabase/          # 云端 schema 与迁移脚本
-├── scripts/           # 构建、迁移、管理脚本（含 deploy-web.ps1）
-├── docs/              # 架构与功能文档
+├── scripts/           # 构建、迁移、管理脚本（含部署/发版脚本）
+├── docs/              # 架构与功能文档（移动端权威见 docs/mobile-stack-2026-09-03.md）
 ├── CHANGELOG.md       # 版本更新日志
 ```
 
@@ -50,21 +54,14 @@ npm run dev        # 开发模式（vite + tauri）
 npm run build:app  # 构建安装包（需先配置 Supabase 环境变量）
 ```
 
-### 移动端（Flutter APK）
+### 移动端（Vue PWA / Tauri Android，`mobile-web/`）
 
 ```bash
-cd mold_mobile
-flutter pub get
-flutter run        # 开发模式
-powershell -ExecutionPolicy Bypass -File build_apk.ps1 -Target arm64
-```
-
-### 移动 Web 端（Flutter PWA）
-
-```bash
-cd mold_mobile
-powershell -ExecutionPolicy Bypass -File build_pwa.ps1 --release
-# 部署：npx wrangler deploy（cy.thefish.icu）
+cd mobile-web
+npm run dev          # 移动 Web 开发（vite --mode web，127.0.0.1:5175）
+npm run build        # 构建移动 Web PWA
+npm run build:tauri  # 构建 App 前端（--mode tauri，读 .env.web）
+# Android 签名 APK 与发布脚本见 scripts/ 与 docs/mobile-stack-2026-09-03.md
 ```
 
 ### 桌面 Web 端（Vue PC Web）
@@ -78,12 +75,14 @@ npm run build:web  # 构建生产包
 
 ## 文档
 
+- `docs/mobile-stack-2026-09-03.md` — 移动端技术栈与发布（现行权威，含 Flutter 退役说明）
 - `docs/architecture-and-backup.md` — 桌面端与移动端架构、数据流、备份策略、同步时序
-- `docs/launch-and-build.md` — 四端构建与发布流程
+- `docs/launch-and-build.md` — 各端构建与发布流程
 - `docs/features/` — 各功能模块实施说明
 - `CHANGELOG.md` — 版本更新日志
 
 ## 发布
 
 - GitHub Releases：https://github.com/catlair/mold-management/releases
-- 移动端 APK 产物：`dist-apk/`，发布流程见 `CHANGELOG.md` 对应版本
+- 移动 App APK 与热更包经 `scripts/publish-mobile-tauri.ps1` / `publish-hot-update.ps1` 发布，
+  App 内「检查更新」可直接发现并下载（见 docs/mobile-stack-2026-09-03.md）

@@ -4,11 +4,16 @@
 > 同步时序与已知坑位，防止 AI 协作中因上下文丢失导致前后行为不一致。
 > **任何改动涉及同步/ID/备份时，请先阅读本文档。**
 
-- 最后更新：2026-08-16（schema v2 增量同步）
+- 最后更新：2026-09-03（移动端技术栈变更，见下）
 - 项目根：`c:/Users/Administrator/mold-management`
 - 桌面端（Tauri Windows EXE）：Tauri 2 + Vue 3（`src/`、`src-tauri/`）
-- 移动端：Flutter（`mold_mobile/`）
+- 移动端（2026-09-03 起）：移动 Web PWA + Tauri Android App，均为 `mobile-web/`（Vue3）+
+  `mobile-web/src-tauri/`；**Flutter（`mold_mobile/`）已退役**，该目录现仅存 Cloudflare Worker 部署文件
+  （移动端现行权威文档：`docs/mobile-stack-2026-09-03.md`）
 - 云端：Supabase（PostgreSQL + PostgREST），项目 ref `xdujtbamwdvayishwzqi`
+
+> 本文正文中涉及「移动端=Flutter/IndexedDB/supabase_client.dart」的旧描述，除历史版本说明外均已过期，
+> 对应实现现位于 `mobile-web/src/api/*`（`sync.ts`/`crud.ts`/`cache.ts`/`supabaseClient.ts`）。
 
 ---
 

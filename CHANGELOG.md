@@ -1,11 +1,24 @@
 # 更新日志
 
-本项目为四端架构：**桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）、**移动端**（Flutter APK，`mold_mobile/`）、**移动 Web 端**（Flutter PWA，cy.thefish.icu）、**桌面 Web 端**（Vue PC Web，cyweb.thefish.icu）。
-自 v0.1.7 起四端版本号保持一致，以**移动端**为主版本演进，其余端跟随。
+本项目为四端架构：**桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）、**移动 App**（Tauri Android，`mobile-web/src-tauri/`）、**移动 Web 端**（Vue3 PWA，`mobile-web/`，cy.thefish.icu）、**桌面 Web 端**（Vue PC Web，cyweb.thefish.icu）。
+自 v0.1.7 起各端版本号保持一致；**Flutter 移动端（APK/PWA）已于 2026-09-03 退役**（见 docs/mobile-stack-2026-09-03.md）。
 
-版本格式：`vX.Y.Z`（移动端 build 号见 `mold_mobile/pubspec.yaml` 的 `+N`）。
+版本格式：`vX.Y.Z`。
 
 ---
+
+## v0.2.15（2026-09-03）
+
+### 移动端（Web + Tauri App）
+- **同步修复**：无 `id` 主键的库存汇总表（punch_stock 等 6 张）按各自主键全量同步，修复 `42703 column does not exist`
+- **登录/同步链路走 CF 代理**（cy.thefish.icu/api/supabase），修复国内直连 supabase.co 不稳定；补全代理 CORS 预检 `range-unit` 头（修复壳内分页同步 `Failed to fetch`）
+- **失败可复制 + 自动上报**：登录/同步失败弹框可一键复制，并自动写入云端 `app_diagnostics` 表（匿名写、服务端读），排障无需人工转发
+- **记住账号密码**：点登录即保存，更新/重开自动回填
+- **App 内完整版更新**：「我的 → 检查更新」可直接发现并下载新 APK（复用 tauri-mobile.json 清单）
+- **Flutter 移动端退役**：移除 `mold_mobile/` Flutter 源码，目录仅保留 Cloudflare Worker 部署文件
+
+### Web 端
+- 沿用移动端同一套同步修复与错误上报（cy.thefish.icu / 移动 Web PWA）
 
 ## v0.2.4（2026-08-25，测试版）
 
