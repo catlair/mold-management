@@ -1,0 +1,71 @@
+﻿# 构建 Tauri 移动端 Android APK（读取 android-signing.properties 配置签名）。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File scripts/build-mobile-tauri.ps1 [[-Target] aarch64] [-Debug]
+#
+# 产物：
+#   release: mobile-web/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+#   debug:   mobile-web/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+#
+# 签名链路：
+#   android-signing.properties（仓库内，密码/别名）
+#     → 本脚本生成 gen/android/keystore.properties（gitignore，storeFile 指向仓库内 keystore）
+#     → app/build.gradle.kts 的 signingConfigs 读取并签 release。
+#   注：Tauri CLI 的 TAURI_ANDROID_KEYSTORE_* 环境变量在本 CLI 版本不生效，故走标准 gradle 签名；
+#       重跑 `tauri android init` 会覆盖 build.gradle.kts，本脚本会自动补回签名块。
+#
+# 前置条件：
+#   1. Rust Android targets + JDK 17（JAVA_HOME）+ Android SDK/NDK（ANDROID_HOME）
+#   2. mobile-web/src-tauri/mold-mobile.keystore + android-signing.properties
+param(
+    [string]$Target = "aarch64",
+    [switch]$Debug
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$tauriDir = Join-Path $root "mobile-web\src-tauri"
+$androidDir = Join-Path $tauriDir "gen\android"
+
+# ---------- 读取签名配置 ----------
+$signPropsPath = Join-Path $tauriDir "android-signing.properties"
+$keystorePath = Join-Path $tauriDir "mold-mobile.keystore"
+if (-not (Test-Path $signPropsPath) -or -not (Test-Path $keystorePath)) {
+    Write-Error "缺少签名文件：android-signing.properties / mold-mobile.keystore（$tauriDir）"
+    exit 1
+}
+function Get-SignValue($name) {
+    $line = @(Get-Content $signPropsPath | Where-Object { $_ -match "^$name=" })[0]
+    if (-not $line) { return "" }
+    return ($line -replace "^$name=", "").Trim()
+}
+$storePassword = Get-SignValue "storePassword"
+$keyAlias = Get-SignValue "keyAlias"
+$keyPassword = Get-SignValue "keyPassword"
+
+# ---------- 生成 gen/android/keystore.properties（gitignore） ----------
+$storeFileEscaped = $keystorePath -replace "\\", "/"
+$kp = "storeFile=$storeFileEscaped`nstorePassword=$storePassword`nkeyAlias=$keyAlias`nkeyPassword=$keyPassword`n"
+[System.IO.File]::WriteAllText((Join-Path $androidDir "keystore.properties"), $kp, (New-Object System.Text.UTF8Encoding($false)))
+Write-Output "[build-mobile] 已生成 keystore.properties（alias=$keyAlias）"
+
+# ---------- 确保 app/build.gradle.kts 含签名块（init 重生成后自动补回） ----------
+$gradleApp = Join-Path $androidDir "app\build.gradle.kts"
+$gradleSrc = Get-Content $gradleApp -Raw
+if ($gradleSrc -notmatch "keystoreProperties") {
+    Write-Warning "app/build.gradle.kts 缺少签名块（可能重跑过 tauri android init），请从分支历史恢复或手动添加 signingConfigs"
+    exit 1
+}
+
+# ---------- 构建 ----------
+Push-Location (Join-Path $root "mobile-web")
+try {
+    if ($Debug) {
+        npx tauri android build --apk --target $Target --debug
+    } else {
+        npx tauri android build --apk --target $Target
+    }
+    if ($LASTEXITCODE -ne 0) { Write-Error "tauri android build 失败（exit $LASTEXITCODE）" }
+} finally {
+    Pop-Location
+}
