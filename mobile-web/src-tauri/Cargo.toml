@@ -1,0 +1,28 @@
+[package]
+name = "mold-mobile"
+version = "0.2.5"
+description = "模具管理移动端 App（Tauri 2 Android/iOS 壳，UI 复用 mobile-web）"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "mold_mobile_lib"
+# staticlib/cdylib 供 Android/iOS 链接，rlib 供桌面调试入口（main.rs）引用
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+# 前端热更（OTA）：CodePush 风格，manifest minisign 签名校验 + 坏包回滚，下次冷启动生效
+tauri-plugin-hot-update = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

@@ -1,0 +1,20 @@
+/target/
+/gen/schemas/
+
+# Android 构建产物（tauri android build 生成，不入库）
+/gen/android/build/
+/gen/android/.gradle/
+/gen/android/local.properties
+/gen/android/keystore.properties
+/gen/android/app/build/
+/gen/android/.cxx/
+*.log
+*.err
+
+# 签名与热更密钥/密码（与桌面端约定一致：仅构建机本地持有，不入库）
+android-signing.properties
+mold-mobile.keystore
+hot-update.key
+hot-update.key.pub
+hot-update.key.minisign
+hot-update.properties
