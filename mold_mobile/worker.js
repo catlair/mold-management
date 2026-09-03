@@ -27,7 +27,29 @@ const UPDATE_ORIGIN = "https://xdujtbamwdvayishwzqi.supabase.co/storage/v1/objec
 //   - CORS：同源（cy.thefish.icu）+ 白名单放行 PC Web（cyweb.thefish.icu）跨域带凭据读取。
 const ATT_ORIGIN = "https://xdujtbamwdvayishwzqi.supabase.co";
 const ATT_BUCKET = "mold-attachments";
-const ATT_ALLOWED_ORIGINS = ["https://cy.thefish.icu", "https://cyweb.thefish.icu"];
+
+// ---------------------------------------------------------------------------
+// Supabase API 反代 /api/supabase/*（2026-09-03）：
+//   国内手机直连 *.supabase.co（AWS 托管）不稳/被拦截，导致 App 与网页版同步失败；
+//   桌面端走公司网络/代理才通。统一把 supabase-js 的 base URL 改为本路径（同域），
+//   由 CF 边缘回源 supabase.co，绕开直连。网页版（cy.thefish.icu）同源无需 CORS，
+//   App 壳（tauri.localhost）跨域按白名单放行。鉴权全程透传客户端 Authorization，
+//   仅用 env.SUPABASE_ANON_KEY 兜底 apikey（项目识别，等价同源 anon 角色）。
+const SB_ORIGIN = "https://xdujtbamwdvayishwzqi.supabase.co";
+const SB_ALLOWED_ORIGINS = [
+  "https://cy.thefish.icu",
+  "https://cyweb.thefish.icu",
+  "http://tauri.localhost",
+  "tauri://localhost",
+];
+// Tauri App 壳（feat/mobile-tauri）：WebView origin 为 http://tauri.localhost（Android）
+// / tauri://localhost（iOS），附件跨域 fetch 同样需放行（仍需带 Bearer 登录态，不放宽鉴权）。
+const ATT_ALLOWED_ORIGINS = [
+  "https://cy.thefish.icu",
+  "https://cyweb.thefish.icu",
+  "http://tauri.localhost",
+  "tauri://localhost",
+];
 
 async function sha256Hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -111,18 +133,71 @@ async function handleAttachment(request, url, env, ctx) {
   return resp;
 }
 
+// Supabase API 反代：透传所有方法/头，兜底 apikey，按源返回 CORS。
+async function handleSupabase(request, url, env) {
+  const origin = request.headers.get("Origin") ?? "";
+  const allowOrigin = SB_ALLOWED_ORIGINS.includes(origin) ? origin : "*";
+  const cors = { "Access-Control-Allow-Origin": allowOrigin, Vary: "Origin" };
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...cors,
+        "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, range, range-unit, prefer, accept, accept-profile, x-supabase-api-version",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
+
+  const target = SB_ORIGIN + url.pathname.slice("/api/supabase".length) + url.search;
+  const headers = new Headers(request.headers);
+  // 去掉可能干扰回源或触发 CORS 预检的逐跳头
+  headers.delete("host");
+  headers.delete("origin");
+  headers.delete("referer");
+  headers.delete("connection");
+  if (!headers.has("apikey")) {
+    headers.set("apikey", env.SUPABASE_ANON_KEY ?? "");
+  }
+
+  let res;
+  try {
+    res = await fetch(target, {
+      method: request.method,
+      headers,
+      body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
+      redirect: "follow",
+    });
+  } catch {
+    return new Response("Upstream Error", { status: 502, headers: cors });
+  }
+  const out = new Headers(res.headers);
+  out.set("Access-Control-Allow-Origin", allowOrigin);
+  out.set("Vary", "Origin");
+  return new Response(res.body, { status: res.status, headers: out });
+}
+
 // /updates/* 路由：从 Supabase 拉取并做边缘缓存。
 // - exe/apk：首次回源后用 Cache API 写入边缘，后续直接命中；响应头 immutable 长缓存。
 // - json：每次回源（no-cache），保证发布立即可见。
 async function handleUpdates(request, url, ctx) {
   const key = decodeURIComponent(url.pathname.slice('/updates/'.length));
-  const isLarge = key.endsWith('.exe') || key.endsWith('.apk');
+  const isLarge = key.endsWith('.exe') || key.endsWith('.apk') || key.endsWith('.tar.gz');
+  // 更新文件为公开资源（manifest/bundle），App 壳（tauri.localhost）跨域拉取需放行 CORS；
+  // 此前缺 CORS 导致壳内 fetch 被拦 → 取不到新包 → 误报「已是最新」、App 卡在内置 0.2.5。
+  const cors = { "Access-Control-Allow-Origin": "*", Vary: "Origin" };
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Max-Age": "86400" } });
+  }
 
   // 命中边缘缓存直接返回。
   const cache = caches.default;
   if (isLarge) {
     const cached = await cache.match(request);
-    if (cached) return cached;
+    if (cached) {
+      return new Response(cached.body, { status: cached.status, headers: { ...cached.headers, ...cors } });
+    }
   }
 
   const originUrl = UPDATE_ORIGIN + '/' + key;
@@ -130,7 +205,7 @@ async function handleUpdates(request, url, ctx) {
   try {
     res = await fetch(originUrl);
   } catch (e) {
-    return new Response('Upstream Error', { status: 502 });
+    return new Response('Upstream Error', { status: 502, headers: cors });
   }
   if (res.status !== 200) {
     // 源站未命中（404 等）直接透传状态码，绝不下沉到 SPA fallback。
@@ -143,6 +218,7 @@ async function handleUpdates(request, url, ctx) {
   } else {
     headers.set('Cache-Control', 'no-cache');
   }
+  for (const [k, v] of Object.entries(cors)) headers.set(k, v);
   const resp = new Response(res.body, { status: 200, headers });
   if (isLarge) {
     ctx.waitUntil(cache.put(request, resp.clone()));
@@ -163,6 +239,11 @@ export default {
     // 附件私有桶代理：认证用户读取，CF 边缘缓存加速（置于资源透传之前）。
     if (path.startsWith('/att/')) {
       return handleAttachment(request, url, env, ctx);
+    }
+
+    // Supabase API 反代：屏蔽国内直连 supabase.co 不稳定（App 与网页版同步统一走 CF）。
+    if (path.startsWith('/api/supabase/')) {
+      return handleSupabase(request, url, env);
     }
 
     // 资源透传：env.ASSETS 指向部署时绑定的静态资源（mobile-web/dist，Vite 产物）。
