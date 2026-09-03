@@ -34,7 +34,9 @@ if (-not (Test-Path $distDir)) { Write-Error "未找到构建产物 $distDir"; e
 # 2. 部署 Worker（静态资源 + 自定义域 cy.thefish.icu + /updates/* 反代，见 worker/wrangler.toml）
 Write-Output "[deploy-mobile-web] 部署 Worker（cymy-lsgl → cy.thefish.icu）..."
 Set-Location $workerDir
-npx wrangler deploy
+# 必须显式 --config 指定 worker/wrangler.toml：本目录位于 mobile-web 之下，
+# 若让 wrangler 自动向上查找配置会命中 mobile-web/wrangler.jsonc（mold-mobile-web 项目）导致发错 worker
+npx wrangler deploy --config wrangler.toml
 if ($LASTEXITCODE -ne 0) {
   Write-Error "wrangler deploy 失败（请先 npx wrangler login）"
   exit 1
