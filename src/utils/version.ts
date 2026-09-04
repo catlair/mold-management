@@ -7,7 +7,7 @@ import { isTauriEnvironment } from '../api'
 declare const __GIT_HASH__: string
 
 // 浏览器预览时的静态版本号（与 src-tauri/tauri.conf.json version 保持一致）。
-export const FALLBACK_VERSION = '0.2.6'
+export const FALLBACK_VERSION = '0.2.7'
 
 function withBuildHash(v: string): string {
   const h = typeof __GIT_HASH__ === 'string' ? __GIT_HASH__ : ''

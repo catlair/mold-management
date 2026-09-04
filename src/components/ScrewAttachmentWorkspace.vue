@@ -77,6 +77,11 @@
               <strong>选择附件开始{{ mode === 'edit' ? '标注' : '查看' }}</strong>
               <span>支持 PNG、JPG、WEBP、GIF 和 PDF</span>
             </div>
+            <div v-else-if="loadingContent" class="workspace-loading" role="status" aria-live="polite">
+              <t-loading size="large" />
+              <strong>正在加载附件，请稍候…</strong>
+              <span>大文件首次打开需要从云端下载，视网络情况可能较慢；期间可以继续等待，无需重启程序</span>
+            </div>
             <AttachmentCanvas
               v-else
               ref="attachmentCanvasRef"
@@ -113,7 +118,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { MessagePlugin } from 'tdesign-vue-next'
@@ -155,6 +160,7 @@ const attachmentCanvasRef = ref<InstanceType<typeof AttachmentCanvas> | null>(nu
 const annotations = ref<AttachmentAnnotation[]>([])
 const displayName = ref('')
 const loadingList = ref(false)
+const loadingContent = ref(false)
 const importing = ref(false)
 const saving = ref(false)
 const exporting = ref(false)
@@ -199,10 +205,18 @@ async function selectAttachment(item: ScrewAttachment) {
   annotations.value = item.annotations.map(annotation => ({ ...annotation }))
   annotationsDirty.value = false
   currentContent.value = null
+  // 显式加载提示：大文件/云端懒下载可能耗时较长，加载期间主区域必须明确显示"正在加载"
+  loadingContent.value = true
+  await nextTick()
   try {
-    currentContent.value = await screwAttachmentApi.read(item.id)
+    const content = await screwAttachmentApi.read(item.id)
+    // 用户在加载期间切换到其他附件：丢弃过期结果，避免旧内容覆盖新选择
+    if (currentAttachment.value?.id !== item.id) return
+    currentContent.value = content
   } catch (error) {
-    showDetailedError('读取螺丝规格附件', error)
+    if (currentAttachment.value?.id === item.id) showDetailedError('读取螺丝规格附件', error)
+  } finally {
+    if (currentAttachment.value?.id === item.id) loadingContent.value = false
   }
 }
 
@@ -354,6 +368,7 @@ async function handleBeforeClose(done: () => void) {
 function resetSelection() {
   currentAttachment.value = null
   currentContent.value = null
+  loadingContent.value = false
   annotations.value = []
   annotationsDirty.value = false
   displayName.value = ''
@@ -444,6 +459,9 @@ watch(() => [props.modelValue, props.screwSpecId] as const, ([opened, id]) => {
 .property-row { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 8px; color: var(--text-muted); font-size: 11px; }
 .property-row strong { overflow: hidden; color: var(--text-secondary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-main { min-width: 0; min-height: 0; overflow: hidden; background: var(--bg); }
+.workspace-loading { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+.workspace-loading strong { color: var(--text-primary); font-size: 16px; }
+.workspace-loading span { max-width: 420px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .workspace-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-muted); }
 .workspace-empty strong { color: var(--text-primary); font-size: 16px; }
 .workspace-empty span { font-size: 12px; }

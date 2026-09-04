@@ -305,19 +305,30 @@ pub(crate) fn import_screw_attachment(
 
 
 #[tauri::command]
-pub(crate) fn read_screw_attachment(state: State<AppState>, attachment_id: String) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    attachments::read_content(&path, &attachment_id)
+pub(crate) async fn read_screw_attachment(
+    state: State<'_, AppState>,
+    attachment_id: String,
+) -> Result<Value, String> {
+    // read_content 含云端懒下载（阻塞 reqwest），必须 spawn_blocking，理由同 get_screw_attachment_path
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || attachments::read_content(&file_path, &attachment_id))
+        .await
+        .map_err(|e| format!("读取附件失败: {}", e))?
 }
 
 /// 返回附件元数据（含本地路径信息，供调试；正文二进制走 read_screw_attachment_raw）。
+/// 注意：content_path 内部含云端懒下载（阻塞 reqwest，本地缺失时首次打开会下载整个附件），
+/// 必须放 spawn_blocking——同步命令跑在主线程上，直接阻塞会导致 WebView 白屏无响应
+/// （Windows 典型"程序未响应/是否结束进程"）。
 #[tauri::command]
-pub(crate) fn get_screw_attachment_path(
-    state: State<AppState>,
+pub(crate) async fn get_screw_attachment_path(
+    state: State<'_, AppState>,
     attachment_id: String,
 ) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    attachments::content_path(&path, &attachment_id)
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || attachments::content_path(&file_path, &attachment_id))
+        .await
+        .map_err(|e| format!("读取附件信息失败: {}", e))?
 }
 
 /// 读取附件原始字节（tauri::ipc::Response 裸二进制传输，不经 JSON/base64 序列化）。
