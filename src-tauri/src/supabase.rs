@@ -1214,6 +1214,82 @@ impl SupabaseClient {
             .map_err(|e| format!("解析包装箱模板失败: {}", e))
     }
 
+    /// 保存包装箱标签产品模板（按品号 upsert：云端已有该品号则更新，否则插入）。
+    /// preset 为 camelCase 键的 JSON（nameSpec/repoNo/qadCode/batchNo/数量/company/printType）。
+    pub fn save_box_label_preset(&self, preset: &Value) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let repo_no = preset
+            .get("repoNo")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if repo_no.is_empty() {
+            return Err("品号为空，无法保存模板".to_string());
+        }
+        let body = json!({
+            "nameSpec": preset.get("nameSpec").and_then(Value::as_str).unwrap_or(""),
+            "repoNo": repo_no,
+            "qadCode": preset.get("qadCode").and_then(Value::as_str).unwrap_or(""),
+            "batchNo": preset.get("batchNo").and_then(Value::as_str).unwrap_or(""),
+            "minPackQty": preset.get("minPackQty").and_then(Value::as_i64).unwrap_or(0),
+            "innerPackQty": preset.get("innerPackQty").and_then(Value::as_i64).unwrap_or(0),
+            "innerPackUnit": preset.get("innerPackUnit").and_then(Value::as_str).unwrap_or("袋"),
+            "packQty": preset.get("packQty").and_then(Value::as_i64).unwrap_or(0),
+            "company": preset.get("company").and_then(Value::as_str).unwrap_or(""),
+            "printType": preset.get("printType").and_then(Value::as_str).unwrap_or("qrcode"),
+            "updated_at": chrono::Utc::now().to_rfc3339(),
+        });
+        // 查该品号是否已有模板
+        let find_url = format!(
+            "{}?select=id&repoNo=eq.{}&limit=1",
+            self.endpoint("box_label_preset"),
+            url_encode(&repo_no)
+        );
+        let resp = self
+            .inner
+            .quick
+            .get(find_url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("查询包装箱模板失败: {}", e))?;
+        if !self.ok(&resp) {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("查询包装箱模板失败: HTTP {} {}", status, text));
+        }
+        let rows: Vec<Value> = resp.json().map_err(|e| format!("解析包装箱模板失败: {}", e))?;
+        let resp = if let Some(id) = rows.get(0).and_then(|r| r.get("id")).and_then(Value::as_str) {
+            // 更新已有模板
+            let url = format!("{}?id=eq.{}", self.endpoint("box_label_preset"), url_encode(id));
+            self.inner
+                .quick
+                .patch(url)
+                .headers(self.headers())
+                .body(body.to_string())
+                .send()
+                .map_err(|e| format!("保存包装箱模板失败: {}", e))?
+        } else {
+            // 插入新模板
+            self.inner
+                .quick
+                .post(self.endpoint("box_label_preset"))
+                .headers(self.headers())
+                .body(body.to_string())
+                .send()
+                .map_err(|e| format!("保存包装箱模板失败: {}", e))?
+        };
+        if !self.ok(&resp) {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("保存包装箱模板失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
     /// 读取 AI 知识库全部条目（云端 agent_knowledge 表，PC/移动端共用真源）。
     pub fn pull_agent_knowledge(&self) -> Result<Vec<String>, String> {
         let cfg = self.cfg();

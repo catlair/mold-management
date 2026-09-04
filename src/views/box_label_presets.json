@@ -4,10 +4,12 @@
     "type": "包装箱标识",
     "name_spec": "十字槽自攻螺钉Screw      st4.2X13(白色)",
     "repo_no": "CHCQP00264",
+    "qad_code": "711179",
     "batch_no": "20260702",
     "min_pack_qty": "2500PCS",
     "inner_pack_qty": "4（袋）",
     "pack_qty": "10000PCS",
-    "company": "重庆超艺贸易有限公司"
+    "company": "重庆超艺贸易有限公司",
+    "print_type": "qrcode"
   }
 ]

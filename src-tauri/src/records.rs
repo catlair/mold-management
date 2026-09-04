@@ -319,6 +319,20 @@ pub(crate) async fn list_box_label_presets() -> Result<Value, String> {
     .map_err(|e| format!("读取包装箱模板失败: {}", e))?
 }
 
+/// 保存包装箱标签产品模板（按品号 upsert 到云端 box_label_preset）。
+#[tauri::command]
+pub(crate) async fn save_box_label_preset(preset: Value) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(client) = crate::supabase::global() else {
+            return Err("云端未配置".to_string());
+        };
+        client.save_box_label_preset(&preset)?;
+        Ok(serde_json::Value::Bool(true))
+    })
+    .await
+    .map_err(|e| format!("保存包装箱模板失败: {}", e))?
+}
+
 #[tauri::command]
 pub(crate) async fn read_screw_attachment(
     state: State<'_, AppState>,

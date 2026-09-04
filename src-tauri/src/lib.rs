@@ -242,6 +242,7 @@ pub fn run() {
             records::get_screw_attachment_path,
             records::read_screw_attachment_raw,
             records::list_box_label_presets,
+            records::save_box_label_preset,
             records::update_screw_attachment,
             records::delete_screw_attachment,
             sync_cmds::get_webdav_config,

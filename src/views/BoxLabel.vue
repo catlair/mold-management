@@ -45,6 +45,10 @@
               <template #icon><t-icon name="folder-open" /></template>
               从模板填充
             </t-button>
+            <t-button @click="saveRowAsPreset(row)" theme="warning" variant="outline" size="small" :loading="savingPreset">
+              <template #icon><t-icon name="cloud-upload" /></template>
+              存为模板
+            </t-button>
             <t-button @click="removeRow(rIndex)" theme="danger" variant="outline" size="small" :disabled="rows.length <= 1">
               <template #icon><t-icon name="delete" /></template>
               删除
@@ -248,6 +252,14 @@ async function loadPresets() {
       company: String(r.company ?? ''),
       print_type: String(r.printType ?? 'qrcode'),
     }))
+    // 旧持久化行缺 QAD 编码：按品号匹配模板回填（匹配不到用任一有值的模板兜底）
+    for (const r of rows) {
+      if (r.qad_code) continue
+      const hit =
+        presets.value.find(x => x.repo_no === r.repo_no && x.qad_code) ??
+        presets.value.find(x => x.qad_code)
+      if (hit?.qad_code) r.qad_code = hit.qad_code
+    }
   } catch {
     /* 云端不可达：保留内置兜底模板 */
   }
@@ -402,6 +414,70 @@ function confirmPreset(presetIndex: number) {
   fillRowFromPreset(targetRow, preset)
   presetDialogVisible.value = false
   MessagePlugin.success(`已填充：${preset.name_spec}`)
+}
+
+// 保存当前标签卡为云端模板（按品号 upsert：已有该品号则更新，否则新建）
+const savingPreset = ref(false)
+async function saveRowAsPreset(row: BoxLabelRow) {
+  if (!row.repo_no) {
+    MessagePlugin.warning('品号为空，无法保存模板')
+    return
+  }
+  savingPreset.value = true
+  try {
+    const payload = {
+      repoNo: row.repo_no,
+      nameSpec: row.name_spec,
+      qadCode: row.qad_code,
+      batchNo: row.batch_no,
+      minPackQty: row.min_pack_qty,
+      innerPackQty: row.inner_pack_qty,
+      innerPackUnit: row.inner_pack_unit,
+      packQty: row.pack_qty,
+      company: companyName.value,
+      printType: 'qrcode',
+    }
+    if (isTauriEnvironment()) {
+      await invoke('save_box_label_preset', { preset: payload })
+    } else {
+      const client = webGetSupabase()
+      const { data, error } = await client
+        .from('box_label_preset')
+        .select('id')
+        .eq('repoNo', row.repo_no)
+        .limit(1)
+      if (error) throw new Error(error.message)
+      if (data && data.length > 0) {
+        const { error: upErr } = await client.from('box_label_preset').update(payload).eq('id', (data[0] as { id: string }).id)
+        if (upErr) throw new Error(upErr.message)
+      } else {
+        const { error: insErr } = await client.from('box_label_preset').insert(payload)
+        if (insErr) throw new Error(insErr.message)
+      }
+    }
+    // 本地模板列表同步更新（下次打开无需等云端）
+    const mapped: Preset = {
+      source: row.repo_no,
+      type: '包装箱标识',
+      name_spec: row.name_spec,
+      repo_no: row.repo_no,
+      qad_code: row.qad_code,
+      batch_no: row.batch_no,
+      min_pack_qty: row.min_pack_qty ? `${row.min_pack_qty}PCS` : '',
+      inner_pack_qty: row.inner_pack_qty ? `${row.inner_pack_qty}（${row.inner_pack_unit || '袋'}）` : '',
+      pack_qty: row.pack_qty ? `${row.pack_qty}PCS` : '',
+      company: companyName.value,
+      print_type: 'qrcode',
+    }
+    const existing = presets.value.find(x => x.repo_no === row.repo_no)
+    if (existing) Object.assign(existing, mapped)
+    else presets.value.push(mapped)
+    MessagePlugin.success(`已保存模板：${row.repo_no}`)
+  } catch (error) {
+    MessagePlugin.error('保存模板失败：' + (error instanceof Error ? error.message : String(error)))
+  } finally {
+    savingPreset.value = false
+  }
 }
 
 /// 今日日期（YYYY-MM-DD）：送货时间默认值
