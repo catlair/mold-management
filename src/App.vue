@@ -96,11 +96,22 @@
       </transition>
       <!-- 更新小提示条：同版本已忽略过大弹窗后，后续启动仅显示此小提示，不打扰 -->
       <transition name="sync-bar-fade">
-        <div v-if="updateBanner.visible" class="sync-bar sync-bar--update" role="status" aria-live="polite">
+        <div v-if="updateDownloadState.active || updateBanner.visible" class="sync-bar sync-bar--update" role="status" aria-live="polite">
           <t-icon name="system-update" class="sync-bar-icon" />
-          <span class="sync-bar-text">发现新版本 v{{ updateBanner.version }}</span>
-          <t-button size="small" theme="primary" variant="text" @click="handleBannerUpdate">立即更新</t-button>
-          <t-button size="small" variant="text" @click="hideUpdateBanner">忽略</t-button>
+          <template v-if="updateDownloadState.active">
+            <span class="sync-bar-text">
+              正在更新到 v{{ updateDownloadState.version }} ·
+              {{ updateDownloadState.percent >= 0 ? updateDownloadState.percent.toFixed(0) + '%' : formatUpdateSize(updateDownloadState.downloaded) }}<template v-if="updateDownloadState.total"> / {{ formatUpdateSize(updateDownloadState.total) }}</template>
+            </span>
+            <div :style="{ flex: '1', maxWidth: '220px', height: '6px', background: 'rgba(255,255,255,.35)', borderRadius: '3px', overflow: 'hidden' }">
+              <div :style="{ height: '100%', width: Math.max(2, updateDownloadState.percent) + '%', background: '#fff', borderRadius: '3px', transition: 'width .2s ease' }"></div>
+            </div>
+          </template>
+          <template v-else>
+            <span class="sync-bar-text">发现新版本 v{{ updateBanner.version }}</span>
+            <t-button size="small" theme="primary" variant="text" @click="handleBannerUpdate">立即更新</t-button>
+            <t-button size="small" variant="text" @click="hideUpdateBanner">忽略</t-button>
+          </template>
         </div>
       </transition>
       <router-view v-slot="{ Component }">
@@ -126,7 +137,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
-import { updateBanner, checkAndPrompt, hideUpdateBanner, applyUpdate } from './composables/useUpdater'
+import { updateBanner, updateDownloadState, checkAndPrompt, hideUpdateBanner, applyUpdate } from './composables/useUpdater'
 import { checkForUpdates } from './utils/updater'
 import { isTauriEnvironment } from './api'
 import { initWebAutoBackup } from './api/web/autoBackup'
@@ -140,6 +151,12 @@ const activeMenu = computed(() => route.path)
 const isCollapse = ref(false)
 // 侧栏宽度提供给应用内覆盖层（如附件预览），使其精确铺满主内容区域
 provide('appSidebarWidth', computed(() => isCollapse.value ? 56 : 180))
+
+// 更新下载大小格式化（提示条展示 MB）
+function formatUpdateSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB'
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
 
 onMounted(() => {
   const loading = document.getElementById('app-loading')

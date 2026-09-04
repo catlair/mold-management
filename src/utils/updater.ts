@@ -43,21 +43,30 @@ export async function checkForUpdates(timeoutMs = 10000): Promise<UpdateInfo | n
   }
 }
 
-// 下载并安装更新。onProgress 回调下载进度（0~100）。安装完成后由 updater 自动重启应用。
+// 下载并安装更新。onProgress 回调下载进度：
+// percent 0~100（按 Started.contentLength 累计 chunkLength 计算）；total 未知时 percent=-1（仅报已下载字节）。
+// 安装完成后由 updater 自动重启应用（Windows NSIS passive 安装）。
 export async function downloadAndInstallUpdate(
   onProgress?: (p: DownloadProgress) => void,
 ): Promise<void> {
   if (!isTauriEnvironment()) return
   const update = await tauriCheck({ timeout: 10000 })
   if (!update) return
+  let total: number | undefined
+  let downloaded = 0
   await update.downloadAndInstall((event) => {
-    if (event.event === 'Progress') {
-      const downloaded = event.data.chunkLength
-      onProgress?.({ downloaded, percent: 0 })
-    } else if (event.event === 'Started') {
-      onProgress?.({ downloaded: 0, total: event.data.contentLength, percent: 0 })
+    if (event.event === 'Started') {
+      total = event.data.contentLength
+      downloaded = 0
+      onProgress?.({ downloaded: 0, total, percent: 0 })
+    } else if (event.event === 'Progress') {
+      // Progress 事件只带本次 chunkLength，必须自行累计才能算出百分比
+      downloaded += event.data.chunkLength
+      const percent =
+        total && total > 0 ? Math.min(100, (downloaded / total) * 100) : -1
+      onProgress?.({ downloaded, total, percent })
     } else if (event.event === 'Finished') {
-      onProgress?.({ downloaded: 0, percent: 100 })
+      onProgress?.({ downloaded, total, percent: 100 })
     }
   })
 }

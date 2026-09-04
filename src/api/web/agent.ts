@@ -1,8 +1,6 @@
 // Web 版 AI 助手：OpenAI 兼容 SSE 流式对话（浏览器 fetch + ReadableStream），
 // 支持 CF LLM 代理（X-Provider 头）绕过 CORS。业务数据上下文注入与变更执行对齐桌面端。
-import { getSupabase } from './supabaseClient'
 import { webTableEn, webGetAll, webAdd, webUpdate, webDelete } from './crud'
-import { upsertTableRows, deleteTableRow } from './cache'
 
 // LLM 代理网关（隐藏 Key + 解决浏览器 CORS）。默认 Supabase Edge Function——OpenCode Zen 免费档按 IP 限流，
 // CF Worker 共享出口被打满；CF 版 worker（mold-llm-proxy）保留作后备。各端基址一致（kCfLlmProxyBase / WEB_LLM_PROXY）。

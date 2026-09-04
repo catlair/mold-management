@@ -1,7 +1,8 @@
 // 桌面端自动更新交互：启动静默检测 + 首次大弹窗（详细说明）+ 之后小提示条（同版本不打扰）
-// + 设置页手动检查入口（手动检查总是弹大弹窗）。非 Tauri 环境全部静默返回。
+// + 设置页/我的页手动检查入口。「立即更新」后转为**后台下载**：顶部提示条实时显示进度，
+// 不阻塞任何操作；下载完成后由 updater 自动运行安装包并重启。非 Tauri 环境全部静默返回。
 import { ref, h, computed } from 'vue'
-import { DialogPlugin } from 'tdesign-vue-next'
+import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import {
   checkForUpdates,
   downloadAndInstallUpdate,
@@ -17,11 +18,23 @@ export const updateBanner = ref<{
   version: string
 }>({ visible: false, version: '' })
 
+// 下载状态（App.vue 提示条实时渲染）：active 时展示进度条/百分比，直到安装重启。
+// percent=-1 表示总大小未知（仅展示已下载 MB）。
+export const updateDownloadState = ref({
+  active: false,
+  version: '',
+  percent: 0,
+  downloaded: 0,
+  total: 0,
+  finished: false,
+  error: '',
+})
+
 let bannerTimer: ReturnType<typeof setTimeout> | null = null
 
 function showBanner(version: string) {
   updateBanner.value = { visible: true, version }
-  // 小提示条 10 秒后自动收起，避免一直占位。
+  // 小提示条 10 秒后自动收起，避免一直占位（下载进行中由 active 分支接管展示）。
   if (bannerTimer) clearTimeout(bannerTimer)
   bannerTimer = setTimeout(() => {
     updateBanner.value.visible = false
@@ -36,41 +49,43 @@ export function hideUpdateBanner() {
   }
 }
 
-// 立即更新并展示下载进度。更新完成后由 updater 自动重启应用。
+// 立即更新：后台下载 + 顶部提示条进度（幂等：进行中重复调用只提示）。
+// 下载/安装期间可正常使用软件；完成后 updater 自动重启。
 export function applyUpdate(info: UpdateInfo) {
-  const progress = ref(0)
-  const status = ref('正在下载更新…')
-  const dialog = DialogPlugin({
-    header: `正在更新到 v${info.version}`,
-    body: () =>
-      h('div', { style: 'min-width: 320px;' }, [
-        h('div', { style: 'color: var(--text-secondary); font-size: 13px; margin-bottom: 10px;' }, status.value),
-        h('div', { style: 'height: 8px; background: var(--surface-muted); border-radius: 4px; overflow: hidden;' }, [
-          h('div', {
-            style: `height: 100%; width: ${progress.value}%; background: var(--primary); border-radius: 4px; transition: width .2s ease;`,
-          }),
-        ]),
-        h('div', {
-          style: 'margin-top: 8px; color: var(--text-muted); font-size: 12px; text-align: right;',
-        }, `${progress.value.toFixed(0)}%`),
-      ]),
-    confirmBtn: null,
-    cancelBtn: null,
-    closeBtn: false,
-    closeOnOverlayClick: false,
-    closeOnEscKeydown: false,
-  })
+  if (!isTauriEnvironment()) return
+  if (updateDownloadState.value.active) {
+    MessagePlugin.info(`v${info.version} 正在后台下载，完成后将自动重启安装`)
+    return
+  }
+  updateDownloadState.value = {
+    active: true,
+    version: info.version,
+    percent: 0,
+    downloaded: 0,
+    total: 0,
+    finished: false,
+    error: '',
+  }
+  MessagePlugin.success('已开始后台下载，可继续使用软件；完成后自动重启安装')
 
   downloadAndInstallUpdate((p) => {
-    progress.value = p.percent
+    const s = updateDownloadState.value
+    if (p.total && p.total > 0) s.total = p.total
+    if (p.downloaded > s.downloaded) s.downloaded = p.downloaded
+    if (p.percent >= 0) s.percent = Math.min(100, p.percent)
   })
-    .catch((e) => {
-      status.value = `更新失败：${String(e || '未知错误')}`
-      console.warn('[updater] 下载安装失败:', e)
+    .then(() => {
+      const s = updateDownloadState.value
+      s.percent = 100
+      s.finished = true
+      // Windows NSIS：插件随即自动运行安装包并重启应用，提示条随重启消失
     })
-    .finally(() => {
-      // 安装完成后 updater 会重启应用；此处兜底销毁弹窗（如安装失败时）。
-      setTimeout(() => dialog.destroy(), 1500)
+    .catch((e) => {
+      const s = updateDownloadState.value
+      s.active = false
+      s.error = e instanceof Error ? e.message : String(e || '未知错误')
+      MessagePlugin.error(`更新下载失败：${s.error}`)
+      console.warn('[updater] 下载安装失败:', e)
     })
 }
 
@@ -86,6 +101,8 @@ export function promptUpdateDialog(info: UpdateInfo) {
               style: 'color: var(--text-secondary); font-size: 13px; line-height: 1.7; white-space: pre-wrap;',
             }, info.body)
           : h('div', { style: 'color: var(--text-secondary); font-size: 13px;' }, '已发布新版本，建议尽快更新。'),
+        h('div', { style: 'color: var(--text-muted); font-size: 12px; margin-top: 10px;' },
+          '点击「立即更新」后将在后台下载（顶部提示条显示进度），期间可继续使用软件，完成后自动重启安装。'),
       ]),
     confirmBtn: '立即更新',
     cancelBtn: '稍后',
@@ -112,6 +129,11 @@ export async function checkAndPrompt(silent = true): Promise<boolean> {
   if (!isTauriEnvironment()) return false
   const info = await checkForUpdates()
   if (!info) return false
+  if (updateDownloadState.value.active) {
+    // 下载进行中：不重复弹窗，仅提示
+    MessagePlugin.info(`v${info.version} 正在后台下载，完成后将自动重启安装`)
+    return true
+  }
   if (silent && isUpdateDismissed(info.version)) {
     showBanner(info.version)
     return true
