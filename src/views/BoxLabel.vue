@@ -738,11 +738,11 @@ function buildPrintHtml(): string {
 .editor-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .toolbar-actions { display: flex; gap: 8px; }
 .editor-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
-.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 14px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .card-actions { display: flex; gap: 8px; }
 .card-index { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.card-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+.card-body { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 16px; }
 .field-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-row-full { grid-column: 1 / -1; }
 .field-label { font-size: 12px; color: var(--text-muted); }
@@ -750,6 +750,8 @@ function buildPrintHtml(): string {
 .num-input { width: 100%; flex: 1; }
 .date-input { width: 100%; }
 .unit { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+@media (max-width: 1100px) { .card-body { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 720px) { .card-body { grid-template-columns: 1fr; } }
 .preview-title { font-size: 16px; margin: 0 0 10px; color: var(--text-primary); }
 .print-preview { background: var(--card-bg); padding: 16px; border-radius: 8px; }
 .preview-pages { display: flex; flex-direction: column; gap: 16px; }
