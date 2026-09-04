@@ -61,6 +61,10 @@
             <t-input v-model="row.repo_no" placeholder="CHCQP00264" size="small" />
           </div>
           <div class="field-row">
+            <label class="field-label">QAD 编码</label>
+            <t-input v-model="row.qad_code" placeholder="711179" size="small" />
+          </div>
+          <div class="field-row">
             <label class="field-label">生产批号</label>
             <t-input v-model="row.batch_no" placeholder="20260702" size="small" />
           </div>
@@ -264,6 +268,7 @@ function parseInner(v: string): { qty: number; unit: string } {
 interface BoxLabelRow {
   name_spec: string
   repo_no: string
+  qad_code: string
   batch_no: string
   min_pack_qty: number
   inner_pack_qty: number
@@ -299,10 +304,10 @@ const companyName = ref(persisted?.companyName ?? '重庆超艺贸易有限公�
 function blankRow(): BoxLabelRow {
   // 所有字段直接带默认值（取自产品模板，当前为 CHCQP00264），
   // 新增/清空后即为可打印状态，而不是空输入框
-  const p = presets.find(item => item.type === '包装箱标识') ?? presets[0]
+  const p = presets.value.find(item => item.type === '包装箱标识') ?? presets.value[0]
   if (!p) {
     return {
-      name_spec: '', repo_no: '', batch_no: '',
+      name_spec: '', repo_no: '', qad_code: '', batch_no: '',
       min_pack_qty: 2500, inner_pack_qty: 4, inner_pack_unit: '袋', pack_qty: 10000, qty: 1,
     }
   }
@@ -310,6 +315,7 @@ function blankRow(): BoxLabelRow {
   return {
     name_spec: p.name_spec || '',
     repo_no: p.repo_no || '',
+    qad_code: p.qad_code || '',
     batch_no: p.batch_no || '',
     min_pack_qty: p.min_pack_qty ? parseQty(p.min_pack_qty) : 2500,
     inner_pack_qty: inner.qty || 4,
@@ -358,6 +364,7 @@ const filteredPresets = computed(() => {
 function fillRowFromPreset(row: BoxLabelRow, preset: Preset) {
   row.name_spec = preset.name_spec || row.name_spec
   row.repo_no = preset.repo_no || row.repo_no
+  row.qad_code = preset.qad_code || row.qad_code
   row.batch_no = preset.batch_no || row.batch_no
   if (preset.min_pack_qty) row.min_pack_qty = parseQty(preset.min_pack_qty)
   const inner = parseInner(preset.inner_pack_qty || preset.min_pack_qty)
@@ -391,12 +398,17 @@ function confirmPreset(presetIndex: number) {
   MessagePlugin.success(`已填充：${preset.name_spec}`)
 }
 
-function compactBatch(no: string): string {
-  return String(no ?? '').trim().replace(/[-/]/g, '')
+/// 送货时间：当日日期 8 位数字（如 20260904），生成二维码时取本机日期
+function deliveryDate(): string {
+  const d = new Date()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}${m}${day}`
 }
 
+/// 二维码内容：公司编码-QAD码-送货时间(当日8位)-每箱总数量
 function qrContent(r: BoxLabelRow): string {
-  return `${String(companyCode.value ?? '').trim()}-${String(r.repo_no ?? '').trim()}-${compactBatch(r.batch_no)}-${r.pack_qty ?? ''}`
+  return `${String(companyCode.value ?? '').trim()}-${String(r.qad_code ?? '').trim()}-${deliveryDate()}-${r.pack_qty ?? ''}`
 }
 
 const qrMap = shallowRef(new Map<BoxLabelRow, string>())
@@ -483,9 +495,9 @@ async function handlePrint() {
     MessagePlugin.warning('请添加标签数据')
     return
   }
-  const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.batch_no || !r.pack_qty)
+  const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.qad_code || !r.batch_no || !r.pack_qty)
   if (invalid >= 0) {
-    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/批号/包装数量不能为空`)
+    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/QAD编码/批号/包装数量不能为空`)
     return
   }
   printing.value = true
