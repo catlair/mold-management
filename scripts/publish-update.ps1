@@ -107,7 +107,10 @@ Write-Output "[publish] 安装包：$($setupExe.Name)，签名已读取（$($sig
 
 # ---------- 预计算 APK 文件名（早于 update.json，使其可带顶层 apkUrl） ----------
 $defaultApkPath = Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"
-$exeUrlName = "mold-management-setup-$version-x64.exe"
+# 安装包对象名带内容哈希：exe 在 CF 边缘是 immutable 长缓存，覆盖同名对象边缘不会失效，
+# 每次构建哈希不同 → URL 必然不同 → 天然绕开旧缓存（update.json 每次回源，始终指向最新 URL）。
+$exeHash8 = (Get-FileHash $setupExe.FullName -Algorithm SHA256).Hash.Substring(0, 8).ToLower()
+$exeUrlName = "mold-management-setup-$version-$exeHash8-x64.exe"
 $apkUrlName = ""
 $apkExists = $false
 if ($ApkPath) {
