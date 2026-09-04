@@ -69,6 +69,10 @@
             <t-input v-model="row.batch_no" placeholder="20260702" size="small" />
           </div>
           <div class="field-row">
+            <label class="field-label">送货时间</label>
+            <t-date-picker v-model="row.delivery_date" value-type="YYYY-MM-DD" size="small" class="date-input" />
+          </div>
+          <div class="field-row">
             <label class="field-label">最小包装数量</label>
             <div class="input-with-unit">
               <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="small" :theme="'column'" class="num-input" />
@@ -270,6 +274,7 @@ interface BoxLabelRow {
   repo_no: string
   qad_code: string
   batch_no: string
+  delivery_date: string
   min_pack_qty: number
   inner_pack_qty: number
   inner_pack_unit: string
@@ -307,7 +312,7 @@ function blankRow(): BoxLabelRow {
   const p = presets.value.find(item => item.type === '包装箱标识') ?? presets.value[0]
   if (!p) {
     return {
-      name_spec: '', repo_no: '', qad_code: '', batch_no: '',
+      name_spec: '', repo_no: '', qad_code: '', batch_no: '', delivery_date: todayStr(),
       min_pack_qty: 2500, inner_pack_qty: 4, inner_pack_unit: '袋', pack_qty: 10000, qty: 1,
     }
   }
@@ -317,6 +322,7 @@ function blankRow(): BoxLabelRow {
     repo_no: p.repo_no || '',
     qad_code: p.qad_code || '',
     batch_no: p.batch_no || '',
+    delivery_date: todayStr(),
     min_pack_qty: p.min_pack_qty ? parseQty(p.min_pack_qty) : 2500,
     inner_pack_qty: inner.qty || 4,
     inner_pack_unit: inner.unit || '袋',
@@ -398,17 +404,19 @@ function confirmPreset(presetIndex: number) {
   MessagePlugin.success(`已填充：${preset.name_spec}`)
 }
 
-/// 送货时间：当日日期 8 位数字（如 20260904），生成二维码时取本机日期
-function deliveryDate(): string {
+/// 今日日期（YYYY-MM-DD）：送货时间默认值
+function todayStr(): string {
   const d = new Date()
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
-  return `${d.getFullYear()}${m}${day}`
+  return `${d.getFullYear()}-${m}-${day}`
 }
 
-/// 二维码内容：公司编码-QAD码-送货时间(当日8位)-每箱总数量
+/// 二维码内容：公司编码-QAD码-送货时间(8位数字)-每箱总数量
+/// 送货时间为手动选择的送货当天日期（YYYY-MM-DD 存储，二维码内去分隔符）
 function qrContent(r: BoxLabelRow): string {
-  return `${String(companyCode.value ?? '').trim()}-${String(r.qad_code ?? '').trim()}-${deliveryDate()}-${r.pack_qty ?? ''}`
+  const delivery = String(r.delivery_date ?? '').replace(/[^0-9]/g, '')
+  return `${String(companyCode.value ?? '').trim()}-${String(r.qad_code ?? '').trim()}-${delivery}-${r.pack_qty ?? ''}`
 }
 
 const qrMap = shallowRef(new Map<BoxLabelRow, string>())
@@ -495,9 +503,9 @@ async function handlePrint() {
     MessagePlugin.warning('请添加标签数据')
     return
   }
-  const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.qad_code || !r.batch_no || !r.pack_qty)
+  const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.qad_code || !r.batch_no || !r.delivery_date || !r.pack_qty)
   if (invalid >= 0) {
-    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/QAD编码/批号/包装数量不能为空`)
+    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/QAD编码/批号/送货时间/包装数量不能为空`)
     return
   }
   printing.value = true
@@ -664,6 +672,7 @@ function buildPrintHtml(): string {
 .field-label { font-size: 12px; color: var(--text-muted); }
 .input-with-unit { display: flex; align-items: center; gap: 6px; }
 .num-input { width: 100%; flex: 1; }
+.date-input { width: 100%; }
 .unit { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .preview-title { font-size: 16px; margin: 0 0 10px; color: var(--text-primary); }
 .print-preview { background: var(--card-bg); padding: 16px; border-radius: 8px; }
