@@ -537,7 +537,11 @@ fn download_to_local(root: &Path, attachment: &ScrewAttachment) -> Result<(), St
     Ok(())
 }
 
-pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
+/// 解析附件元数据与本地文件绝对路径（含云端懒下载重试）。read_content / content_path 共用。
+fn resolve_attachment_file(
+    data_file_path: &str,
+    attachment_id: &str,
+) -> Result<(ScrewAttachment, PathBuf), String> {
     let root = attachment_root(data_file_path)?;
     let index = load_index(&root)?;
     let attachment = index
@@ -550,9 +554,25 @@ pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, 
             download_to_local(&root, &attachment)?;
             resolve_stored_path(&root, &attachment.relative_path)
         })?;
+    Ok((attachment, path))
+}
+
+pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
+    let (attachment, path) = resolve_attachment_file(data_file_path, attachment_id)?;
     let bytes = fs::read(path).map_err(|e| format!("读取附件失败: {e}"))?;
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(json!({ "attachment": attachment, "data": data }))
+}
+
+/// 返回附件元数据与本地文件**绝对路径**（不做 base64）。
+/// 前端经 Tauri asset 协议（convertFileSrc）直读文件，避免大图 base64 过 IPC 导致 WebView 卡顿/无响应。
+/// 调用方（records::get_screw_attachment_path）负责把该路径加入 asset 协议运行时白名单。
+pub fn content_path(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
+    let (attachment, path) = resolve_attachment_file(data_file_path, attachment_id)?;
+    Ok(json!({
+        "attachment": attachment,
+        "path": path.to_string_lossy(),
+    }))
 }
 
 pub fn update(

@@ -77,7 +77,10 @@ export interface ScrewAttachment {
 
 export interface AttachmentContent {
   attachment: ScrewAttachment
+  /** base64 内容（Web 端 / 旧桌面回退）。桌面端优先使用 localPath（asset 协议直读，避免大文件过 IPC 卡顿）。 */
   data: string
+  /** 桌面端：附件本地绝对路径（配合 Tauri asset 协议 convertFileSrc 使用）。 */
+  localPath?: string
 }
 
 // ========== 浏览器预览模式 ==========
@@ -294,7 +297,7 @@ export const screwAttachmentApi = isTauri()
       importFile: async (_screwSpecId: string, _file: File): Promise<ScrewAttachment> => {
         throw new Error('桌面应用请通过系统文件选择器导入附件')
       },
-      read: (attachmentId: string) => invoke<AttachmentContent>('read_screw_attachment', { attachmentId }),
+      read: (attachmentId: string) => invoke<AttachmentContent>('get_screw_attachment_path', { attachmentId }),
       update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
         invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),
       remove: (attachmentId: string) => invoke<boolean>('delete_screw_attachment', { attachmentId }),

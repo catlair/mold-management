@@ -1,6 +1,6 @@
 //! 业务数据 CRUD、操作日志、附件与系统设置命令。
 use serde_json::{json, Value};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use std::collections::HashMap;
 
 use crate::app_config::{self, AppState};
@@ -308,6 +308,22 @@ pub(crate) fn import_screw_attachment(
 pub(crate) fn read_screw_attachment(state: State<AppState>, attachment_id: String) -> Result<Value, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     attachments::read_content(&path, &attachment_id)
+}
+
+/// 返回附件本地绝对路径（不做 base64），并把该文件加入 asset 协议运行时白名单。
+/// 数据目录可由用户自定义，静态 scope 覆盖不到，必须在返回前动态放行。
+#[tauri::command]
+pub(crate) fn get_screw_attachment_path(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    attachment_id: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let value = attachments::content_path(&path, &attachment_id)?;
+    if let Some(file) = value.get("path").and_then(Value::as_str) {
+        let _ = app.asset_protocol_scope().allow_file(file);
+    }
+    Ok(value)
 }
 
 
