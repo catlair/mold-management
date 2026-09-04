@@ -499,7 +499,13 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
         drop(conn);
         incremental |= table_watermark.is_some();
 
-        let mut rows = client.pull_table(sheet_name, table_watermark.as_deref())?;
+        // 无 id 列的库存汇总表：恒全量拉取（增量/水位路径对它们无效，会 42703），
+        // 跳过 id 对账与水位推进；本地由业务主键唯一索引保证 REPLACE 去重。
+        let idless = supabase::is_idless_sheet(sheet_name);
+        let mut rows = client.pull_table(
+            sheet_name,
+            if idless { None } else { table_watermark.as_deref() },
+        )?;
         // LWW 保护：拉取窗口内用户新编辑的行（outbox 有 pending 条目）不能被云端旧值
         // 盲覆盖（INSERT OR REPLACE 无新旧比较）——跳过这些行，等补推时以本地为准上云。
         {
@@ -517,37 +523,41 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
 
         // 删除对账（P1：此前桌面端从不传播删除，云端删的行在本地永久复活）：
         // 分页拉全量 id，本地多出的行删除；outbox 待推送的行跳过（本地新数据不是孤儿）。
-        // 对账失败不阻断同步（下次轮再试）。
-        if let Ok(Some(cloud_ids)) = client.pull_table_ids(sheet_name) {
-            let mut conn = db::connect(file_path)?;
-            let protected = outbox::pending_ids_for_sheet(&conn, sheet_name);
-            let cloud_set: std::collections::HashSet<String> = cloud_ids.into_iter().collect();
-            match db::prune_absent_ids(&mut conn, sheet_name, &cloud_set, &protected) {
-                Ok(pruned) if pruned > 0 => {
-                    eprintln!("「{}」删除对账：清理 {} 条云端已删行", sheet_name, pruned);
+        // 对账失败不阻断同步（下次轮再试）。无 id 表没有 id 可对账，跳过。
+        if !idless {
+            if let Ok(Some(cloud_ids)) = client.pull_table_ids(sheet_name) {
+                let mut conn = db::connect(file_path)?;
+                let protected = outbox::pending_ids_for_sheet(&conn, sheet_name);
+                let cloud_set: std::collections::HashSet<String> = cloud_ids.into_iter().collect();
+                match db::prune_absent_ids(&mut conn, sheet_name, &cloud_set, &protected) {
+                    Ok(pruned) if pruned > 0 => {
+                        eprintln!("「{}」删除对账：清理 {} 条云端已删行", sheet_name, pruned);
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("「{}」删除对账失败（下轮重试）: {}", sheet_name, e),
                 }
-                Ok(_) => {}
-                Err(e) => eprintln!("「{}」删除对账失败（下轮重试）: {}", sheet_name, e),
             }
         }
 
         // 本表成功写入本地后再推进自己的水位，避免其他表的较新时间戳
-        // 越过本表尚未拉取的更新。
-        let mut next_watermark = table_watermark;
-        for row in &rows {
-            if let Some(ts) = row.get("updated_at") {
-                if next_watermark
-                    .as_deref()
-                    .map_or(true, |cur| ts.as_str() > cur)
-                {
-                    next_watermark = Some(ts.clone());
+        // 越过本表尚未拉取的更新。无 id 表不设水位（恒全量）。
+        if !idless {
+            let mut next_watermark = table_watermark;
+            for row in &rows {
+                if let Some(ts) = row.get("updated_at") {
+                    if next_watermark
+                        .as_deref()
+                        .map_or(true, |cur| ts.as_str() > cur)
+                    {
+                        next_watermark = Some(ts.clone());
+                    }
                 }
             }
+            let next_watermark =
+                next_watermark.unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string());
+            let conn = db::connect(file_path)?;
+            db::meta_set(&conn, &watermark_key, &next_watermark)?;
         }
-        let next_watermark =
-            next_watermark.unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string());
-        let conn = db::connect(file_path)?;
-        db::meta_set(&conn, &watermark_key, &next_watermark)?;
     }
 
     // 全部表均已建立独立水位，移除旧版全局值，完成一次性迁移。

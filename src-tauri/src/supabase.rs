@@ -352,6 +352,26 @@ enum RefreshOutcome {
     Transient(String),
 }
 
+/// 无 `id` 列的整表同步表（schema 主键为各自 camelCase 列名，如 punch_stock."punchId"）：
+/// 不能按 id 排序/对账（PostgREST 42703 column does not exist），
+/// 恒全量按主键列分页拉取，本地依赖主键唯一索引去重（与 mobile-web sync.ts 同口径，勿改单边）。
+pub(crate) fn idless_pk_col(table_en: &str) -> Option<&'static str> {
+    match table_en {
+        "punch_stock" => Some("punchId"),
+        "die_stock" => Some("dieId"),
+        "belt_stock" => Some("beltId"),
+        "main_mold_stock" => Some("mainMoldId"),
+        "scissor_stock" => Some("scissorId"),
+        "upper_punch_stock" => Some("upperPunchId"),
+        _ => None,
+    }
+}
+
+/// 该业务表（中文名）是否为无 id 列的整表同步表（sync_from_cloud 跳过水位与 id 对账用）。
+pub fn is_idless_sheet(sheet_name: &str) -> bool {
+    table_name_en(sheet_name).and_then(idless_pk_col).is_some()
+}
+
 impl SupabaseClient {
     /// 创建客户端；`session_path` 非空时尝试恢复上次登录会话（重启免登录）。
     pub fn new(config: SupabaseConfig, session_path: Option<PathBuf>) -> Self {
@@ -861,7 +881,14 @@ impl SupabaseClient {
         const PAGE: usize = 1000;
         // 安全上限：防异常服务端翻页不收敛
         const HARD_LIMIT: usize = 200_000;
-        let incremental = updated_after.is_some();
+        let pk_col = idless_pk_col(table_en);
+        // 无 id 表恒全量（忽略水位）：增量路径按 updated_at,id 排序会 42703
+        let incremental = updated_after.is_some() && pk_col.is_none();
+        let order_expr: String = if incremental {
+            "updated_at.asc,id.asc".to_string()
+        } else {
+            format!("{}.asc", pk_col.unwrap_or("id"))
+        };
         let mut out: Vec<HashMap<String, String>> = Vec::new();
         let mut offset = 0usize;
         loop {
@@ -871,17 +898,14 @@ impl SupabaseClient {
                 "{}{}order={}&offset={}&limit={}",
                 url,
                 sep,
-                if incremental {
-                    // PostgREST order 多列用逗号，需要编码
-                    url_encode("updated_at.asc,id.asc")
-                } else {
-                    url_encode("id.asc")
-                },
+                url_encode(&order_expr),
                 offset,
                 PAGE
             );
-            if let Some(after) = updated_after {
-                url = format!("{}&updated_at=gte.{}", url, url_encode(after));
+            if incremental {
+                if let Some(after) = updated_after {
+                    url = format!("{}&updated_at=gte.{}", url, url_encode(after));
+                }
             }
             let resp = self
                 .inner

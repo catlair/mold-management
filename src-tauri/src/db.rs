@@ -100,6 +100,16 @@ fn migrate_columns(conn: &Connection) -> Result<(), String> {
 /// 注意：索引名必须用「idx_表名」而非 ASCII 化——SQLite 索引名是数据库级全局唯一的，
 /// 把中文表名替换成下划线会互相冲突，导致 `IF NOT EXISTS` 静默跳过、多数表永远无索引
 /// （历史上曾因此出现 update 退化为追加重复行、AI 批量修改把表写翻倍的事故）。
+/// 无 `id` 列的库存汇总表及其业务主键（与 supabase.rs 的 idless_pk_col 同口径，勿改单边）。
+const IDESS_TABLE_PK: &[(&str, &str)] = &[
+    ("冲头库存汇总", "punchId"),
+    ("牙板库存汇总", "dieId"),
+    ("皮带库存汇总", "beltId"),
+    ("主模具库存汇总", "mainMoldId"),
+    ("剪刀库存汇总", "scissorId"),
+    ("上冲库存汇总", "upperPunchId"),
+];
+
 pub fn ensure_unique_indexes(conn: &Connection) -> Result<(), String> {
     for &(sheet_name, columns) in excel::SHEETS {
         let has_id = columns.iter().any(|&(_, key)| key == "id");
@@ -122,6 +132,19 @@ pub fn ensure_unique_indexes(conn: &Connection) -> Result<(), String> {
             idx_name,
             sheet_table(sheet_name),
             column_name("id")
+        ))
+        .map_err(|e| format!("创建表「{}」唯一索引失败: {}", sheet_name, e))?;
+    }
+    // 无 id 列的库存汇总表：唯一索引建在各自业务主键上。
+    // INSERT OR REPLACE 依赖唯一约束去重——没有索引时每次同步都会追加重复行
+    // （历史上 update 退化为追加重复行的事故同理）。
+    for (sheet_name, pk_col) in IDESS_TABLE_PK {
+        let idx_name = format!("idx_{}", sheet_name);
+        conn.execute_batch(&format!(
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"{}\" ON {} ({});",
+            idx_name,
+            sheet_table(sheet_name),
+            column_name(pk_col)
         ))
         .map_err(|e| format!("创建表「{}」唯一索引失败: {}", sheet_name, e))?;
     }
