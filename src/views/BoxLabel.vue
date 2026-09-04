@@ -628,7 +628,7 @@ function buildPrintHtml(): string {
       grid-auto-rows: 53mm;
       gap: 5mm;
       justify-content: center;
-      align-content: start;
+      align-content: center; /* 剩余高度上下均分，保证 A4 上下留白对称 */
       page-break-after: always;
     }
     .page:last-child { page-break-after: auto; }
