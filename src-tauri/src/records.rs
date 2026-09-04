@@ -304,6 +304,21 @@ pub(crate) fn import_screw_attachment(
 }
 
 
+/// 读取包装箱标签产品模板（云端 box_label_preset，含 QAD 编码/打印类型）。
+/// 云端不可达时由前端回退内置模板，不阻塞页面。
+#[tauri::command]
+pub(crate) async fn list_box_label_presets() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Some(client) = crate::supabase::global() else {
+            return Err("云端未配置".to_string());
+        };
+        let rows = client.fetch_box_label_presets()?;
+        serde_json::to_value(rows).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("读取包装箱模板失败: {}", e))?
+}
+
 #[tauri::command]
 pub(crate) async fn read_screw_attachment(
     state: State<'_, AppState>,

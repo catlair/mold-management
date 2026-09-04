@@ -119,6 +119,7 @@
             <div class="preset-item-name">{{ p.name_spec }}</div>
             <div class="preset-item-meta">
               <span v-if="p.repo_no" class="tag">品号 {{ p.repo_no }}</span>
+              <span v-if="p.qad_code" class="tag">QAD {{ p.qad_code }}</span>
               <span v-if="p.batch_no" class="tag">批号 {{ p.batch_no }}</span>
               <span v-if="p.min_pack_qty" class="tag">数量 {{ p.min_pack_qty }}</span>
               <span class="tag src">{{ p.source }}</span>
@@ -184,24 +185,66 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { MessagePlugin } from 'tdesign-vue-next'
 import QRCode from 'qrcode'
 import presetsData from './box_label_presets.json'
+import { isTauriEnvironment } from '../api'
+import { getSupabase as webGetSupabase } from '../api/web/supabaseClient'
 
 interface Preset {
   source: string
   type: string
   name_spec: string
   repo_no: string
+  qad_code?: string
   batch_no: string
   min_pack_qty: string
   inner_pack_qty: string
   pack_qty: string
   company: string
+  print_type?: string
 }
 
-const presets = presetsData as Preset[]
+// 模板云端加载（box_label_preset 表，含 QAD 编码/打印类型）：
+// 桌面端经 Rust 命令（复用内置云端配置），Web 端直连；
+// 云端不可达/未配置时回退内置 JSON，离线也能打印。
+const presets = ref<Preset[]>(presetsData as Preset[])
+
+async function loadPresets() {
+  try {
+    let rows: Record<string, unknown>[] | null = null
+    if (isTauriEnvironment()) {
+      rows = await invoke<Record<string, unknown>[]>('list_box_label_presets')
+    } else {
+      const { data, error } = await webGetSupabase()
+        .from('box_label_preset')
+        .select('*')
+        .order('createdAt')
+      if (error) throw new Error(error.message)
+      rows = (data ?? []) as Record<string, unknown>[]
+    }
+    if (!Array.isArray(rows) || rows.length === 0) return
+    presets.value = rows.map((r) => ({
+      source: String(r.source ?? ''),
+      type: '包装箱标识',
+      name_spec: String(r.nameSpec ?? ''),
+      repo_no: String(r.repoNo ?? ''),
+      qad_code: String(r.qadCode ?? ''),
+      batch_no: String(r.batchNo ?? ''),
+      min_pack_qty: Number(r.minPackQty ?? 0) > 0 ? `${r.minPackQty}PCS` : '',
+      inner_pack_qty:
+        Number(r.innerPackQty ?? 0) > 0 ? `${r.innerPackQty}（${r.innerPackUnit || '袋'}）` : '',
+      pack_qty: Number(r.packQty ?? 0) > 0 ? `${r.packQty}PCS` : '',
+      company: String(r.company ?? ''),
+      print_type: String(r.printType ?? 'qrcode'),
+    }))
+  } catch {
+    /* 云端不可达：保留内置兜底模板 */
+  }
+}
+onMounted(loadPresets)
 
 function parseQty(v: string): number {
   if (!v) return 0
@@ -305,9 +348,10 @@ const presetKeyword = ref('')
 
 const filteredPresets = computed(() => {
   const kw = presetKeyword.value.trim().toLowerCase()
-  if (!kw) return presets
-  return presets.filter(p => {
-    return [p.name_spec, p.repo_no, p.batch_no, p.source].some(v => v && v.toLowerCase().includes(kw))
+  if (!kw) return presets.value
+  return presets.value.filter(p => {
+    return [p.name_spec, p.repo_no, p.qad_code, p.batch_no, p.source]
+      .some(v => v && v.toLowerCase().includes(kw))
   })
 })
 
@@ -590,7 +634,8 @@ function buildPrintHtml(): string {
 }
 .page-header h1 { margin: 0 0 6px; font-size: 22px; }
 .page-header .muted { margin: 0; color: var(--text-muted); font-size: 13px; }
-.config-form { background: var(--surface-muted); padding: 12px 16px; border-radius: 8px; display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.config-form { background: var(--surface-muted); padding: 12px 16px; border-radius: 8px; display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.config-form .form-actions { margin-left: auto; display: flex; gap: 10px; }
 .config-item { display: flex; flex-direction: column; gap: 4px; }
 .config-item .field-label { font-size: 12px; color: var(--text-muted); }
 .rows-editor { display: flex; flex-direction: column; gap: 12px; }

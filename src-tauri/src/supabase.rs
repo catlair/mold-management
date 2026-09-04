@@ -1187,6 +1187,33 @@ impl SupabaseClient {
         Ok(count)
     }
 
+    /// 读取包装箱标签产品模板（box_label_preset，含 QAD 编码与打印类型）。
+    /// 模板为非敏感产品信息，量小且低频——用 quick 客户端（短超时），失败由前端回退内置模板。
+    pub fn fetch_box_label_presets(&self) -> Result<Vec<Value>, String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let url = format!(
+            "{}?select=*&order=createdAt.asc",
+            self.endpoint("box_label_preset")
+        );
+        let resp = self
+            .inner
+            .quick
+            .get(url)
+            .headers(self.headers())
+            .send()
+            .map_err(|e| format!("拉取包装箱模板失败: {}", e))?;
+        if !self.ok(&resp) {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("拉取包装箱模板失败: HTTP {} {}", status, text));
+        }
+        resp.json()
+            .map_err(|e| format!("解析包装箱模板失败: {}", e))
+    }
+
     /// 读取 AI 知识库全部条目（云端 agent_knowledge 表，PC/移动端共用真源）。
     pub fn pull_agent_knowledge(&self) -> Result<Vec<String>, String> {
         let cfg = self.cfg();
