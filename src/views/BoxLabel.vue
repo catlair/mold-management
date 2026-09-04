@@ -628,8 +628,8 @@ function buildPrintHtml(): string {
       grid-template-columns: repeat(2, 97mm);
       grid-auto-rows: 53mm;
       gap: 5mm 8mm;
-      padding: 0 4mm;
-      align-content: center; /* 剩余高度上下均分，保证 A4 上下留白对称 */
+      /* A4 高 297mm：5 行标签 + 行距 = 285mm，剩余 12mm 上下各 6mm（顶部内边距实现） */
+      padding: 6mm 4mm 0;
       page-break-after: always;
     }
     .page:last-child { page-break-after: auto; }
