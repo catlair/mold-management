@@ -34,6 +34,8 @@
         >
           <template #prefix-icon><t-icon name="lock-on" /></template>
         </t-input>
+
+        <t-checkbox v-model="remember" @change="persistRemembered">记住账号和密码</t-checkbox>
       </div>
 
       <div v-if="error" class="login-error" role="alert">
@@ -62,7 +64,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { supabaseApi } from '../api'
@@ -76,12 +78,57 @@ const password = ref('')
 const loading = ref(false)
 const error = ref<string | null>(null)
 
+// 记住账号密码：勾选后存 localStorage，点登录即保存（不依赖登录成功），下次自动回填。
+// 密码仅 base64 混淆（个人设备内部工具，非安全边界）。
+const remember = ref(false)
+const REMEMBER_KEY = 'mold:login_remember'
+
+function loadRemembered() {
+  try {
+    const raw = localStorage.getItem(REMEMBER_KEY)
+    if (!raw) return
+    const o = JSON.parse(raw) as { u?: unknown; p?: unknown; remember?: unknown }
+    if (o?.remember) {
+      if (typeof o.u === 'string') username.value = o.u
+      if (typeof o.p === 'string') {
+        try {
+          password.value = atob(o.p)
+        } catch {
+          /* 旧格式/损坏忽略 */
+        }
+      }
+      remember.value = true
+    }
+  } catch {
+    /* 读取失败不阻塞 */
+  }
+}
+
+function persistRemembered() {
+  try {
+    if (remember.value && username.value.trim() && password.value) {
+      localStorage.setItem(
+        REMEMBER_KEY,
+        JSON.stringify({ u: username.value.trim(), p: btoa(password.value), remember: true }),
+      )
+    } else {
+      localStorage.removeItem(REMEMBER_KEY)
+    }
+  } catch {
+    /* 写入失败忽略 */
+  }
+}
+
+onMounted(loadRemembered)
+
 async function handleLogin() {
   const name = username.value.trim()
   if (!name || !password.value) {
     error.value = '请输入账号和密码'
     return
   }
+  // 无论登录成败都先记住输入的账号密码：登录失败（如网络原因）下次也能直接重试
+  persistRemembered()
   loading.value = true
   error.value = null
   const failure = await login(name, password.value)
@@ -182,6 +229,10 @@ function handleSkip() {
 .login-label {
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.login-form :deep(.t-checkbox) {
+  margin-top: 2px;
 }
 
 .login-error {

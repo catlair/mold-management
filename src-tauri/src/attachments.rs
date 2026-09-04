@@ -566,12 +566,16 @@ pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, 
 
 /// 返回附件元数据与本地文件**绝对路径**（不做 base64）。
 /// 前端经 Tauri asset 协议（convertFileSrc）直读文件，避免大图 base64 过 IPC 导致 WebView 卡顿/无响应。
+/// 注意：不要返回 canonicalize() 的 `\\?\E:\...` 形式——asset 协议/scope 匹配对 UNC 前缀路径会失败，
+/// 这里用「root.join(relative_path)」的普通绝对路径（canonical 结果仅用于存在性/越界校验）。
 /// 调用方（records::get_screw_attachment_path）负责把该路径加入 asset 协议运行时白名单。
 pub fn content_path(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
-    let (attachment, path) = resolve_attachment_file(data_file_path, attachment_id)?;
+    let (attachment, _canonical) = resolve_attachment_file(data_file_path, attachment_id)?;
+    let root = attachment_root(data_file_path)?;
+    let plain = root.join(&attachment.relative_path);
     Ok(json!({
         "attachment": attachment,
-        "path": path.to_string_lossy(),
+        "localPath": plain.to_string_lossy(),
     }))
 }
 

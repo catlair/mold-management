@@ -297,7 +297,14 @@ export const screwAttachmentApi = isTauri()
       importFile: async (_screwSpecId: string, _file: File): Promise<ScrewAttachment> => {
         throw new Error('桌面应用请通过系统文件选择器导入附件')
       },
-      read: (attachmentId: string) => invoke<AttachmentContent>('get_screw_attachment_path', { attachmentId }),
+      read: async (attachmentId: string): Promise<AttachmentContent> => {
+        // 后端返回 { attachment, localPath }（不做 base64）；data 留空，预览组件按 localPath 直读
+        const raw = await invoke<{ attachment: ScrewAttachment; localPath?: string }>(
+          'get_screw_attachment_path',
+          { attachmentId },
+        )
+        return { attachment: raw.attachment, data: '', localPath: raw.localPath }
+      },
       update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
         invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),
       remove: (attachmentId: string) => invoke<boolean>('delete_screw_attachment', { attachmentId }),
