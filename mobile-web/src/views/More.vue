@@ -169,10 +169,12 @@ async function onUpdateCheck() {
   // 完整版（APK）通道：热更无新包/已暂存后，若发布了更高的完整版则弹下载链接
   const current = runningVersion.value || appVersion
   let remote: Awaited<ReturnType<typeof fetchRemoteUpdate>> = null
+  let manifestError = ''
   try {
     remote = await fetchRemoteUpdate()
-  } catch {
-    // 清单拉取失败（弱网等）：不阻塞下面的 OTA 结果提示
+  } catch (e) {
+    // 清单拉取失败（弱网等）：不阻塞下面的 OTA 结果提示，但记录原因
+    manifestError = e instanceof Error ? e.message : String(e)
   }
   if (remote && current && isNewerVersion(remote.version, current)) {
     const dialog = DialogPlugin.confirm({
@@ -195,7 +197,29 @@ async function onUpdateCheck() {
   }
   // 两端（OTA + 完整版）都无更新
   if (outcome.status === 'upToDate' || outcome.status === 'alreadyStaged') {
-    MessagePlugin.info(`已是最新（运行 v${runningVersion.value || appVersion}）`)
+    if (remote?.apkUrl) {
+      // 已是最新也给出完整版 APK 直链，方便随时重装/换机
+      const dialog = DialogPlugin.confirm({
+        header: `已是最新版本 v${current}`,
+        body: `完整版安装包直链：\n${remote.apkUrl}`,
+        confirmBtn: { content: '打开下载', theme: 'primary' },
+        cancelBtn: '关闭',
+        onConfirm: async () => {
+          try {
+            await downloadUpdate(remote)
+            MessagePlugin.success('已打开下载页，请到浏览器/通知栏查看下载进度')
+          } catch {
+            MessagePlugin.warning('打开浏览器失败，请长按复制链接到浏览器下载')
+          }
+          dialog.destroy()
+        },
+        onClose: () => dialog.destroy(),
+      })
+    } else if (manifestError) {
+      MessagePlugin.warning(`已是最新（运行 v${current}）；更新清单拉取失败：${manifestError}`)
+    } else {
+      MessagePlugin.info(`已是最新（运行 v${current}）`)
+    }
   } else {
     MessagePlugin.warning(`暂无可用更新（${outcome.status}）`)
   }

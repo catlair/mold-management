@@ -285,11 +285,13 @@ onMounted(loadData)
       </AppField>
 
       <AppField label="外部ID">
-        <SpecField v-model="form.externalId" placeholder="如 A-001" />
+        <!-- 外部ID是原文编码（如 123-45），不走规格格式化，普通输入即可 -->
+        <t-input v-model="form.externalId" size="large" placeholder="如 A-001" clearable />
       </AppField>
 
       <AppField label="客户库存码">
-        <SpecField v-model="form.customerInventoryCode" placeholder="客户方物料码（选填）" />
+        <!-- 客户库存码是原文编码（如 12-34、10x20），不走规格格式化，普通输入即可 -->
+        <t-input v-model="form.customerInventoryCode" size="large" placeholder="客户方物料码（选填）" clearable />
       </AppField>
 
       <AppField label="关联冲头" tip="可多选；选「无需冲头」标记该规格不需要冲头">

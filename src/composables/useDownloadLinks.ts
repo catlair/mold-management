@@ -1,7 +1,7 @@
-// 手动下载直链：拉取发布脚本生成的两份清单（经 CF Worker 反代 cy.thefish.icu/updates/*），
+// 手动下载直链：拉取发布脚本生成的清单（经 CF Worker 反代 cy.thefish.icu/updates/*），
 // 供 Web 端「个人中心」在登录后展示「获取最新安装包」下载区。
 // - update.json（桌面）：platforms.windows-x86_64.url 为 exe 直链；顶层 apkUrl 为移动 apk 直链
-// - mobile.json（移动）：apkUrl 为 apk 直链
+// - tauri-mobile.json（移动，v0.2.15 起的清单名，替代旧 mobile.json）：apkUrl 为 apk 直链
 // 清单与安装包均走 CF 边缘代理（JSON 每次回源、exe/apk 边缘缓存 immutable），避免直连 Supabase。
 import { ref } from 'vue'
 
@@ -36,14 +36,19 @@ export async function fetchDownloadLinks(): Promise<DownloadLinks> {
       result.apkUrl = desktop.apkUrl
       result.mobileVersion = desktop.version ?? null
     }
-    // 兜底：桌面清单无 apkUrl 时（旧版 update.json）再拉移动清单。
+    // 兜底：桌面清单无 apkUrl 时（纯桌面发布），再拉移动清单（v0.2.15 起为 tauri-mobile.json；
+    // 旧 mobile.json 已停更，仅作历史兼容保留）。
     if (!result.apkUrl) {
-      const mobile = await fetch(`${BASE}mobile.json`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null)
-      if (mobile && mobile.apkUrl) {
-        result.apkUrl = mobile.apkUrl
-        result.mobileVersion = mobile.version ?? null
+      const manifests = await Promise.all([
+        fetch(`${BASE}tauri-mobile.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${BASE}mobile.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ])
+      for (const mobile of manifests) {
+        if (mobile && mobile.apkUrl) {
+          result.apkUrl = mobile.apkUrl
+          result.mobileVersion = mobile.version ?? null
+          break
+        }
       }
     }
   } catch {

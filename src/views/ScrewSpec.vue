@@ -194,12 +194,14 @@
           </t-col>
           <t-col :xs="12" :sm="4" :md="4" :lg="3">
             <t-form-item label="外部ID">
-              <SpecInput v-model="form.externalId" placeholder="如 A-001" />
+              <!-- 外部ID是原文编码（如 123-45），不走规格格式化，普通输入即可 -->
+              <t-input v-model="form.externalId" placeholder="如 A-001" clearable />
             </t-form-item>
           </t-col>
           <t-col :xs="12" :sm="4" :md="4" :lg="3">
             <t-form-item label="客户库存码">
-              <SpecInput v-model="form.customerInventoryCode" placeholder="客户方物料码（选填）" />
+              <!-- 客户库存码是原文编码（如 12-34、10x20），不走规格格式化，普通输入即可 -->
+              <t-input v-model="form.customerInventoryCode" placeholder="客户方物料码（选填）" clearable />
             </t-form-item>
           </t-col>
           <t-col :span="12">
