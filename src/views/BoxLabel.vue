@@ -54,15 +54,15 @@
         <div class="card-body">
           <div class="field-row field-row-full">
             <label class="field-label">名称及规格</label>
-            <t-input v-model="row.name_spec" placeholder="如 十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
+            <t-input v-model="row.name_spec" placeholder="十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">品号</label>
-            <t-input v-model="row.repo_no" placeholder="如 CHCQP00264" size="small" />
+            <t-input v-model="row.repo_no" placeholder="CHCQP00264" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">生产批号</label>
-            <t-input v-model="row.batch_no" placeholder="如 20260702" size="small" />
+            <t-input v-model="row.batch_no" placeholder="20260702" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">最小包装数量</label>
@@ -254,14 +254,24 @@ const companyCode = ref(persisted?.companyCode ?? '02001')
 const companyName = ref(persisted?.companyName ?? '重庆超艺贸易有限公司')
 
 function blankRow(): BoxLabelRow {
+  // 所有字段直接带默认值（取自产品模板，当前为 CHCQP00264），
+  // 新增/清空后即为可打印状态，而不是空输入框
+  const p = presets.find(item => item.type === '包装箱标识') ?? presets[0]
+  if (!p) {
+    return {
+      name_spec: '', repo_no: '', batch_no: '',
+      min_pack_qty: 2500, inner_pack_qty: 4, inner_pack_unit: '袋', pack_qty: 10000, qty: 1,
+    }
+  }
+  const inner = parseInner(p.inner_pack_qty || p.min_pack_qty)
   return {
-    name_spec: '',
-    repo_no: '',
-    batch_no: '',
-    min_pack_qty: 2500,
-    inner_pack_qty: 4,
-    inner_pack_unit: '袋',
-    pack_qty: 10000,
+    name_spec: p.name_spec || '',
+    repo_no: p.repo_no || '',
+    batch_no: p.batch_no || '',
+    min_pack_qty: p.min_pack_qty ? parseQty(p.min_pack_qty) : 2500,
+    inner_pack_qty: inner.qty || 4,
+    inner_pack_unit: inner.unit || '袋',
+    pack_qty: p.pack_qty ? parseQty(p.pack_qty) : 10000,
     qty: 1,
   }
 }
