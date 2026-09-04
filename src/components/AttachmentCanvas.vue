@@ -60,7 +60,6 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { convertFileSrc } from '@tauri-apps/api/core'
 import { promptDialog } from '../utils/dialog'
 import type { AttachmentAnnotation, AttachmentContent, AnnotationTool } from '../api'
 
@@ -133,15 +132,9 @@ async function loadContent() {
       const pdfjs = await import('pdfjs-dist')
       const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-      // 桌面端优先 asset 协议直读文件（不经 base64/IPC，避免大文件卡顿）
-      const bytes = props.content.localPath
-        ? new Uint8Array(
-            await (async () => {
-              const resp = await fetch(convertFileSrc(props.content!.localPath!))
-              if (!resp.ok) throw new Error(`读取附件失败（HTTP ${resp.status}）`)
-              return resp.arrayBuffer()
-            })(),
-          )
+      // 桌面端：二进制 IPC 直传的原始字节（不经 base64 巨串）；Web 端回退 base64
+      const bytes = props.content.rawBytes
+        ? new Uint8Array(props.content.rawBytes)
         : base64Bytes(props.content.data)
       pdfDocument = await pdfjs.getDocument({ data: bytes }).promise
       pageCount.value = pdfDocument.numPages
@@ -170,11 +163,22 @@ async function prepareCanvases(width: number, height: number) {
 async function renderImage() {
   if (!props.content) return
   const image = new Image()
-  // 桌面端走 asset 协议直读本地文件（浏览器流式解码，不经 base64 巨串）
-  image.src = props.content.localPath
-    ? convertFileSrc(props.content.localPath)
-    : `data:${props.content.attachment.mimeType};base64,${props.content.data}`
-  await image.decode()
+  if (props.content.rawBytes) {
+    // 桌面端：Blob URL 解码（浏览器异步解码，不经 base64 巨串）
+    const blob = new Blob([props.content.rawBytes], {
+      type: props.content.attachment.mimeType || 'application/octet-stream',
+    })
+    const url = URL.createObjectURL(blob)
+    try {
+      image.src = url
+      await image.decode()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } else {
+    image.src = `data:${props.content.attachment.mimeType};base64,${props.content.data}`
+    await image.decode()
+  }
   const maxWidth = 1100
   const scale = Math.min(1, maxWidth / image.naturalWidth)
   await prepareCanvases(image.naturalWidth * scale, image.naturalHeight * scale)

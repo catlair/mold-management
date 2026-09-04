@@ -1380,6 +1380,9 @@ impl SupabaseClient {
     }
 
     /// 从 Storage 下载附件二进制。
+    /// 优先走 CF Worker 附件代理（cy.thefish.icu/att，与 Web 端同链路）：国内直连
+    /// supabase.co 大文件下载常被中途重置（reqwest 表现为 "error decoding response body"）；
+    /// 代理失败（未登录 401 / Worker 不可达）回退直连 Storage。
     pub fn download_attachment(
         &self,
         screw_spec_id: &str,
@@ -1389,27 +1392,40 @@ impl SupabaseClient {
         if !cfg.is_configured() {
             return Err("Supabase 未配置".to_string());
         }
-        let url = format!(
+        const CF_ATT_BASE: &str = "https://cy.thefish.icu/att";
+        let direct_url = format!(
             "{}/storage/v1/object/{}/{}",
             cfg.url.trim_end_matches('/'),
             STORAGE_BUCKET,
             storage_path(screw_spec_id, attachment_id)
         );
-        let resp = self
-            .inner
-            .client
-            .get(url)
-            .headers(self.headers())
-            .send()
-            .map_err(|e| format!("下载附件失败: {}", e))?;
-        if !self.ok(&resp) {
-            let status = resp.status();
-            let text = resp.text().unwrap_or_default();
-            return Err(format!("下载附件失败: HTTP {} {}", status, text));
+        let fetch_bytes = |url: &str, label: &str| -> Result<Vec<u8>, String> {
+            let resp = self
+                .inner
+                .client
+                .get(url)
+                .headers(self.headers())
+                .send()
+                .map_err(|e| format!("下载附件失败({label}): {}", e))?;
+            if !self.ok(&resp) {
+                let status = resp.status();
+                let text = resp.text().unwrap_or_default();
+                return Err(format!("下载附件失败({label}): HTTP {} {}", status, text));
+            }
+            resp.bytes()
+                .map(|b| b.to_vec())
+                .map_err(|e| format!("读取附件响应失败({label}): {}", e))
+        };
+        let proxy_url = format!("{}/{}/{}", CF_ATT_BASE, screw_spec_id, attachment_id);
+        match fetch_bytes(&proxy_url, "代理") {
+            Ok(bytes) => Ok(bytes),
+            Err(proxy_err) => {
+                // 未登录（Worker 401）时直接走直连并保留其错误；其余情况带回双方原因
+                fetch_bytes(&direct_url, "直连").map_err(|direct_err| {
+                    format!("{}；{}", proxy_err, direct_err)
+                })
+            }
         }
-        resp.bytes()
-            .map(|b| b.to_vec())
-            .map_err(|e| format!("读取附件响应失败: {}", e))
     }
 
     /// 从 Storage 删除附件对象（不存在时视为成功）。

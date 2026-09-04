@@ -240,6 +240,7 @@ pub fn run() {
             records::import_screw_attachment,
             records::read_screw_attachment,
             records::get_screw_attachment_path,
+            records::read_screw_attachment_raw,
             records::update_screw_attachment,
             records::delete_screw_attachment,
             sync_cmds::get_webdav_config,

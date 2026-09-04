@@ -77,10 +77,10 @@ export interface ScrewAttachment {
 
 export interface AttachmentContent {
   attachment: ScrewAttachment
-  /** base64 内容（Web 端 / 旧桌面回退）。桌面端优先使用 localPath（asset 协议直读，避免大文件过 IPC 卡顿）。 */
+  /** base64 内容（Web 端）。桌面端优先使用 rawBytes（二进制 IPC 直读，避免大文件过 JSON/base64 卡顿）。 */
   data: string
-  /** 桌面端：附件本地绝对路径（配合 Tauri asset 协议 convertFileSrc 使用）。 */
-  localPath?: string
+  /** 桌面端：附件原始字节（tauri::ipc::Response 裸二进制直传）。 */
+  rawBytes?: ArrayBuffer
 }
 
 // ========== 浏览器预览模式 ==========
@@ -298,12 +298,13 @@ export const screwAttachmentApi = isTauri()
         throw new Error('桌面应用请通过系统文件选择器导入附件')
       },
       read: async (attachmentId: string): Promise<AttachmentContent> => {
-        // 后端返回 { attachment, localPath }（不做 base64）；data 留空，预览组件按 localPath 直读
-        const raw = await invoke<{ attachment: ScrewAttachment; localPath?: string }>(
-          'get_screw_attachment_path',
-          { attachmentId },
-        )
-        return { attachment: raw.attachment, data: '', localPath: raw.localPath }
+        // 元数据（轻量 JSON）与正文（裸二进制 IPC）分开取：正文不经 JSON/base64 序列化，
+        // 大图/PDF 不再产生巨型字符串卡死 WebView
+        const meta = await invoke<{ attachment: ScrewAttachment }>('get_screw_attachment_path', {
+          attachmentId,
+        })
+        const rawBytes = await invoke<ArrayBuffer>('read_screw_attachment_raw', { attachmentId })
+        return { attachment: meta.attachment, data: '', rawBytes }
       },
       update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
         invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),

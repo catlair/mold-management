@@ -19,11 +19,7 @@
       }
     ],
     "security": {
-      "csp": null,
-      "assetProtocol": {
-        "enable": true,
-        "scope": ["$APPDATA/**", "$APPCONFIG/**", "$DATA/**"]
-      }
+      "csp": null
     }
   },
   "bundle": {

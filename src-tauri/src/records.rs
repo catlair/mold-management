@@ -1,6 +1,6 @@
 //! 业务数据 CRUD、操作日志、附件与系统设置命令。
 use serde_json::{json, Value};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, State};
 use std::collections::HashMap;
 
 use crate::app_config::{self, AppState};
@@ -310,20 +310,31 @@ pub(crate) fn read_screw_attachment(state: State<AppState>, attachment_id: Strin
     attachments::read_content(&path, &attachment_id)
 }
 
-/// 返回附件本地绝对路径（不做 base64），并把该文件加入 asset 协议运行时白名单。
-/// 数据目录可由用户自定义，静态 scope 覆盖不到，必须在返回前动态放行。
+/// 返回附件元数据（含本地路径信息，供调试；正文二进制走 read_screw_attachment_raw）。
 #[tauri::command]
 pub(crate) fn get_screw_attachment_path(
-    app: tauri::AppHandle,
     state: State<AppState>,
     attachment_id: String,
 ) -> Result<Value, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let value = attachments::content_path(&path, &attachment_id)?;
-    if let Some(file) = value.get("path").and_then(Value::as_str) {
-        let _ = app.asset_protocol_scope().allow_file(file);
-    }
-    Ok(value)
+    attachments::content_path(&path, &attachment_id)
+}
+
+/// 读取附件原始字节（tauri::ipc::Response 裸二进制传输，不经 JSON/base64 序列化）。
+/// 云端懒下载（阻塞 reqwest）必须在 spawn_blocking 中执行：同步命令跑在 async 运行时上，
+/// 直接阻塞会占用运行时线程导致其它命令排队（表现为程序短暂无响应）。
+#[tauri::command]
+pub(crate) async fn read_screw_attachment_raw(
+    state: State<'_, AppState>,
+    attachment_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_attachment, bytes) = attachments::read_bytes(&file_path, &attachment_id)?;
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| format!("读取附件失败: {}", e))?
 }
 
 

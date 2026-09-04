@@ -564,6 +564,17 @@ pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, 
     Ok(json!({ "attachment": attachment, "data": data }))
 }
 
+/// 读取附件原始字节（配合 read_screw_attachment_raw 经 tauri::ipc::Response 传输，
+/// 不做 base64/JSON 序列化，避免大文件卡顿）。
+pub fn read_bytes(
+    data_file_path: &str,
+    attachment_id: &str,
+) -> Result<(ScrewAttachment, Vec<u8>), String> {
+    let (attachment, path) = resolve_attachment_file(data_file_path, attachment_id)?;
+    let bytes = fs::read(path).map_err(|e| format!("读取附件失败: {e}"))?;
+    Ok((attachment, bytes))
+}
+
 /// 返回附件元数据与本地文件**绝对路径**（不做 base64）。
 /// 前端经 Tauri asset 协议（convertFileSrc）直读文件，避免大图 base64 过 IPC 导致 WebView 卡顿/无响应。
 /// 注意：不要返回 canonicalize() 的 `\\?\E:\...` 形式——asset 协议/scope 匹配对 UNC 前缀路径会失败，
