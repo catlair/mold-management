@@ -618,16 +618,17 @@ function escapeHtml(s: string): string {
 function buildPrintHtml(): string {
   const css = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    @page { size: A4 portrait; margin: 2mm; }
+    @page { size: A4 portrait; margin: 0mm; }
     body { font-family: '微软雅黑', 'SimSun', sans-serif; color: #000; background: #fff; }
     /* 标签实体尺寸 97×53mm（对齐原版 97mm 并略加高）；边框颜色调淡。
-       页面用固定标签尺寸 + 居中，避免浏览器打印缩放把标签吞小。 */
+       宽度精确铺满 A4：左右外侧各 4mm，中间裁切线两侧 8mm（= 外侧两倍，中间剪开）。
+       页面用固定标签尺寸，避免浏览器打印缩放把标签吞小。 */
     .page {
       display: grid;
       grid-template-columns: repeat(2, 97mm);
       grid-auto-rows: 53mm;
-      gap: 5mm;
-      justify-content: center;
+      gap: 5mm 8mm;
+      padding: 0 4mm;
       align-content: center; /* 剩余高度上下均分，保证 A4 上下留白对称 */
       page-break-after: always;
     }
@@ -761,8 +762,8 @@ function buildPrintHtml(): string {
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: repeat(5, 1fr);
-  gap: 12px;
-  padding: 6px;
+  gap: 12px 16px;
+  padding: 0 8px;
   min-height: 900px;
 }
 
