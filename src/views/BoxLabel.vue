@@ -37,22 +37,6 @@
         </div>
       </div>
 
-      <!-- 常用产品一键填充：点击直接新建一张已填好的标签卡 -->
-      <div v-if="presets.length" class="quick-presets">
-        <span class="quick-label">快速填充</span>
-        <button
-          v-for="(p, i) in presets"
-          :key="i"
-          type="button"
-          class="quick-chip"
-          :title="p.repo_no ? `品号 ${p.repo_no}` : ''"
-          @click="applyPreset(p)"
-        >
-          <t-icon name="folder-open" />
-          {{ p.name_spec }}
-        </button>
-      </div>
-
       <div v-for="(row, rIndex) in rows" :key="rIndex" class="label-card">
         <div class="card-head">
           <span class="card-index">标签 {{ rIndex + 1 }}</span>
@@ -70,15 +54,15 @@
         <div class="card-body">
           <div class="field-row field-row-full">
             <label class="field-label">名称及规格</label>
-            <t-input v-model="row.name_spec" placeholder="如 十字槽自攻螺钉Screw st4.2X13(白色)" size="small" :status="row.name_spec ? undefined : 'error'" />
+            <t-input v-model="row.name_spec" placeholder="如 十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">品号</label>
-            <t-input v-model="row.repo_no" placeholder="如 CHCQP00264" size="small" :status="row.repo_no ? undefined : 'error'" />
+            <t-input v-model="row.repo_no" placeholder="如 CHCQP00264" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">生产批号</label>
-            <t-input v-model="row.batch_no" placeholder="如 20260702" size="small" :status="row.batch_no ? undefined : 'error'" />
+            <t-input v-model="row.batch_no" placeholder="如 20260702" size="small" />
           </div>
           <div class="field-row">
             <label class="field-label">最小包装数量</label>
@@ -97,7 +81,7 @@
           <div class="field-row">
             <label class="field-label">包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="small" :theme="'column'" class="num-input" :status="row.pack_qty > 0 ? undefined : 'error'" />
+              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="small" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
           </div>
@@ -165,9 +149,9 @@
                 </tr>
                 <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.repo_no }}</td></tr>
                 <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.batch_no }}</td></tr>
-                <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ fmtQty(page[slotIndex(row * 2 - 2)!]!.min_pack_qty) }}</td></tr>
-                <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ fmtInner(page[slotIndex(row * 2 - 2)!]!) }}</td></tr>
-                <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ fmtQty(page[slotIndex(row * 2 - 2)!]!.pack_qty) }}</td></tr>
+                <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.min_pack_qty }}PCS</td></tr>
+                <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_unit || '袋' }}）</td></tr>
+                <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 2)!]!.pack_qty }}PCS</td></tr>
                 <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
                 </tbody>
               </table>
@@ -184,9 +168,9 @@
                 </tr>
                 <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.repo_no }}</td></tr>
                 <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.batch_no }}</td></tr>
-                <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ fmtQty(page[slotIndex(row * 2 - 1)!]!.min_pack_qty) }}</td></tr>
-                <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ fmtInner(page[slotIndex(row * 2 - 1)!]!) }}</td></tr>
-                <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ fmtQty(page[slotIndex(row * 2 - 1)!]!.pack_qty) }}</td></tr>
+                <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.min_pack_qty }}PCS</td></tr>
+                <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_unit || '袋' }}）</td></tr>
+                <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 1)!]!.pack_qty }}PCS</td></tr>
                 <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
                 </tbody>
               </table>
@@ -328,22 +312,6 @@ function fillRowFromPreset(row: BoxLabelRow, preset: Preset) {
   if (preset.pack_qty) row.pack_qty = parseQty(preset.pack_qty)
   else row.pack_qty = row.min_pack_qty
   if (preset.company) companyName.value = preset.company
-}
-
-// 快捷条一键填充：新建一张卡并套用模板（模板已精简，通常只有一个产品）
-function applyPreset(preset: Preset) {
-  const row = blankRow()
-  fillRowFromPreset(row, preset)
-  rows.push(row)
-  MessagePlugin.success(`已填充：${preset.name_spec}`)
-}
-
-// 数量显示：0/空不打印「0PCS」这类无意义值，留空更符合实际标签
-function fmtQty(v: number): string {
-  return v > 0 ? `${v}PCS` : ''
-}
-function fmtInner(r: BoxLabelRow): string {
-  return r.inner_pack_qty > 0 ? `${r.inner_pack_qty}（${r.inner_pack_unit || '袋'}）` : ''
 }
 
 // 打开模板选择对话框。targetIndex=-1 表示新增一张卡；>=0 表示填充指定卡片
@@ -580,9 +548,9 @@ function buildPrintHtml(): string {
               </tr>
               <tr><td class="a">品　号</td><td class="bc" colspan="2">${escapeHtml(r.repo_no)}</td></tr>
               <tr><td class="a">生产批号</td><td class="bc" colspan="2">${escapeHtml(r.batch_no)}</td></tr>
-              <tr><td class="a">最小包装数量</td><td class="bc" colspan="2">${fmtQty(r.min_pack_qty)}</td></tr>
-              <tr><td class="a">内包装数量</td><td class="bc" colspan="2">${fmtInner(r)}</td></tr>
-              <tr><td class="a">包装数量</td><td class="pack" colspan="3">${fmtQty(r.pack_qty)}</td></tr>
+              <tr><td class="a">最小包装数量</td><td class="bc" colspan="2">${r.min_pack_qty}PCS</td></tr>
+              <tr><td class="a">内包装数量</td><td class="bc" colspan="2">${r.inner_pack_qty}（${escapeHtml(r.inner_pack_unit || '袋')}）</td></tr>
+              <tr><td class="a">包装数量</td><td class="pack" colspan="3">${r.pack_qty}PCS</td></tr>
               <tr><td class="company" colspan="4">${escapeHtml(companyName.value)}</td></tr>
               </tbody>
             </table>
@@ -619,11 +587,6 @@ function buildPrintHtml(): string {
 .editor-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .toolbar-actions { display: flex; gap: 8px; }
 .editor-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.quick-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.quick-label { font-size: 12px; color: var(--text-muted); }
-.quick-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card-bg); color: var(--text-primary); font-size: 12px; cursor: pointer; transition: 160ms ease; }
-.quick-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--surface-hover); }
-.quick-chip .t-icon { font-size: 13px; }
 .label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .card-actions { display: flex; gap: 8px; }
