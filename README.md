@@ -9,7 +9,7 @@
 | 桌面端 | Tauri 2（Rust）+ Vue 3 + TypeScript + TDesign |
 | 移动 App（Android） | Tauri 2 壳 + Vue3 移动 Web 前端（`mobile-web/src-tauri`） |
 | 移动 Web 端 | Vue3 + TDesign 移动 Web PWA（`mobile-web`，cy.thefish.icu，离线优先） |
-| 桌面 Web 端 | Vue 3 + Supabase 直连 + Rust WASM 核心计算（cyweb.thefish.icu） |
+| 桌面 Web 端 | Vue 3 + Supabase 直连 + Rust WASM 核心计算（pc.cy.thefish.icu，备用 cyweb.thefish.icu） |
 | 云端 | Supabase（PostgreSQL + PostgREST），本地 SQLite 副本（桌面端）+ IndexedDB 持库（Web/移动端） |
 
 > 历史：Flutter 移动端（APK/PWA）已于 2026-09-03 退役，详见 `docs/mobile-stack-2026-09-03.md`。
@@ -23,7 +23,7 @@
    │          │          │          │          │
  桌面端 Tauri 移动App    移动Web端  桌面 Web 端
  SQLite 副本 IndexedDB   IndexedDB  IndexedDB
- WebDAV 快照 (Tauri壳)   Vue PWA   Vue(cyweb)
+ WebDAV 快照 (Tauri壳)   Vue PWA   Vue(pc.cy)
 ```
 
 - **云端是唯一真源**，各端维护本地副本（桌面端为 SQLite，Web/移动端为 IndexedDB）。
@@ -70,7 +70,7 @@ npm run build:tauri  # 构建 App 前端（--mode tauri，读 .env.web）
 npm install
 npm run dev:web    # 开发模式（vite --mode web）
 npm run build:web  # 构建生产包
-# 部署：scripts/deploy-web.ps1（CF Pages，cyweb.thefish.icu）
+# 部署：scripts/deploy-web.ps1（CF Pages，pc.cy.thefish.icu）
 ```
 
 ## 文档

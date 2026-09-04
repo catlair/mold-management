@@ -26,7 +26,8 @@ const PROVIDERS = {
 
 const ALLOWED_ORIGINS = [
   'https://cy.thefish.icu',
-  'https://cyweb.thefish.icu',
+  'https://pc.cy.thefish.icu', // PC Web 主链接
+  'https://cyweb.thefish.icu', // PC Web 备用
   'http://127.0.0.1:8787',
   'http://localhost:8787',
   'http://localhost:5173',

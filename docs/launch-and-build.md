@@ -228,8 +228,8 @@ npm run build        # 产物 mobile-web/dist
 桌面 Web 端 Vue 应用（`src/`）可构建为生产桌面 Web 端，浏览器直连 Supabase 云端真源（非 mock），与桌面端（Tauri）共用同一套前端代码与业务逻辑：
 
 - **数据层**：浏览器分支经 `src/api/web/` 用 supabase-js 直连（登录/CRUD/附件/Excel/AI SSE），核心库存计算走 Rust WASM（`core/` 库，失败回退 TS）。
-- **访问地址**：**https://cyweb.thefish.icu**（独立域名，由 Cloudflare Pages 静态托管，不经 Workers 逻辑）。
-- **与移动 Web 端（cy.thefish.icu）区别**：移动 Web 端是 `mobile-web/`（Vue3）移动版 PWA；桌面 Web 端（cyweb.thefish.icu）是桌面端 Vue 桌面版同款界面（同一 `src/`，不同构建/域名/数据入口）。
+- **访问地址**：**https://pc.cy.thefish.icu**（主链接；备用 https://cyweb.thefish.icu——同一 Pages 项目 mold-pc-web 的两个自定义域名，静态托管，不经 Workers 逻辑）。
+- **与移动 Web 端（cy.thefish.icu）区别**：移动 Web 端是 `mobile-web/`（Vue3）移动版 PWA；桌面 Web 端（pc.cy.thefish.icu）是桌面端 Vue 桌面版同款界面（同一 `src/`，不同构建/域名/数据入口）。
 
 ### 构建 + 部署
 
@@ -240,7 +240,7 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy-web.ps1   # 构建 dist 
 
 首次使用需在 CF Dashboard：
 1. 创建 Pages 项目 `mold-pc-web`；
-2. Pages 项目 → Settings → Custom domains 添加 **cyweb.thefish.icu**（CF 自动加 DNS + SSL，绑定后立即生效）；
+2. Pages 项目 → Settings → Custom domains 添加 **pc.cy.thefish.icu**（主）与 **cyweb.thefish.icu**（备用）（CF 自动加 DNS + SSL，绑定后立即生效）；
 3. 之后每次发布只需重跑 `deploy-web.ps1`。
 
 ### 本地调试 / 构建
@@ -253,7 +253,7 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy-web.ps1   # 构建 dist 
 
 1. `npm run build:web` 类型检查 + 构建通过；
 2. `npm run dev:web` 本地浏览器验证登录页、业务页数据、库存（WASM）、AI 对话、附件、Excel 导出；
-3. `scripts\deploy-web.ps1` 部署后无痕窗口打开 cyweb.thefish.icu 冒烟。
+3. `scripts\deploy-web.ps1` 部署后无痕窗口打开 pc.cy.thefish.icu 冒烟。
 
 ## 6. 常见问题速查
 

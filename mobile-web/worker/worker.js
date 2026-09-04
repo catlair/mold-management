@@ -38,7 +38,8 @@ const ATT_BUCKET = "mold-attachments";
 const SB_ORIGIN = "https://xdujtbamwdvayishwzqi.supabase.co";
 const SB_ALLOWED_ORIGINS = [
   "https://cy.thefish.icu",
-  "https://cyweb.thefish.icu",
+  "https://pc.cy.thefish.icu", // PC Web 主链接
+  "https://cyweb.thefish.icu", // PC Web 备用
   "http://tauri.localhost",
   "tauri://localhost",
 ];
@@ -46,7 +47,8 @@ const SB_ALLOWED_ORIGINS = [
 // / tauri://localhost（iOS），附件跨域 fetch 同样需放行（仍需带 Bearer 登录态，不放宽鉴权）。
 const ATT_ALLOWED_ORIGINS = [
   "https://cy.thefish.icu",
-  "https://cyweb.thefish.icu",
+  "https://pc.cy.thefish.icu", // PC Web 主链接
+  "https://cyweb.thefish.icu", // PC Web 备用
   "http://tauri.localhost",
   "tauri://localhost",
 ];

@@ -1,14 +1,18 @@
-﻿# PC 端 Vue Web 版部署脚本（CF Pages + 独立自定义域名）。
-# 流程：构建 PC Web（注入 Supabase URL）→ wrangler pages deploy dist → 绑定自定义域名 cyweb.thefish.icu。
+﻿# PC 端 Vue Web 版部署脚本（CF Pages + 自定义域名）。
+# 流程：构建 PC Web（注入 Supabase URL）→ wrangler pages deploy dist → 自定义域名访问。
+#
+# 域名（同一 Pages 项目 mold-pc-web 的两个自定义域名）：
+#   主链接：pc.cy.thefish.icu
+#   备用：  cyweb.thefish.icu
 #
 # 首次使用需在 Cloudflare Dashboard：
 #   1. 创建一个 Pages 项目，名为 mold-pc-web
-#   2. 在 Pages 项目 → Settings → Custom domains 添加 cyweb.thefish.icu
+#   2. 在 Pages 项目 → Settings → Custom domains 添加 pc.cy.thefish.icu 与 cyweb.thefish.icu
 #      （CF 自动加 DNS 记录 + 签发 SSL 证书，绑定后立即生效）
 #   3. 之后每次发布只需运行本脚本即可（无需再动 Dashboard）
 #
-# 注意：PC Web 用独立域名 cyweb.thefish.icu 直接由 Pages 边缘托管，
-# 不经过 cy.thefish.icu 的 Worker（该 Worker 只服务 Flutter PWA 与 /updates 更新文件反代）。
+# 注意：两个域名均由 Pages 边缘托管，
+# 不经过 cy.thefish.icu 的 Worker（该 Worker 只服务移动 Web PWA 与 /updates 更新文件反代）。
 #
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\deploy-web.ps1
 $ErrorActionPreference = "Stop"
@@ -29,5 +33,5 @@ Write-Output "[deploy-web] 部署到 Cloudflare Pages（mold-pc-web）..."
 npx wrangler pages deploy $distDir --project-name mold-pc-web --branch main --commit-dirty=true
 if ($LASTEXITCODE -ne 0) { Write-Error "wrangler pages deploy 失败（请先在 CF Dashboard 创建 mold-pc-web Pages 项目）"; exit 1 }
 
-Write-Output "[deploy-web] 完成。访问：https://cyweb.thefish.icu"
-Write-Output "[deploy-web] 若首次使用：请在 CF Dashboard → Pages → mold-pc-web → Custom domains 绑定 cyweb.thefish.icu"
+Write-Output "[deploy-web] 完成。访问：https://pc.cy.thefish.icu（备用：https://cyweb.thefish.icu）"
+Write-Output "[deploy-web] 若首次使用：请在 CF Dashboard → Pages → mold-pc-web → Custom domains 绑定 pc.cy.thefish.icu / cyweb.thefish.icu"
