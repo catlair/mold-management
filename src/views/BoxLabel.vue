@@ -58,48 +58,48 @@
         <div class="card-body">
           <div class="field-row field-row-full">
             <label class="field-label">名称及规格</label>
-            <t-input v-model="row.name_spec" placeholder="十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
+            <t-input v-model="row.name_spec" placeholder="十字槽自攻螺钉Screw st4.2X13(白色)" size="large" />
           </div>
           <div class="field-row">
             <label class="field-label">品号</label>
-            <t-input v-model="row.repo_no" placeholder="CHCQP00264" size="small" />
+            <t-input v-model="row.repo_no" placeholder="CHCQP00264" size="large" />
           </div>
           <div class="field-row">
             <label class="field-label">QAD 编码</label>
-            <t-input v-model="row.qad_code" placeholder="711179" size="small" />
+            <t-input v-model="row.qad_code" placeholder="711179" size="large" />
           </div>
           <div class="field-row">
             <label class="field-label">生产批号</label>
-            <t-input v-model="row.batch_no" placeholder="20260702" size="small" />
+            <t-input v-model="row.batch_no" placeholder="20260702" size="large" />
           </div>
           <div class="field-row">
             <label class="field-label">送货时间</label>
-            <t-date-picker v-model="row.delivery_date" value-type="YYYY-MM-DD" size="small" class="date-input" />
+            <t-date-picker v-model="row.delivery_date" value-type="YYYY-MM-DD" size="large" class="date-input" />
           </div>
           <div class="field-row">
             <label class="field-label">最小包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="small" :theme="'column'" class="num-input" />
+              <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="large" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">内包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="small" :theme="'column'" class="num-input" />
-              <t-input v-model="row.inner_pack_unit" placeholder="袋" size="small" style="width: 56px" />
+              <t-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="large" :theme="'column'" class="num-input" />
+              <t-input v-model="row.inner_pack_unit" placeholder="袋" size="large" style="width: 64px" />
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="small" :theme="'column'" class="num-input" />
+              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="large" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">打印数量</label>
-            <t-input-number v-model="row.qty" :min="1" :max="999" size="small" :theme="'column'" class="num-input" />
+            <t-input-number v-model="row.qty" :min="1" :max="999" size="large" :theme="'column'" class="num-input" />
           </div>
         </div>
       </div>
@@ -742,7 +742,9 @@ function buildPrintHtml(): string {
 .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .card-actions { display: flex; gap: 8px; }
 .card-index { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.card-body { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 16px; }
+.card-body { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 48px; }
+.field-row { max-width: 480px; }
+.field-row-full { max-width: 760px; }
 .field-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-row-full { grid-column: 1 / -1; }
 .field-label { font-size: 12px; color: var(--text-muted); }
@@ -750,8 +752,6 @@ function buildPrintHtml(): string {
 .num-input { width: 100%; flex: 1; }
 .date-input { width: 100%; }
 .unit { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-@media (max-width: 1100px) { .card-body { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 720px) { .card-body { grid-template-columns: 1fr; } }
 .preview-title { font-size: 16px; margin: 0 0 10px; color: var(--text-primary); }
 .print-preview { background: var(--card-bg); padding: 16px; border-radius: 8px; }
 .preview-pages { display: flex; flex-direction: column; gap: 16px; }
