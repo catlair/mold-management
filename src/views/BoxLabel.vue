@@ -510,8 +510,8 @@ async function generateQr(row: BoxLabelRow) {
   if (qrOf(row)) return
   try {
     const url = await QRCode.toDataURL(qrContent(row), {
-      width: 300,
-      margin: 1,
+      width: 400,
+      margin: 0, // 静区白边压到 0，二维码在单元格内尽量占满（单元格自身留有 0.6mm 内边距）
       errorCorrectionLevel: 'M',
     })
     setQr(row, url)
@@ -656,15 +656,15 @@ function buildPrintHtml(): string {
     }
     .label td.a { width: 22%; font-size: 9pt; white-space: nowrap; text-align: left; }
     .label td.bc { text-align: center; }
-    .label td.qr-cell { width: 45%; padding: 1mm; vertical-align: middle; text-align: center; position: relative; }
+    .label td.qr-cell { width: 45%; padding: 0.6mm; vertical-align: middle; text-align: center; position: relative; }
     .label td.pack { text-align: center; font-size: 10.5pt; }
     .label td.company { text-align: center; font-size: 10pt; height: 6.5mm; white-space: nowrap; }
     .label td.name-val { font-size: 9pt; text-align: center; word-break: break-all; }
     .label .qr-img {
       position: absolute;
-      top: 1mm; right: 1mm;
-      width: calc(45% - 2mm);
-      height: calc(5 / 7 * 100% - 2mm);
+      top: 0.4mm; right: 0.4mm; bottom: 0.4mm; left: 0.4mm;
+      width: calc(100% - 0.8mm);
+      height: calc(100% - 0.8mm);
       object-fit: contain;
     }
   `
@@ -773,12 +773,12 @@ function buildPrintHtml(): string {
 .preview-label .p-a { width: 22%; text-align: left; white-space: nowrap; font-size: 10px; }
 .preview-label .p-bc { text-align: center; word-break: break-all; }
 .preview-label .p-name { font-size: 9px; }
-.preview-label .p-qr { width: 45%; padding: 2px; vertical-align: middle; text-align: center; height: auto; position: relative; }
+.preview-label .p-qr { width: 45%; padding: 1px; vertical-align: middle; text-align: center; height: auto; position: relative; }
 .preview-label .p-qr-img {
   position: absolute;
-  top: 2px; right: 2px;
-  width: calc(45% - 4px);
-  height: calc(5 / 7 * 100% - 4px);
+  top: 0.5px; right: 0.5px; bottom: 0.5px; left: 0.5px;
+  width: calc(100% - 1px);
+  height: calc(100% - 1px);
   object-fit: contain;
 }
 .preview-label .p-pack { text-align: center; font-size: 10px; }
