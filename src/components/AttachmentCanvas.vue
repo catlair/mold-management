@@ -63,6 +63,22 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { promptDialog } from '../utils/dialog'
 import type { AttachmentAnnotation, AttachmentContent, AnnotationTool } from '../api'
 
+// pdfjs 预热：模块与 worker 提前加载。首次打开 PDF 时才 dynamic import 的话，
+// 大模块的解析会阻塞主线程，加载动画根本画不出来（表现为容器白屏无提示）。
+let pdfjsPromise: Promise<any> | null = null
+function ensurePdfjs(): Promise<any> {
+  if (!pdfjsPromise) {
+    pdfjsPromise = (async () => {
+      const pdfjs = await import('pdfjs-dist')
+      const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+      pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+      return pdfjs
+    })()
+  }
+  return pdfjsPromise
+}
+void ensurePdfjs().catch(() => {})
+
 
 
 const props = withDefaults(defineProps<{
@@ -97,7 +113,19 @@ const showAnnotations = ref(true)
 const baseWidth = ref(900)
 const baseHeight = ref(600)
 let pdfDocument: any = null
+let currentRenderTask: any = null
+let loadSeq = 0
 let currentDraft: AttachmentAnnotation | null = null
+
+/** 取消进行中的 pdfjs 页面渲染：切换附件/页码时立即释放主线程，避免新旧渲染并发卡死。 */
+function cancelRender() {
+  try {
+    currentRenderTask?.cancel()
+  } catch {
+    /* 已完成/已取消 */
+  }
+  currentRenderTask = null
+}
 
 const isPdf = computed(() => props.content?.attachment.mimeType === 'application/pdf')
 const pageAnnotations = computed(() => props.modelValue.filter(item => item.page === pageNumber.value))
@@ -120,6 +148,10 @@ function base64Bytes(value: string) {
 }
 
 async function loadContent() {
+  // 序号守卫：快速切换附件时，旧加载的所有后续步骤全部作废——
+  // 否则旧渲染与新渲染并发写同一画布（主线程占死→程序无响应，最后写完的胜出→显示旧内容）
+  const token = ++loadSeq
+  cancelRender()
   error.value = ''
   pdfDocument = null
   pageNumber.value = 1
@@ -129,23 +161,28 @@ async function loadContent() {
   loading.value = true
   try {
     if (isPdf.value) {
-      const pdfjs = await import('pdfjs-dist')
-      const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-      pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+      const pdfjs = await ensurePdfjs()
+      if (token !== loadSeq) return
       // 桌面端：二进制 IPC 直传的原始字节（不经 base64 巨串）；Web 端回退 base64
       const bytes = props.content.rawBytes
         ? new Uint8Array(props.content.rawBytes)
         : base64Bytes(props.content.data)
+      if (token !== loadSeq) return
       pdfDocument = await pdfjs.getDocument({ data: bytes }).promise
+      if (token !== loadSeq) {
+        pdfDocument?.destroy?.()
+        pdfDocument = null
+        return
+      }
       pageCount.value = pdfDocument.numPages
-      await renderPdfPage()
+      await renderPdfPage(token)
     } else {
-      await renderImage()
+      await renderImage(token)
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '附件加载失败'
+    if (token === loadSeq) error.value = cause instanceof Error ? cause.message : '附件加载失败'
   } finally {
-    loading.value = false
+    if (token === loadSeq) loading.value = false
   }
 }
 
@@ -160,7 +197,7 @@ async function prepareCanvases(width: number, height: number) {
   }
 }
 
-async function renderImage() {
+async function renderImage(token = loadSeq) {
   if (!props.content) return
   const image = new Image()
   if (props.content.rawBytes) {
@@ -179,28 +216,49 @@ async function renderImage() {
     image.src = `data:${props.content.attachment.mimeType};base64,${props.content.data}`
     await image.decode()
   }
+  if (token !== loadSeq) return
   const maxWidth = 1100
   const scale = Math.min(1, maxWidth / image.naturalWidth)
   await prepareCanvases(image.naturalWidth * scale, image.naturalHeight * scale)
+  if (token !== loadSeq) return
   contentCanvasRef.value?.getContext('2d')?.drawImage(image, 0, 0, baseWidth.value, baseHeight.value)
   drawAnnotations()
 }
 
-async function renderPdfPage() {
+async function renderPdfPage(token = loadSeq) {
   if (!pdfDocument) return
   loading.value = true
   try {
+    cancelRender()
     const page = await pdfDocument.getPage(pageNumber.value)
+    if (token !== loadSeq) return
     const initial = page.getViewport({ scale: 1 })
     const scale = Math.min(1.6, 1000 / initial.width)
     const viewport = page.getViewport({ scale })
     await prepareCanvases(viewport.width, viewport.height)
+    if (token !== loadSeq) return
     const canvas = contentCanvasRef.value
     const context = canvas?.getContext('2d')
-    if (canvas && context) await page.render({ canvasContext: context, viewport }).promise
+    if (canvas && context) {
+      const task = page.render({ canvasContext: context, viewport })
+      currentRenderTask = task
+      try {
+        await task.promise
+      } catch (renderError) {
+        // 切换附件/页码触发的主动取消不是错误，静默吞掉
+        const cancelled =
+          (renderError as { name?: string })?.name === 'RenderingCancelledException' ||
+          String((renderError as { message?: string })?.message ?? '').includes('cancel')
+        if (!cancelled) throw renderError
+        return
+      } finally {
+        if (currentRenderTask === task) currentRenderTask = null
+      }
+    }
+    if (token !== loadSeq) return
     drawAnnotations()
   } finally {
-    loading.value = false
+    if (token === loadSeq) loading.value = false
   }
 }
 
@@ -367,7 +425,7 @@ function drawAnnotations(draft?: AttachmentAnnotation) {
 }
 
 watch(() => props.content?.attachment.id, loadContent, { immediate: true })
-watch(pageNumber, () => { if (isPdf.value) renderPdfPage() })
+watch(pageNumber, () => { if (isPdf.value) renderPdfPage(loadSeq) })
 watch(() => props.modelValue, () => drawAnnotations(), { deep: true })
 watch(showAnnotations, () => drawAnnotations())
 watch(zoom, () => nextTick(() => drawAnnotations()))
@@ -396,7 +454,11 @@ async function exportRenderedPng() {
 }
 
 defineExpose({ exportRenderedPng })
-onBeforeUnmount(() => { pdfDocument?.destroy?.() })
+onBeforeUnmount(() => {
+  loadSeq++
+  cancelRender()
+  pdfDocument?.destroy?.()
+})
 </script>
 
 <style scoped>
