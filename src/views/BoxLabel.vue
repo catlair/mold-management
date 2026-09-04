@@ -618,21 +618,23 @@ function escapeHtml(s: string): string {
 function buildPrintHtml(): string {
   const css = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    @page { size: A4 portrait; margin: 4mm; }
+    @page { size: A4 portrait; margin: 2mm; }
     body { font-family: '微软雅黑', 'SimSun', sans-serif; color: #000; background: #fff; }
+    /* 标签实体尺寸 97×53mm（对齐原版 97mm 并略加高）；边框颜色调淡。
+       页面用固定标签尺寸 + 居中，避免浏览器打印缩放把标签吞小。 */
     .page {
-      width: 210mm; height: 297mm;
-      padding: 0;
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      grid-template-rows: repeat(5, 1fr);
-      gap: 8mm;
+      grid-template-columns: repeat(2, 97mm);
+      grid-auto-rows: 53mm;
+      gap: 5mm;
+      justify-content: center;
+      align-content: start;
       page-break-after: always;
     }
     .page:last-child { page-break-after: auto; }
     .label {
       position: relative;
-      border: 0.6pt solid #000;
+      border: 0.5pt solid #999;
       background: #fff;
       overflow: hidden;
     }
@@ -645,19 +647,19 @@ function buildPrintHtml(): string {
       border-collapse: collapse; table-layout: fixed;
     }
     .label td {
-      border: 0.6pt solid #000;
+      border: 0.5pt solid #999;
       padding: 0.8mm 1.2mm;
       vertical-align: middle;
-      font-size: 9pt;
+      font-size: 9.5pt;
       overflow: hidden;
-      height: 6mm;
+      height: 6.5mm;
     }
-    .label td.a { width: 22%; font-size: 8.5pt; white-space: nowrap; text-align: left; }
+    .label td.a { width: 22%; font-size: 9pt; white-space: nowrap; text-align: left; }
     .label td.bc { text-align: center; }
     .label td.qr-cell { width: 45%; padding: 1mm; vertical-align: middle; text-align: center; position: relative; }
-    .label td.pack { text-align: center; font-size: 10pt; }
-    .label td.company { text-align: center; font-size: 9.5pt; height: 6mm; white-space: nowrap; }
-    .label td.name-val { font-size: 8.5pt; text-align: center; word-break: break-all; }
+    .label td.pack { text-align: center; font-size: 10.5pt; }
+    .label td.company { text-align: center; font-size: 10pt; height: 6.5mm; white-space: nowrap; }
+    .label td.name-val { font-size: 9pt; text-align: center; word-break: break-all; }
     .label .qr-img {
       position: absolute;
       top: 1mm; right: 1mm;
