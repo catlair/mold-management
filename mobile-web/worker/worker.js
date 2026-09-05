@@ -145,7 +145,7 @@ async function handleSupabase(request, url, env) {
       status: 204,
       headers: {
         ...cors,
-        "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, range, range-unit, prefer, accept, accept-profile, x-supabase-api-version",
+        "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, range, range-unit, prefer, accept, accept-profile, x-supabase-api-version, x-upsert",
         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
         "Access-Control-Max-Age": "86400",
       },

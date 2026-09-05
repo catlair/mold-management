@@ -1,4 +1,4 @@
-# 发布 PC 桌面端前端热更包（tauri-plugin-hot-update OTA bundle）到 Supabase mold-updates 桶。
+﻿# 发布 PC 桌面端前端热更包（tauri-plugin-hot-update OTA bundle）到 Supabase mold-updates 桶。
 # PC 壳（安装包）不变，纯前端改动走此脚本：打包桌面 dist → minisign 签名 → 上传 manifest+签名+tar.gz。
 # 客户端启动 8s 后静默检查下载，下次冷启动生效。
 #
