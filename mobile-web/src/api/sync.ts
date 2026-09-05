@@ -9,7 +9,7 @@
 import { ref } from 'vue'
 import { getSupabase } from './supabaseClient'
 import { webTableEn, pushPendingOp } from './crud'
-import { setTableRows, upsertTableRows, deleteRowsNotIn, saveSyncBackup } from './cache'
+import { getTableRows, setTableRows, upsertTableRows, deleteRowsNotIn, saveSyncBackup } from './cache'
 import { getPendingOps, setPendingOps, loadIdMap } from './outbox'
 
 /** 模块级数据版本：同步完成后自增，供 UI 订阅刷新。 */
@@ -146,21 +146,41 @@ async function assertLoggedIn(): Promise<void> {
   }
 }
 
+/** 当前表中存在待同步操作（upsert/delete）的行 id 集合：拉取时云端数据不得覆盖这些行。 */
+function pendingIdSet(sheetName: string): Set<string> {
+  const ids = new Set<string>()
+  for (const op of getPendingOps()) {
+    if (op.table === sheetName) ids.add(op.id)
+  }
+  return ids
+}
+
 async function pullTable(cn: string, en: string, force: boolean): Promise<PullResult> {
   // 库存汇总等无 id 表：恒全量整表替换（主键为各自 Id 列），不读/写水位，不做增量与 id 对账
   const sortCol = IDLESS_SORT_COL[en] ?? 'id'
   const alwaysFull = sortCol !== 'id'
   const watermark = alwaysFull ? null : readWatermark(en)
   const full = alwaysFull || force || !watermark
+  // 本地有待推送操作的行（含离线新建的 OL- 行）：任何拉取/对账都不得动它们，
+  // 否则未推送成功的本地数据会被云端旧数据覆盖或被当孤儿删除（真实事故：67 变 66）
+  const pendingIds = pendingIdSet(cn)
   // 增量模式对账（云端已删除的行不会出现在增量拉取中）与主拉取并行，省一半往返；
   // 对账 id 全量分页拉取（P0：此前单请求默认截断 1000 行会把真实数据误当孤儿删除）
   const idQuery = full ? null : fetchPagedIds(en)
   // 主拉取分页：单请求默认截断 1000 行，截断结果整表替换/水位推进都会永久漏数据
-  const rows = toRows(await fetchPagedRows(en, full, watermark, sortCol))
+  const allRows = toRows(await fetchPagedRows(en, full, watermark, sortCol))
+  const rows = pendingIds.size > 0 ? allRows.filter((r) => !pendingIds.has(String((r as Record<string, unknown>).id))) : allRows
   if (full) {
-    await setTableRows(cn, rows)
+    // 全量整表替换前，把本地未推送的行（如离线新建的 OL-）合并回来——
+    // 它们不在云端拉取结果里，直接替换等于丢弃用户还没同步出去的数据
+    let localPending: unknown[] = []
+    if (pendingIds.size > 0) {
+      const localRows = (await getTableRows(cn)) as unknown[]
+      localPending = localRows.filter((r) => pendingIds.has(String((r as Record<string, unknown>).id)))
+    }
+    await setTableRows(cn, [...rows, ...localPending])
     // 无 id 表不推进水位：下轮仍走全量，避免以 id 为锚的增量路径误处理
-    return { count: rows.length, full: true, watermark: alwaysFull ? null : maxUpdatedAt(rows) }
+    return { count: rows.length + localPending.length, full: true, watermark: alwaysFull ? null : maxUpdatedAt(rows) }
   }
   if (rows.length > 0) {
     await upsertTableRows(cn, rows)
@@ -168,7 +188,7 @@ async function pullTable(cn: string, en: string, force: boolean): Promise<PullRe
   const cloudIdList = await idQuery
   if (cloudIdList) {
     const cloudIds = new Set(cloudIdList)
-    await deleteRowsNotIn(cn, cloudIds)
+    await deleteRowsNotIn(cn, cloudIds, pendingIds)
   }
   // gte 语义：与水位同时间戳的行会重复拉取（upsert 幂等），保证不漏；水位仅前进
   return { count: rows.length, full: false, watermark: rows.length > 0 ? maxUpdatedAt(rows) : null }
@@ -262,6 +282,15 @@ async function runSyncRound(
         await saveSyncBackup()
       } catch {
         // 备份失败不阻断同步
+      }
+      // 先补推本地待同步变更，再拉取云端：顺序反了的话，拉取的云端旧行会
+      // 覆盖本地尚未推送成功的修改（表现为「点同步后被改回原样」）。补推失败
+      // 不阻断拉取，失败项保留队列，且拉取会跳过这些行（pendingIdSet）。
+      try {
+        onProgress?.('推送本地待同步变更…')
+        await flushOfflineQueueExclusive()
+      } catch {
+        /* 补推失败不阻断拉取 */
       }
       let result: WebSyncResult | null = null
       let lastError: unknown = null

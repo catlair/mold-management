@@ -116,6 +116,56 @@ export async function webGetSession(): Promise<WebSessionView> {
   }
 }
 
+/** 诊断用：当前会话快照（邮箱 + access_token 是否存在），用于排查「写入请求变匿名」类问题。 */
+export async function sessionSnapshotForDiag(): Promise<string> {
+  try {
+    const { data } = await getSupabase().auth.getSession()
+    const s = data.session
+    if (!s?.access_token) return 'session=none'
+    return `email=${s.user?.email ?? '?'} tokenExp=${s.expires_at ? new Date(s.expires_at * 1000).toISOString() : '?'} expired=${s.expires_at ? s.expires_at * 1000 < Date.now() : '?'}`
+  } catch (e) {
+    return 'session-read-error: ' + String(e).slice(0, 80)
+  }
+}
+
+/**
+ * 网络自检：分别探测 GET 与 POST 两条通道（真实请求，浏览器自动处理 CORS）。
+ * 壳内实测出现过「GET（同步读）正常、POST（写）一律 Failed to fetch」的分裂，
+ * 此探针把两条通道的真实状态写进诊断，定位是网络、CORS 还是 WebView 栈问题。
+ */
+export async function networkSelfCheck(): Promise<string> {
+  const probe = async (method: 'GET' | 'POST', url: string, body?: string): Promise<string> => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8000)
+    try {
+      const session = (await getSupabase().auth.getSession()).data.session
+      const r = await fetch(url, {
+        method,
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: method === 'POST' ? body : undefined,
+        signal: controller.signal,
+      })
+      return String(r.status)
+    } catch (e) {
+      return 'FAIL:' + String(e).slice(0, 40)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const get = await probe('GET', `${SUPABASE_URL}/rest/v1/screw_spec?select=id&limit=1`)
+  // POST 探针：调用不存在的 RPC——预期 404/PGRST202（管道通、函数不存在），网络层失败则 FAIL
+  const post = await probe(
+    'POST',
+    `${SUPABASE_URL}/rest/v1/rpc/__network_selfcheck__`,
+    JSON.stringify({}),
+  )
+  return `GET=${get} POST=${post}`
+}
+
 /** 登出（清除本地会话；本地持库保留，供离线只读——与移动端 B1 方案一致）。 */
 export async function webLogout(): Promise<void> {
   try {

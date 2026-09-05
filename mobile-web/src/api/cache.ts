@@ -8,6 +8,8 @@
 // store `backups`（keyPath=id）为同步前快照（C-2），value = { id, createdAt, tables }。
 // 语义（C-4）：本地库即「当前视图」——整表数据一次性读写，webGetById 为 O(n) 内存过滤；
 // 模具数据量（几千行级）下可接受，不引入二级索引以避免存储结构变更的迁移风险。
+import { reportDiagnostics } from '../utils/diagReport'
+
 const DB_NAME = 'mold-management-cache'
 const DB_VERSION = 2
 const STORE = 'tables'
@@ -89,8 +91,10 @@ export async function setTableRows(table: string, rows: unknown[]): Promise<void
     const tx = db.transaction(STORE, 'readwrite')
     tx.objectStore(STORE).put({ table, rows, savedAt: Date.now() } as StoreEntry)
     await txDone(tx)
-  } catch {
-    // 静默降级
+  } catch (e) {
+    // 本地持库写失败绝不能静默：同步会假成功而数据没落盘（真实事故：APP 显示同步成功但行数停在旧值）
+    reportDiagnostics('sync', `IDB setTableRows failed: ${table} rows=${rows.length} err=${String(e).slice(0, 120)}`)
+    throw new Error(`本地存储写入失败（${table}）：${String(e)}`)
   }
 }
 
@@ -121,8 +125,9 @@ export async function upsertTableRows(table: string, rows: unknown[]): Promise<v
     }
     store.put({ table, rows: merged, savedAt: Date.now() } as StoreEntry)
     await txDone(tx)
-  } catch {
-    // 静默降级
+  } catch (e) {
+    reportDiagnostics('sync', `IDB upsertTableRows failed: ${table} err=${String(e).slice(0, 120)}`)
+    throw new Error(`本地存储写入失败（${table}）：${String(e)}`)
   }
 }
 
@@ -142,8 +147,9 @@ export async function deleteTableRow(table: string, id: string): Promise<void> {
     const kept = current.rows.filter((r) => !sameId((r as Record<string, unknown>)?.id, id))
     store.put({ table, rows: kept, savedAt: Date.now() } as StoreEntry)
     await txDone(tx)
-  } catch {
-    // 静默
+  } catch (e) {
+    reportDiagnostics('sync', `IDB deleteTableRow failed: ${table}/${id} err=${String(e).slice(0, 120)}`)
+    throw new Error(`本地存储删除失败（${table}）：${String(e)}`)
   }
 }
 
@@ -169,8 +175,9 @@ export async function removeRowsWhere(
     )
     store.put({ table, rows: kept, savedAt: Date.now() } as StoreEntry)
     await txDone(tx)
-  } catch {
-    // 静默
+  } catch (e) {
+    reportDiagnostics('sync', `IDB removeRowsWhere failed: ${table}.${column}=${value} err=${String(e).slice(0, 120)}`)
+    throw new Error(`本地存储删除失败（${table}）：${String(e)}`)
   }
 }
 
@@ -211,7 +218,11 @@ export async function replaceRefsWhere(
 }
 
 /** 删除本地存在但 id 不在给定集合中的行（增量同步对账云端已删除的行）。 */
-export async function deleteRowsNotIn(table: string, ids: Set<string>): Promise<void> {
+export async function deleteRowsNotIn(
+  table: string,
+  ids: Set<string>,
+  protectedIds?: Set<string>,
+): Promise<void> {
   const db = await openDB()
   if (!db || ids.size === 0) return
   try {
@@ -228,14 +239,17 @@ export async function deleteRowsNotIn(table: string, ids: Set<string>): Promise<
       // OL- 行是离线新建、尚待补推换号的记录（必有待同步 op）：不能按「云端不存在」删掉，
       // 否则补推前的一轮同步会把用户离线建的数据当孤儿行清空
       if (id.startsWith('OL-')) return true
+      // 显式保护集：本地有待推送 op 的行同样不得按「云端不存在」删掉
+      if (protectedIds?.has(id)) return true
       return ids.has(id)
     })
     if (kept.length !== current.rows.length) {
       store.put({ table, rows: kept, savedAt: Date.now() } as StoreEntry)
     }
     await txDone(tx)
-  } catch {
-    // 静默
+  } catch (e) {
+    reportDiagnostics('sync', `IDB deleteRowsNotIn failed: ${table} err=${String(e).slice(0, 120)}`)
+    throw new Error(`本地存储对账失败（${table}）：${String(e)}`)
   }
 }
 

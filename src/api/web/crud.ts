@@ -11,6 +11,9 @@ import {
 } from './cache'
 import { enqueuePending, saveIdMap, type PendingOp } from './outbox'
 import { webCascadeDeleteScrewAttachments } from './attachments'
+import { reportDiagnostics } from '../utils/diagReport'
+import { sessionSnapshotForDiag } from './supabaseClient'
+import { MessagePlugin } from 'tdesign-vue-next'
 
 // 表名映射（与移动端 kTableEn 完全一致，勿改）。
 export const webTableEn: Record<string, string> = {
@@ -44,6 +47,7 @@ export const webTableEn: Record<string, string> = {
   '上冲使用记录': 'upper_punch_usage',
   '上冲-线材关联': 'upper_punch_wire_rel',
   '上冲库存汇总': 'upper_punch_stock',
+  '最近订单': 'recent_orders',
 }
 
 /** 中文表名是否存在对应英文表。 */
@@ -60,16 +64,27 @@ export function tableOf(sheetName: string): string {
 
 /** 生成并分配下一个全局唯一 ID（调用云端 next_id RPC，跨端唯一）。失败/超时返回 null。 */
 export async function webNextId(seqName: string, prefix: string): Promise<string | null> {
-  try {
-    // 加 20s 超时，避免本机网络挂起时无限等待（之前表现为编辑后一直转圈）。
-    const { data, error } = await getSupabase()
-      .rpc('next_id', { p_seq: seqName, p_prefix: prefix })
-      
-    if (error) return null
-    return typeof data === 'string' && data.length ? data : null
-  } catch {
-    return null
+  // 重试 ×3：壳内（Tauri Android WebView）此 RPC 偶发网络层失败，而新建流程完全
+  // 依赖取号——失败即退化为离线 OL- 行，是「新建假成功/被同步清掉」系列事故的触发器。
+  let lastErr = ''
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { data, error } = await getSupabase()
+        .rpc('next_id', { p_seq: seqName, p_prefix: prefix })
+      if (error) {
+        lastErr = (error.code ?? '') + ' ' + error.message
+      } else if (typeof data === 'string' && data.length) {
+        return data
+      } else {
+        lastErr = 'empty result: ' + JSON.stringify(data).slice(0, 60)
+      }
+    } catch (e) {
+      lastErr = String(e).slice(0, 120)
+    }
+    if (attempt < 2) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
   }
+  reportDiagnostics('write', `next_id RPC failed after retries: ${seqName} err=${lastErr} ${await sessionSnapshotForDiag().catch(() => 'session=?')}`)
+  return null
 }
 
 // 各业务表对应的 ID 序列名与前缀（与桌面端 supabase.rs sheet_seq / 移动端 next_id 调用完全一致，勿改）。
@@ -99,6 +114,7 @@ const TABLE_ID_SEQ: Record<string, { seq: string; prefix: string }> = {
   '上冲入库记录': { seq: 'upper_punch_in', prefix: 'SG' },
   '上冲使用记录': { seq: 'upper_punch_usage', prefix: 'SS' },
   '上冲-线材关联': { seq: 'upper_punch_wire_rel', prefix: 'SL' },
+  '最近订单': { seq: 'recent_order', prefix: 'DO' },
 }
 
 /** 按中文表名申请全局唯一 ID。 */
@@ -167,8 +183,26 @@ export async function pushPendingOp(
   if (op.kind === 'delete') {
     // 离线新增后未同步即删除：云端无此 OL- 行，忽略即可（无需报错）
     if (op.id.startsWith(OFFLINE_ID_PREFIX)) return
-    const { error } = await supabase.from(en).delete().eq('id', op.id)
+    const { error, count } = await supabase.from(en).delete({ count: 'exact' }).eq('id', op.id)
     if (error) throw error
+    if ((count ?? 0) === 0) {
+      const { data: still } = await supabase.from(en).select('id').eq('id', op.id).maybeSingle()
+      if (still) {
+        // 静默过滤（RLS/权限）：抛错让 op 留在队列重试，并上报诊断
+        reportDiagnostics('write', `outbox DELETE 0 rows but row exists: ${op.table}/${op.id}`)
+        throw new Error(`云端补删未生效（0 行，行仍存在）: ${op.table}/${op.id}`)
+      }
+    }
+    // 离线删除补推成功后，补做云端附件级联清理
+    // （webDelete 离线分支故意跳过云端附件清理，防止「记录还在、附件先删」）
+    if (op.table === '螺丝规格表') {
+      try {
+        await webCascadeDeleteScrewAttachments(op.id)
+      } catch (e) {
+        // 尽力而为：残留的附件元数据/对象下次人工清理
+        console.warn(`[crud] 补推删除后清理附件失败 ${op.id}`, e)
+      }
+    }
     return
   }
 
@@ -178,14 +212,23 @@ export async function pushPendingOp(
     if (k === 'id') continue
     if (typeof v === 'string' && v.startsWith(OFFLINE_ID_PREFIX) && idMap[v]) row[k] = idMap[v]
   }
+  // 补推时刷新 updated_at：离线行的原时间戳早于其他设备的水位，原样上云会导致
+  // 其他设备增量拉取（gt updated_at 水位）永远看不到该行。UPDATE 场景云端触发器
+  // 会覆盖此值，这里主要是覆盖离线新增（INSERT，无触发器）的情况。
+  row.updated_at = new Date().toISOString()
 
   const rowId = typeof row.id === 'string' ? row.id : ''
   if (rowId.startsWith(OFFLINE_ID_PREFIX)) {
     const realId = await webNextIdForTable(op.table)
     if (!realId) throw new Error('云端取号失败，稍后重试')
     const newRow = { ...row, id: realId }
-    const { error } = await supabase.from(en).upsert(newRow, { onConflict: 'id' })
+    const { error, count } = await supabase.from(en).upsert(newRow, { onConflict: 'id', count: 'exact' })
     if (error) throw error
+    if ((count ?? 0) === 0) {
+      // INSERT 路径 0 行 = 被 RLS/权限过滤，抛错留在队列重试并上报
+      reportDiagnostics('write', `outbox INSERT 0 rows: ${op.table}/${rowId} -> ${realId}`)
+      throw new Error(`云端补推未生效（0 行）: ${op.table}/${rowId}`)
+    }
     // 本地：用正式 ID 覆盖写入，并删掉旧的 OL- 行，保证本地与云端一致
     await upsertTableRows(op.table, [newRow as Record<string, string>])
     await deleteTableRow(op.table, rowId)
@@ -197,8 +240,13 @@ export async function pushPendingOp(
     return
   }
 
-  const { error } = await supabase.from(en).upsert(row, { onConflict: 'id' })
+  const { error, count } = await supabase.from(en).upsert(row, { onConflict: 'id', count: 'exact' })
   if (error) throw error
+  if ((count ?? 0) === 0) {
+    // UPDATE 被静默过滤（RLS/权限）：抛错留在队列重试并上报，绝不能当成功丢弃
+    reportDiagnostics('write', `outbox UPSERT 0 rows: ${op.table}/${rowId}`)
+    throw new Error(`云端补推未生效（0 行）: ${op.table}/${rowId}`)
+  }
 }
 
 // 各业务表的「被引用」关系：子表.外键列 → 本表.id（与 CASCADE_BY_TABLE 同源，另含入库/领用/库存汇总表）。
@@ -277,6 +325,101 @@ function normalizeRow(row: Record<string, unknown>): Record<string, string> {
   return out
 }
 
+// ========== 业务唯一键查重（与桌面端 excel.rs business_unique_key 同口径，防止双轨行为漂移） ==========
+
+function normalizeText(value: string): string {
+  return Array.from(value)
+    .map((ch) => {
+      if (ch === '　') return ' '
+      if (ch === '、') return ','
+      const code = ch.codePointAt(0)!
+      if (code >= 0xff01 && code <= 0xff5e) return String.fromCharCode(code - 0xfee0)
+      return ch.toLowerCase()
+    })
+    .filter((ch) => !/\s/.test(ch))
+    .join('')
+}
+
+function normalizeDimension(value: string): string {
+  let normalized = normalizeText(value)
+    .replaceAll('×', 'x')
+    .replaceAll('＊', 'x')
+    .replaceAll('*', 'x')
+    .replaceAll('φ', '')
+  for (const suffix of ['毫米', 'mm']) {
+    if (normalized.endsWith(suffix)) {
+      normalized = normalized.slice(0, -suffix.length)
+      break
+    }
+  }
+  const number = Number(normalized)
+  if (Number.isFinite(number)) {
+    return Number.isInteger(number) ? String(number) : String(number)
+  }
+  return normalized
+}
+
+function normalizePunchName(value: string): string {
+  const normalized = normalizeText(value)
+  const digits = normalized.match(/^\d+/)?.[0] ?? ''
+  if (digits.length > 0 && digits.length < normalized.length) {
+    const letter = normalized[digits.length]
+    if (['p', 'b', 't', 'f', 'x', 'r'].includes(letter)) {
+      const suffix = normalized.slice(digits.length + 1)
+      if (suffix === '' || suffix === '特') {
+        return `jm${letter}m${digits}${suffix}`
+      }
+    }
+  }
+  return normalized
+}
+
+function businessUniqueKey(sheetName: string, record: Record<string, unknown>): string | null {
+  const f = (k: string) => String(record[k] ?? '')
+  switch (sheetName) {
+    case '冲头信息表':
+      return [normalizePunchName(f('name')), normalizeDimension(f('spec')), normalizeText(f('material'))].join('|')
+    case '牙板信息表':
+      return [normalizeText(f('name')), normalizeText(f('machineType')), normalizeDimension(f('wireDiameter'))].join('|')
+    default:
+      return null
+  }
+}
+
+/**
+ * 业务唯一键查重（新增/编辑共用，与桌面端 ensure_unique_record 同语义）。
+ * 冲突时抛 Error（消息含 DUPLICATE_RECORD 标记与既有行 id），调用方按需转提示。
+ */
+async function ensureUniqueRecord(
+  sheetName: string,
+  candidate: Record<string, unknown>,
+  excludeId?: string,
+): Promise<void> {
+  const candidateKey = businessUniqueKey(sheetName, candidate)
+  if (!candidateKey) return
+  const rows = (await getTableRows(sheetName)) as Record<string, unknown>[]
+  const existing = rows.find(
+    (row) =>
+      String(row?.id ?? '') !== String(excludeId ?? '') &&
+      businessUniqueKey(sheetName, row) === candidateKey,
+  )
+  if (existing) {
+    throw new Error(`DUPLICATE_RECORD|${sheetName === '冲头信息表' ? '冲头' : '牙板'}|${existing.id}`)
+  }
+}
+
+// 云端成功后的本地写透：IndexedDB 失败时不得推翻已成功的云端写入（云端是真源），
+// 只上报诊断并提示用户（本地缓存与云端的差异会在下次全量同步时自动对齐）。
+async function localWriteThrough(fn: () => Promise<void>, what: string): Promise<void> {
+  try {
+    await fn()
+  } catch (e) {
+    const snap = await sessionSnapshotForDiag().catch(() => 'session=?')
+    reportDiagnostics('write', `local write-through failed (cloud ok): ${what} err=${String(e).slice(0, 120)} ${snap}`)
+    MessagePlugin.warning('已保存到云端，但本地缓存写入失败（点「强制刷新」可修复显示）')
+  }
+}
+
 /**
  * 新增：本地优先。在线走云端 next_id 取号、云端成功后写透本地；
  * 离线/取号失败则生成本地离线 ID（OL- 前缀）直接落本地库并登记待同步队列，UI 不卡。
@@ -299,10 +442,14 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
     }
   }
   payload.updated_at = new Date().toISOString()
+  // 业务唯一键查重（与桌面端同口径）：冲头/牙板重名同规格直接拒绝，双轨行为一致
+  await ensureUniqueRecord(sheetName, payload)
   if (offline) {
     const row = normalizeRow(payload)
     await upsertTableRows(sheetName, [row])
     enqueuePending({ table: sheetName, kind: 'upsert', id: payload.id as string, payload: row, ts: Date.now() })
+    const snap0 = await sessionSnapshotForDiag().catch(() => 'session=?')
+    reportDiagnostics('write', `INSERT offline(next_id failed): ${sheetName}/${payload.id} ${snap0}`)
     return row
   }
   try {
@@ -314,7 +461,7 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
 
     if (error) throw error
     const row = normalizeRow(data)
-    await upsertTableRows(sheetName, [row])
+    await localWriteThrough(() => upsertTableRows(sheetName, [row]), `add ${sheetName}/${row.id}`)
     return row
   } catch (e) {
     if (!isTransientCloudError(e)) {
@@ -322,10 +469,14 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
       // 入队重试永远不成功，直接抛给调用方（保持主键冲突必须报错的语义）
       throw e instanceof Error ? e : new Error(`云端新增失败: ${String(e)}`)
     }
-    // 网络故障/服务端临时错误：本地落库 + 登记队列，保证离线可写
+    // 网络故障/服务端临时错误：本地落库 + 登记队列，保证离线可写。
+    // 上报诊断（含会话快照）+ 明确提示「未上云」——不能让用户以为已成功同步。
     const row = normalizeRow(payload)
     await upsertTableRows(sheetName, [row])
     enqueuePending({ table: sheetName, kind: 'upsert', id: row.id as string, payload: row, ts: Date.now() })
+    const snap = await sessionSnapshotForDiag().catch(() => 'session=?')
+    reportDiagnostics('write', `INSERT network-failed queued: ${sheetName}/${row.id} err=${String(e).slice(0, 120)} ${snap}`)
+    MessagePlugin.warning('云端暂不可达，已保存到本地，稍后会自动补推到云端')
     return row
   }
 }
@@ -336,16 +487,25 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
 export async function webUpdate(sheetName: string, id: string, data: Record<string, unknown>): Promise<any> {
   const en = tableOf(sheetName)
   const payload: Record<string, unknown> = { ...data, id, updated_at: new Date().toISOString() }
+  // 业务唯一键查重（与桌面端同口径）：以「现有行 + 本次编辑字段」合并后比对，排除自身 id
+  const existing = await webGetById(sheetName, id)
+  if (existing) await ensureUniqueRecord(sheetName, { ...existing, ...data }, id)
   try {
-    const { data: result, error } = await getSupabase()
+    const { data: result, error, count } = await getSupabase()
       .from(en)
-      .upsert(payload)
+      .upsert(payload, { count: 'exact' })
       .select()
       .single()
 
     if (error) throw error
+    // count=exact：0 行 = UPDATE 被 RLS/权限静默过滤（PostgREST 不报错），
+    // 必须报失败而不是把「没写进去」当成功
+    if ((count ?? 0) === 0) {
+      reportDiagnostics('write', `UPSERT 0 rows: ${sheetName}/${id}`)
+      throw new Error('云端更新未生效（0 行受影响，可能是登录状态/权限问题），请重新登录后再试')
+    }
     const row = normalizeRow(result)
-    await upsertTableRows(sheetName, [row])
+    await localWriteThrough(() => upsertTableRows(sheetName, [row]), `update ${sheetName}/${id}`)
     return row
   } catch (e) {
     if (!isTransientCloudError(e)) {
@@ -356,6 +516,9 @@ export async function webUpdate(sheetName: string, id: string, data: Record<stri
     const row = normalizeRow(payload)
     await upsertTableRows(sheetName, [row])
     enqueuePending({ table: sheetName, kind: 'upsert', id, payload: row, ts: Date.now() })
+    const snap2 = await sessionSnapshotForDiag().catch(() => 'session=?')
+    reportDiagnostics('write', `UPDATE network-failed queued: ${sheetName}/${id} err=${String(e).slice(0, 120)} ${snap2}`)
+    MessagePlugin.warning('云端暂不可达，已保存到本地，稍后会自动补推到云端')
     return row
   }
 }
@@ -380,48 +543,71 @@ const CASCADE_BY_TABLE: Record<string, { sheet: string; column: string }[]> = {
  */
 export async function webDelete(sheetName: string, id: string): Promise<boolean> {
   const en = tableOf(sheetName)
+  // 云端主记录是否删除成功：只有成功后才允许级联清理关联与云端附件。
+  // 离线/网络故障时云端主记录仍在——若此时清云端附件，会出现
+  // 「记录还在、附件先被删光」的跨端数据不一致（真实事故：附件无法恢复）。
+  let cloudDeleted = false
   try {
-    const { error } = await getSupabase()
+    // count=exact：PostgREST 对被 RLS 过滤/不存在的删除返回 200+0 行（无 error），
+    // 不看 count 会把「没删掉」当成功——真实事故：APP 删除提示成功、云端行还在。
+    const { error, count } = await getSupabase()
       .from(en)
-      .delete()
+      .delete({ count: 'exact' })
       .eq('id', id)
 
     if (error) throw error
-    await deleteTableRow(sheetName, id)
+    if ((count ?? 0) === 0) {
+      // 0 行：云端已无此行（其他端已删）→ 视为成功；行仍存在 → 写被静默过滤（RLS/权限），必须报失败
+      const { data: still } = await getSupabase()
+        .from(en)
+        .select('id')
+        .eq('id', id)
+        .maybeSingle()
+      if (still) {
+        reportDiagnostics('write', `DELETE 0 rows but row exists: ${sheetName}/${id}`)
+        console.error(`[crud] 云端删除未生效（0 行，行仍存在）${sheetName}/${id}`)
+        return false
+      }
+    }
+    cloudDeleted = true
+    await localWriteThrough(() => deleteTableRow(sheetName, id), `delete ${sheetName}/${id}`)
   } catch (e) {
     if (!isTransientCloudError(e)) {
       // 客户端错误（401/403 权限、400 参数等）：入队补删永远不会成功，报告失败
       console.error(`[crud] 云端删除被拒绝 ${sheetName}/${id}`, e)
       return false
     }
-    // 离线/网络故障：本地删除 + 登记队列（联网后补删）
+    // 离线/网络故障：本地删除 + 登记队列（联网后补删；
+    // 附件级联延迟到 pushPendingOp 补删成功后执行）
     await deleteTableRow(sheetName, id)
     enqueuePending({ table: sheetName, kind: 'delete', id, ts: Date.now() })
+    const snap3 = await sessionSnapshotForDiag().catch(() => 'session=?')
+    reportDiagnostics('write', `DELETE network-failed queued: ${sheetName}/${id} err=${String(e).slice(0, 120)} ${snap3}`)
+    MessagePlugin.warning('云端暂不可达，已删除本地记录，稍后会自动补推到云端')
   }
-  const rels = CASCADE_BY_TABLE[sheetName]
-  if (rels) {
-    for (const rel of rels) {
-      try {
+  if (cloudDeleted) {
+    const rels = CASCADE_BY_TABLE[sheetName]
+    if (rels) {
+      for (const rel of rels) {
+        // webDeleteWhere 内部处理离线入队（P1：此前离线时只清本地不入队，
+        // 云端关联行会被下轮增量同步拉回——主记录已删、关联行复活成孤儿）
         await webDeleteWhere(rel.sheet, rel.column, id)
-      } catch {
-        // 本地清理孤儿行（增量同步时会按云端对账删除多余行）
-        await removeRowsWhere(rel.sheet, rel.column, id)
       }
     }
-  }
-  if (sheetName === '螺丝规格表') {
-    // 对齐桌面端 records.rs delete_for_screw：级联清理附件元数据与 Storage 对象。
-    try {
-      await webCascadeDeleteScrewAttachments(id)
-    } catch (e) {
-      // 尽力而为：附件清理失败不阻断删除流程
-      console.warn(`[crud] 清理螺丝规格附件失败 ${id}`, e)
+    if (sheetName === '螺丝规格表') {
+      // 对齐桌面端 records.rs delete_for_screw：级联清理附件元数据与 Storage 对象。
+      try {
+        await webCascadeDeleteScrewAttachments(id)
+      } catch (e) {
+        // 尽力而为：附件清理失败不阻断删除流程
+        console.warn(`[crud] 清理螺丝规格附件失败 ${id}`, e)
+      }
     }
   }
   return true
 }
 
-/** 按字段删除（用于清理关联表等）。云端成功后写透本地；失败/离线降级本地。 */
+/** 按字段删除（用于清理关联表等）。云端成功后写透本地；离线/网络故障降级本地 + 逐行登记补删队列。 */
 export async function webDeleteWhere(sheetName: string, column: string, value: string): Promise<void> {
   const en = tableOf(sheetName)
   try {
@@ -429,12 +615,25 @@ export async function webDeleteWhere(sheetName: string, column: string, value: s
       .from(en)
       .delete()
       .eq(column, value)
-      
+
     if (error) throw error
-    await removeRowsWhere(sheetName, column, value)
+    await localWriteThrough(() => removeRowsWhere(sheetName, column, value), `deleteWhere ${sheetName}.${column}=${value}`)
   } catch (e) {
-    // 离线/失败：本地清理（增量同步时按云端对账）
+    if (!isTransientCloudError(e)) {
+      // 客户端错误（RLS 拒绝等）：只清本地（云端行仍在，增量同步会拉回，可人工处理）
+      console.error(`[crud] 云端按列删除被拒绝 ${sheetName}.${column}=${value}`, e)
+      await removeRowsWhere(sheetName, column, value)
+      return
+    }
+    // 离线/网络故障：本地清理 + 逐行登记补删队列（P1：此前只清本地不入队，
+    // 云端关联行会被下轮增量同步拉回本地，主记录已删却出现孤儿关联行）
+    const rows = (await webQueryWhere(sheetName, column, value)) as any[]
     await removeRowsWhere(sheetName, column, value)
+    for (const r of rows) {
+      if (r?.id) {
+        enqueuePending({ table: sheetName, kind: 'delete', id: String(r.id), ts: Date.now() })
+      }
+    }
   }
 }
 

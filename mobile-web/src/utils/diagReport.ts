@@ -4,7 +4,7 @@
 const DIAG_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || ''
 const DIAG_KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) || ''
 
-export function reportDiagnostics(category: 'login' | 'sync' | 'update', message: string): void {
+export function reportDiagnostics(category: 'login' | 'sync' | 'update' | 'write', message: string): void {
   if (!DIAG_URL || !DIAG_KEY || typeof fetch === 'undefined') return
   const payload = {
     category,

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
-import { DeleteIcon, ChevronRightIcon } from 'tdesign-icons-vue-next'
-import { webGetAll, webDelete, webLogOperation } from '../api/crud'
+import { DeleteIcon, ChevronRightIcon, EditIcon } from 'tdesign-icons-vue-next'
+import { webGetAll, webDelete, webUpdate, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
 import { formatQuantity } from '../utils/quantity'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
@@ -76,6 +76,86 @@ function goNew() {
   router.push('/order/new')
 }
 
+// ---- 长按卡片修改订单量 ----
+const editVisible = ref(false)
+const editSaving = ref(false)
+const editTarget = ref<OrderRow | null>(null)
+const editQty = ref('')
+// 长按计时器与位移阈值：按下 500ms 且未滚动超过 10px 触发，避免与点击/滚动冲突
+let pressTimer = 0
+let pressStart = { x: 0, y: 0 }
+let longPressed = false
+
+function onCardTouchStart(o: OrderRow, e: TouchEvent) {
+  const t = e.touches[0]
+  if (!t) return
+  pressStart = { x: t.clientX, y: t.clientY }
+  longPressed = false
+  clearTimeout(pressTimer)
+  pressTimer = window.setTimeout(() => {
+    longPressed = true
+    openEdit(o)
+  }, 500)
+}
+
+function onCardTouchMove(e: TouchEvent) {
+  const t = e.touches[0]
+  if (!t) return
+  // 滚动（位移超阈值）取消长按
+  if (Math.abs(t.clientX - pressStart.x) > 10 || Math.abs(t.clientY - pressStart.y) > 10) {
+    clearTimeout(pressTimer)
+  }
+}
+
+function onCardTouchEnd() {
+  clearTimeout(pressTimer)
+}
+
+function onCardClick(o: OrderRow) {
+  // 长按触发的松手不应再当点击跳详情
+  if (longPressed) {
+    longPressed = false
+    return
+  }
+  goSpec(o)
+}
+
+function openEdit(o: OrderRow) {
+  editTarget.value = o
+  editQty.value = o.quantity
+  editVisible.value = true
+}
+
+async function saveEdit() {
+  const target = editTarget.value
+  if (!target || editSaving.value) return
+  const qty = editQty.value.trim()
+  if (!qty || Number.isNaN(Number(qty)) || Number(qty) < 0) {
+    MessagePlugin.warning('请输入有效的订单数量')
+    return
+  }
+  editSaving.value = true
+  try {
+    await webUpdate('最近订单', target.id, { quantity: qty })
+    webLogOperation({
+      table_name: '最近订单',
+      operation: 'update',
+      record_id: target.id,
+      summary: `修改订单量：${specNames.value[target.screwSpecId] ?? '#' + target.screwSpecId} ${target.quantity} → ${qty}`,
+    }).catch(() => {})
+    orders.value = orders.value.map((o) => (o.id === target.id ? { ...o, quantity: qty } : o))
+    editVisible.value = false
+    MessagePlugin.success('订单量已修改')
+  } catch (e) {
+    // 失败必须如实提示（云端未生效时不显示成功）
+    MessagePlugin.error(`修改失败：${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    editSaving.value = false
+  }
+}
+
+onBeforeUnmount(() => clearTimeout(pressTimer))
+
 function onDelete(o: OrderRow, e: Event) {
   e.stopPropagation()
   const name = specNames.value[o.screwSpecId] ?? `#${o.screwSpecId}`
@@ -123,7 +203,16 @@ function onDelete(o: OrderRow, e: Event) {
     <AppSkeleton v-if="loading" kind="list" />
     <AppEmpty v-else-if="!ordersWithSpec.length" text="暂无订单，点右上角新增" />
     <ul v-else class="orders__list">
-      <li v-for="o in ordersWithSpec" :key="o.id" class="order-card" @click="goSpec(o)">
+      <li
+        v-for="o in ordersWithSpec"
+        :key="o.id"
+        class="order-card"
+        @click="onCardClick(o)"
+        @touchstart="onCardTouchStart(o, $event)"
+        @touchmove="onCardTouchMove"
+        @touchend="onCardTouchEnd"
+        @touchcancel="onCardTouchEnd"
+      >
         <div class="order-card__main">
           <div class="order-card__head">
             <span class="order-card__name">{{ o.specName }}</span>
@@ -137,10 +226,23 @@ function onDelete(o: OrderRow, e: Event) {
             </span>
           </div>
         </div>
+        <button class="order-card__edit" title="长按卡片也可修改订单量" @click.stop="openEdit(o)"><EditIcon /></button>
         <button class="order-card__del" @click="onDelete(o, $event)"><DeleteIcon /></button>
         <ChevronRightIcon class="order-card__arrow" />
       </li>
     </ul>
+
+    <!-- 长按 / 编辑按钮触发的订单量修改 -->
+    <t-dialog
+      v-model:visible="editVisible"
+      header="修改订单量"
+      :confirm-btn="{ content: '保存', theme: 'primary', loading: editSaving }"
+      :close-on-overlay-click="!editSaving"
+      @confirm="saveEdit"
+    >
+      <p class="edit-dialog__spec">{{ editTarget ? specNames[editTarget.screwSpecId] : '' }}</p>
+      <t-input v-model="editQty" type="number" label="数量" placeholder="输入新的订单量" clearable />
+    </t-dialog>
   </div>
 </template>
 
@@ -257,6 +359,28 @@ function onDelete(o: OrderRow, e: Event) {
   color: var(--danger);
   font-size: 1.05rem;
   cursor: pointer;
+}
+
+.order-card__edit {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+
+.edit-dialog__spec {
+  margin: 0 0 0.75rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .order-card__arrow {
