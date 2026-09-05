@@ -125,6 +125,20 @@ onMounted(async () => {
 
 async function handleCheckUpdate() {
   checkingUpdate.value = true
+  // 优先走前端热更通道（免重装，下载后重启即生效）；热更无新包/失败再查完整版。
+  if (isTauriEnvironment()) {
+    try {
+      const { checkAndApplyHotUpdate } = await import('../utils/hotUpdate')
+      const outcome = await checkAndApplyHotUpdate()
+      if (outcome.status === 'staged') {
+        checkingUpdate.value = false
+        MessagePlugin.success(`新版本${outcome.version ? ` v${outcome.version}` : ''}已下载，重启应用后生效`)
+        return
+      }
+    } catch {
+      /* 热更通道不可用：继续走完整版检查 */
+    }
+  }
   try {
     const has = await checkAndPrompt(false)
     if (!has) MessagePlugin.info('当前已是最新版本')

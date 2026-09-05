@@ -23,6 +23,7 @@
     "marked": "^18.0.9",
     "pdfjs-dist": "^5.4.149",
     "qrcode": "^1.5.4",
+    "tauri-plugin-hot-update-api": "^0.1.0",
     "tdesign-icons-vue-next": "^0.4.9",
     "tdesign-vue-next": "^1.20.6",
     "vite-plugin-wasm": "^3.6.0",

@@ -181,7 +181,13 @@ pub fn run() {
         supabase_client,
     };
 
+    // 前端热更（OTA）两步集成：install 先替换 asset provider（消耗 context 前），init 最先注册。
+    // 纯前端改动经 mold-updates/pc-hot-update/ 热更包分发，无需重装安装包。
+    let mut context = tauri::generate_context!();
+    let hot_update = tauri_plugin_hot_update::install(&mut context);
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_hot_update::init(hot_update))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -261,7 +267,7 @@ pub fn run() {
             sync_cmds::get_supabase_session,
             sync_cmds::logout_supabase,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(move |app_handle, event| {
             if let tauri::RunEvent::Ready = event {

@@ -141,6 +141,8 @@ import { updateBanner, updateDownloadState, checkAndPrompt, hideUpdateBanner, ap
 import { checkForUpdates } from './utils/updater'
 import { isTauriEnvironment } from './api'
 import { initWebAutoBackup } from './api/web/autoBackup'
+import { MessagePlugin } from 'tdesign-vue-next'
+import { notifyAppReady, checkAndApplyHotUpdate } from './utils/hotUpdate'
 
 // 全屏能力全局注入：页面通过 inject 获取，无需各自实现
 const { isFullscreen, toggleFullscreen } = useFullscreen()
@@ -167,6 +169,21 @@ onMounted(() => {
   }
   // 启动后静默检查更新（后台异步，不阻塞首屏；仅 Tauri 环境）。
   checkAndPrompt(true)
+  // 前端热更（OTA）：挂载即提交健康确认（坏包回滚依据）；8s 后静默检查下载，下次冷启动生效。
+  if (isTauriEnvironment()) {
+    void notifyAppReady()
+    setTimeout(() => {
+      checkAndApplyHotUpdate()
+        .then((outcome) => {
+          if (outcome.status === 'staged') {
+            MessagePlugin.success(`新版本${outcome.version ? ` v${outcome.version}` : ''}已下载，重启应用后生效`)
+          }
+        })
+        .catch(() => {
+          /* 热更通道失败静默：完整版更新通道仍可用 */
+        })
+    }, 8000)
+  }
   // Web 端：启动 IndexedDB 自动备份（首轮同步成功后创建启动备份 + 定时备份）。
   if (!isTauriEnvironment()) initWebAutoBackup()
 })

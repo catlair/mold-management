@@ -21,6 +21,7 @@
     "fs:allow-read-file",
     "fs:allow-write-file",
     "fs:allow-exists",
-    "updater:default"
+    "updater:default",
+    "hot-update:default"
   ]
 }
