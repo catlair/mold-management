@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { SearchIcon } from 'tdesign-icons-vue-next'
 import { webGetAll } from '../api/crud'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { useSearchKeyword } from '../composables/useSearchKeyword'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
@@ -14,7 +15,7 @@ import { punchNameContains } from '../utils/punchName'
 const router = useRouter()
 const rows = ref<any[]>([])
 const loading = ref(true)
-const keyword = ref('')
+const keyword = useSearchKeyword('screw-spec:keyword')
 // 螺丝规格 → 关联冲头/牙板名称（唯一真源为 punch_screw_rel / die_screw_rel 关联表）
 const relInfo = ref<Record<string, { punches: string[]; dies: string[] }>>({})
 

@@ -5,6 +5,7 @@ import { SearchIcon } from 'tdesign-icons-vue-next'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { webGetAll } from '../api/crud'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { useSearchKeyword } from '../composables/useSearchKeyword'
 import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
@@ -24,7 +25,7 @@ const meta = TYPE_MAP[type] ?? TYPE_MAP['belt']
 
 const rows = ref<any[]>([])
 const loading = ref(true)
-const keyword = ref('')
+const keyword = useSearchKeyword(`business-list:${type}:keyword`)
 
 // 除主字段外优先展示的业务副字段（存在则显示）
 const AUX_FIELDS = ['spec', 'machine', 'machineType', 'wireDiameter', 'holeDiameter', 'diameter', 'safetyStock']

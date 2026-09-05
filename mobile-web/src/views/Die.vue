@@ -5,6 +5,7 @@ import { SearchIcon } from 'tdesign-icons-vue-next'
 import { webGetAll } from '../api/crud'
 import { webCalculateStock, type StockRow } from '../api/stock'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
+import { useSearchKeyword } from '../composables/useSearchKeyword'
 import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppEmpty from '../components/AppEmpty.vue'
@@ -13,7 +14,7 @@ import AppSkeleton from '../components/AppSkeleton.vue'
 const router = useRouter()
 const rows = ref<any[]>([])
 const loading = ref(true)
-const keyword = ref('')
+const keyword = useSearchKeyword('die:keyword')
 // 牙板 → 关联螺丝名称（唯一真源为 die_screw_rel 关联表）
 const relInfo = ref<Record<string, string[]>>({})
 // 牙板 id → 实时库存（入库-领用，与库存页同源计算）

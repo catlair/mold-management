@@ -31,9 +31,31 @@ const parsed = computed(() => parseSpecText(value.value))
 const rootRef = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLInputElement | null>(null)
 const keyboardVisible = ref(false)
+// 系统软键盘遮挡的像素高度：键条需从视口底部上抬同样距离（部分 WebView 不支持
+// interactive-widget=resizes-content，fixed bottom:0 的键条会被软键盘盖住）
+const keyboardOverlap = ref(0)
 
 // 与桌面端公差键盘默认快捷键一致
 const QUICK_KEYS = ['+', '-', '±', '/', '~', '×', '=', 'W', 'Φ', '介', '介厚', '垫', '束', '割尾']
+
+function updateKeyboardOverlap() {
+  const vv = window.visualViewport
+  if (!vv) return
+  const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
+  keyboardOverlap.value = covered
+}
+
+function startOverlapTracking() {
+  updateKeyboardOverlap()
+  window.visualViewport?.addEventListener('resize', updateKeyboardOverlap)
+  window.visualViewport?.addEventListener('scroll', updateKeyboardOverlap)
+}
+
+function stopOverlapTracking() {
+  keyboardOverlap.value = 0
+  window.visualViewport?.removeEventListener('resize', updateKeyboardOverlap)
+  window.visualViewport?.removeEventListener('scroll', updateKeyboardOverlap)
+}
 
 function captureInput() {
   inputEl.value = rootRef.value?.querySelector('input') ?? null
@@ -42,12 +64,14 @@ function captureInput() {
 function onFocus() {
   captureInput()
   keyboardVisible.value = true
+  startOverlapTracking()
 }
 
 function onBlur() {
   // 点按快捷键条时 pointerdown 被 preventDefault，不会触发失焦；走到这里说明点了别处
   normalizeValue()
   keyboardVisible.value = false
+  stopOverlapTracking()
 }
 
 /** 失焦/完成确认：把输入统一为规范显示值（未识别格式按原文保存）。不重新聚焦输入框。 */
@@ -83,6 +107,7 @@ function insertAtCursor(text: string) {
 function finishInput() {
   normalizeValue()
   keyboardVisible.value = false
+  stopOverlapTracking()
   inputEl.value?.blur()
 }
 </script>
@@ -97,8 +122,12 @@ function finishInput() {
       <template v-else>&nbsp;</template>
     </div>
 
-    <!-- 公差辅助键盘：pointerdown 阻止默认以保持输入框焦点 -->
-    <div v-if="keyboardVisible" class="spec-field__keyboard">
+    <!-- 公差辅助键盘：pointerdown 阻止默认以保持输入框焦点；被软键盘遮挡时整体上抬 -->
+    <div
+      v-if="keyboardVisible"
+      class="spec-field__keyboard"
+      :style="keyboardOverlap > 0 ? { bottom: `${keyboardOverlap}px` } : undefined"
+    >
       <button
         v-for="key in QUICK_KEYS"
         :key="key"
