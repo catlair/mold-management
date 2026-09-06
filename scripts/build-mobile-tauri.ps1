@@ -43,6 +43,24 @@ $storePassword = Get-SignValue "storePassword"
 $keyAlias = Get-SignValue "keyAlias"
 $keyPassword = Get-SignValue "keyPassword"
 
+# ---------- gen/android 源补丁（gen 整目录被 gitignore，tauri android init 会重建；构建前幂等注入） ----------
+# windowSoftInputMode=adjustResize：软键盘弹出压缩 WebView 视口，fixed bottom 的公差辅助键盘条
+# 才不会被系统输入法盖住（系统默认 pan/unspecified 在部分设备不压缩视口，visualViewport 兜底拿不到键盘高度）。
+$mfPath = Join-Path $androidDir "app\src\main\AndroidManifest.xml"
+if (Test-Path $mfPath) {
+    $mf = Get-Content $mfPath -Raw
+    if ($mf -notmatch 'android:windowSoftInputMode="adjustResize"') {
+        $mf = $mf.Replace(
+            'android:name=".MainActivity"',
+            'android:windowSoftInputMode="adjustResize"' + "`r`n" + '            android:name=".MainActivity"'
+        )
+        [System.IO.File]::WriteAllText($mfPath, $mf, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Output "[build-mobile] AndroidManifest 已注入 windowSoftInputMode=adjustResize"
+    }
+} else {
+    Write-Warning "[build-mobile] 未找到 AndroidManifest：$mfPath（android init 未执行？）"
+}
+
 # ---------- 生成 gen/android/keystore.properties（gitignore） ----------
 $storeFileEscaped = $keystorePath -replace "\\", "/"
 $kp = "storeFile=$storeFileEscaped`nstorePassword=$storePassword`nkeyAlias=$keyAlias`nkeyPassword=$keyPassword`n"
