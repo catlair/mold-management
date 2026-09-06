@@ -136,7 +136,7 @@ async function saveEdit() {
   }
   editSaving.value = true
   try {
-    await webUpdate('最近订单', target.id, { quantity: qty })
+    const upd = await webUpdate('最近订单', target.id, { quantity: qty })
     webLogOperation({
       table_name: '最近订单',
       operation: 'update',
@@ -145,7 +145,7 @@ async function saveEdit() {
     }).catch(() => {})
     orders.value = orders.value.map((o) => (o.id === target.id ? { ...o, quantity: qty } : o))
     editVisible.value = false
-    MessagePlugin.success('订单量已修改')
+    if (!(upd as any)?._queued) MessagePlugin.success('订单量已修改')
   } catch (e) {
     // 失败必须如实提示（云端未生效时不显示成功）
     MessagePlugin.error(`修改失败：${e instanceof Error ? e.message : String(e)}`)

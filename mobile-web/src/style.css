@@ -124,6 +124,31 @@ body {
   /* 顶部补偿由 body 统一处理（env(safe-area-inset-top)），此处不再单独加，避免双倍 */
 }
 
+/* ---------- 弹层/弹窗窄屏适配 ----------
+ * 壳内用的是桌面版 tdesign-vue-next 的 Dialog/Message：
+ * 1) Dialog 默认宽度/高度在手机 WebView 可能溢出视口，且垂直居中会把超出部分
+ *    顶到视口上/下方——标题与「关闭/取消」跑出屏外 = 无法取消（被误认为全屏弹窗）。
+ *    改为：顶对齐 + 上下留安全边距 + 内容超高时弹窗内部滚动，按钮始终可见可点。
+ * 2) Message(顶部 toast) 在 edge-to-edge 壳里会被状态栏/刘海盖住，补 safe-area。 */
+.t-dialog__ctx {
+  align-items: flex-start !important;
+  overflow: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 16px 24px !important;
+}
+.t-dialog__ctx .t-dialog {
+  width: min(92vw, 460px) !important;
+  max-width: 92vw !important;
+  display: flex;
+  flex-direction: column;
+}
+.t-dialog__ctx .t-dialog__body {
+  overflow-y: auto;
+  max-height: 58vh;
+}
+.t-message {
+  top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+}
+
 /* 按钮内旋转加载图标（配合 tdesign-icons 的 LoadingIcon 使用） */
 .spin {
   animation: app-spin 0.8s linear infinite;

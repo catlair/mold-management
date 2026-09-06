@@ -68,8 +68,10 @@ const showTabBar = computed(() => {
 }
 
 /* 所有页面根（含无 .m-page 包裹的列表页 .screw/.punch/.die）统一占满视口，
-   否则缺少 .m-page 的页面在转场时会高度塌缩，顶动 sticky navbar 造成切换晃动 */
-.app-shell > :not(.m-tabbar) {
+   否则缺少 .m-page 的页面在转场时会高度塌缩，顶动 sticky navbar 造成切换晃动。
+   注意必须排除 fixed 元素：.pending-banner / .m-tabbar 都是 .app-shell 直接子节点，
+   一旦被 min-height:100dvh 命中就会变成固定定位的整屏巨卡（顶部顶出视口、盖住全站）。 */
+.app-shell > :not(.m-tabbar):not(.pending-banner) {
   min-height: 100%;
   min-height: 100dvh;
 }
@@ -108,6 +110,7 @@ const showTabBar = computed(() => {
   right: 0.75rem;
   bottom: calc(4.5rem + var(--safe-bottom));
   z-index: 99;
+  min-height: 0; /* 防误命中通用 min-height:100dvh 规则变成整屏巨卡 */
   display: flex;
   align-items: center;
   gap: 0.5rem;

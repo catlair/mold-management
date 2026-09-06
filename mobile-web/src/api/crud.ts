@@ -484,12 +484,19 @@ async function localWriteThrough(fn: () => Promise<void>, what: string): Promise
   }
 }
 
-let warnQueuedTimer = 0
-/** 「仅存本地未上云」的统一提醒：4s 自动消失 + 可手动关闭；同屏只保留一条不堆叠。 */
+let warnQueuedShownAt = 0
+/** 「仅存本地未上云」的统一提醒：可手动关闭、4.5s 自动消失。
+ *  离线新建主表 + 级联关联会在同一瞬间连续多次入队，必须合并只弹一条，
+ *  否则一次保存会叠出好几条 toast；连续提示间隔 >1.6s 才允许再次弹出。 */
 function warnQueuedLocal(): void {
-  clearTimeout(warnQueuedTimer)
-  MessagePlugin.warning({ content: '云端暂不可达，已保存到本地待补推（详情见「更多」）', duration: 4000, closeBtn: true })
-  warnQueuedTimer = window.setTimeout(() => { warnQueuedTimer = 0 }, 500)
+  const now = Date.now()
+  if (now - warnQueuedShownAt < 1600) return
+  warnQueuedShownAt = now
+  MessagePlugin.warning({
+    content: '已保存到本机，尚未上云（离线），联网后自动补推',
+    duration: 4500,
+    closeBtn: true,
+  })
 }
 
 /**

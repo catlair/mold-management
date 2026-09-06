@@ -100,7 +100,8 @@ async function onSubmit() {
       record_id: String(created?.id ?? ''),
       summary: `新增订单：${specLabel} ×${qty}`,
     }).catch(() => {})
-    MessagePlugin.success('已创建订单')
+    // 入队(离线)时不弹成功——crud 统一提示 + 底部横幅已告知「存本机、联网后补推」
+    if (!(created as any)?._queued) MessagePlugin.success('已创建订单')
     router.back()
   } catch (e) {
     MessagePlugin.error(e instanceof Error ? e.message : '保存失败')

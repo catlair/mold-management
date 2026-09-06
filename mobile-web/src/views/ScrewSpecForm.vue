@@ -200,15 +200,15 @@ async function onSubmit() {
   try {
     let rowId = editId
     if (isEdit) {
-      await webUpdate('螺丝规格表', editId, payload)
+      const upd = await webUpdate('螺丝规格表', editId, payload)
       webLogOperation({ table_name: '螺丝规格表', operation: 'update', record_id: editId, summary: `修改螺丝规格：${payload.name}` }).catch(() => {})
-      MessagePlugin.success('已保存')
+      // 入队(离线/网络故障)时由 crud 统一提示 + 底部横幅告知，不再弹「已保存」以免误导已上云
+      if (!(upd as any)?._queued) MessagePlugin.success('已保存')
     } else {
       const created = await webAdd('螺丝规格表', payload)
       rowId = String(created?.id ?? '')
       webLogOperation({ table_name: '螺丝规格表', operation: 'add', record_id: rowId, summary: `新增螺丝规格：${payload.name}` }).catch(() => {})
-      if ((created as any)?._queued) MessagePlugin.warning('已保存到本机，联网后自动同步到云端')
-      else MessagePlugin.success('已创建')
+      if (!(created as any)?._queued) MessagePlugin.success('已创建')
     }
     try {
       await syncRelations(rowId)

@@ -75,14 +75,13 @@ async function onSubmit() {
   submitting.value = true
   try {
     if (isEdit) {
-      await webUpdate('牙板信息表', editId, payload)
+      const upd = await webUpdate('牙板信息表', editId, payload)
       webLogOperation({ table_name: '牙板信息表', operation: 'update', record_id: editId, summary: `修改牙板：${payload.name}` }).catch(() => {})
-      MessagePlugin.success('已保存')
+      if (!(upd as any)?._queued) MessagePlugin.success('已保存')
     } else {
       const created = await webAdd('牙板信息表', payload)
       webLogOperation({ table_name: '牙板信息表', operation: 'add', record_id: created?.id ?? '', summary: `新增牙板：${payload.name}` }).catch(() => {})
-      if ((created as any)?._queued) MessagePlugin.warning('已保存到本机，联网后自动同步到云端')
-      else MessagePlugin.success('已创建')
+      if (!(created as any)?._queued) MessagePlugin.success('已创建')
     }
     router.back()
   } catch (e) {
