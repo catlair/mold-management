@@ -84,7 +84,8 @@ async function onSubmit() {
     } else {
       const created = await webAdd('冲头信息表', payload)
       webLogOperation({ table_name: '冲头信息表', operation: 'add', record_id: created?.id ?? '', summary: `新增冲头：${payload.name}` }).catch(() => {})
-      MessagePlugin.success('已创建')
+      if ((created as any)?._queued) MessagePlugin.warning('已保存到本机，联网后自动同步到云端')
+      else MessagePlugin.success('已创建')
     }
     router.back()
   } catch (e) {

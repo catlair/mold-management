@@ -8,6 +8,55 @@ import { reportDiagnostics } from '../utils/diagReport'
 // 模板见 .env.web.example；部署用 scripts/deploy-mobile-web.ps1）。
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || ''
 const SUPABASE_PUBLISHABLE_KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) || ''
+/** 供直连 fetch（绕过 supabase-js 的最小头请求）使用的 publishable key。 */
+export function getPublishableKey(): string {
+  return SUPABASE_PUBLISHABLE_KEY
+}
+export function getSupabaseRestUrl(): string {
+  return SUPABASE_URL
+}
+
+/** 任意错误对象转可读文本（避免 String(非 Error 对象) 得到 [object Object]）。 */
+export function errText(e: unknown): string {
+  if (e == null) return ''
+  if (e instanceof Error) return e.message
+  if (typeof e === 'string') return e
+  if (typeof e === 'object') {
+    const m = (e as { message?: unknown }).message
+    if (typeof m === 'string' && m) return m
+    try {
+      return JSON.stringify(e)
+    } catch {
+      /* fallthrough */
+    }
+  }
+  return String(e)
+}
+
+/**
+ * 最小头 REST 直连写（POST/PATCH/DELETE）——绕开 supabase-js 写请求：
+ * 壳内（Tauri Android WebView）实测 supabase-js 带 Prefer/扩展头的写请求稳定
+ * `Failed to fetch`（GET 与最小头 POST 均正常），因此写一律走本函数：
+ * 只带 apikey + Authorization + Content-Type，不含任何 Prefer/accept-profile 扩展头。
+ * 网络层失败原样抛 TypeError（调用方按瞬态入队重试）。
+ */
+export async function minimalRest(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  pathAndQuery: string,
+  body?: unknown,
+): Promise<{ ok: boolean; status: number; text: string }> {
+  const session = (await getSupabase().auth.getSession()).data.session
+  const headers: Record<string, string> = { apikey: getPublishableKey() }
+  if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`
+  let payload: BodyInit | undefined
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    payload = JSON.stringify(body)
+  }
+  const r = await fetch(`${getSupabaseRestUrl()}${pathAndQuery}`, { method, headers, body: payload })
+  const text = await r.text().catch(() => '')
+  return { ok: r.ok, status: r.status, text }
+}
 
 let client: SupabaseClient | null = null
 let initError: string | null = null
@@ -25,6 +74,11 @@ export function getSupabase(): SupabaseClient {
   if (!client) {
     // 全局请求超时：本机网络栈挂起时（曾出现 8 小时转圈）最多 20s 失败，触发上层降级而非无限 pending。
     const TIMEOUT_MS = 20000
+    // 壳内（Tauri Android WebView）实测：带 supabase-js 扩展头（x-client-info / x-supabase-api-version
+    // / accept-profile）的写请求（POST/DELETE）会稳定 Failed to fetch，而 GET 与最小头 POST 正常
+    // （诊断自检 GET=200 POST=404，卸载重装后依旧）。故非 GET 请求网络失败时，自动剥掉扩展头
+    // 用最小头重试一次；成功也上报一次，便于确认壳内环境命中此问题。
+    let fallbackReported = false
     const timeoutFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
@@ -33,7 +87,29 @@ export function getSupabase(): SupabaseClient {
         init.signal.addEventListener('abort', () => controller.abort())
       }
       merged.signal = controller.signal
-      return fetch(input, merged).finally(() => clearTimeout(timer))
+      return fetch(input, merged).catch(async (e) => {
+        clearTimeout(timer)
+        const isNetworkType = e instanceof TypeError
+        const canRetry = init?.method && init.method !== 'GET' && isNetworkType
+        if (!canRetry) throw e
+        const h = new Headers(init?.headers)
+        for (const name of ['x-client-info', 'x-supabase-api-version', 'accept-profile']) h.delete(name)
+        const controller2 = new AbortController()
+        const timer2 = setTimeout(() => controller2.abort(), TIMEOUT_MS)
+        try {
+          const retried = await fetch(input, { ...merged, headers: h, signal: controller2.signal })
+          if (!fallbackReported) {
+            fallbackReported = true
+            reportDiagnostics('write', `minimal-header retry OK (primary Failed to fetch) ${init?.method} ${String(input).slice(-60)}`)
+          }
+          return retried
+        } catch (e2) {
+          reportDiagnostics('write', `minimal-header retry FAILED: ${init?.method} ${String(input).slice(-60)} err=${String(e2).slice(0, 80)}`)
+          throw e2
+        } finally {
+          clearTimeout(timer2)
+        }
+      }).finally(() => clearTimeout(timer))
     }
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },

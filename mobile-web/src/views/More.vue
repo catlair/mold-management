@@ -2,7 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
-import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon, RollbackIcon, ClearIcon } from 'tdesign-icons-vue-next'
+import { UserIcon, SunnyIcon, MoonIcon, RefreshIcon, DocumentUpdateIcon, InfoCircleIcon, LogoutIcon, LoadingIcon, RollbackIcon, ClearIcon, CloudUploadIcon } from 'tdesign-icons-vue-next'
+import { usePendingOps } from '../composables/usePendingOps'
 import { useTheme } from '../composables/useTheme'
 import { useFontScale } from '../composables/useFontScale'
 import { useAuthSession } from '../composables/useAuthSession'
@@ -37,6 +38,7 @@ onMounted(async () => {
 })
 
 const syncing = ref(false)
+const { pending } = usePendingOps()
 const restoring = ref(false)
 const loggingOut = ref(false)
 const accountName = computed(() => {
@@ -274,6 +276,12 @@ async function onLogout() {
 
     <section class="more__card">
       <h3 class="more__card-title">数据</h3>
+      <!-- 待同步队列提示：仅在本页可见的一行状态，队列非零时标黄提醒 -->
+      <div v-if="pending > 0" class="more__item more__pending" @click="onSync">
+        <CloudUploadIcon class="more__item-icon" />
+        <span class="more__item-label">有 {{ pending }} 条变更仅保存在本机</span>
+        <span class="more__item-hint">点击同步上云</span>
+      </div>
       <button class="more__item" :disabled="syncing" @click="onSync">
         <LoadingIcon v-if="syncing" class="more__item-icon spin" />
         <RefreshIcon v-else class="more__item-icon" />
@@ -473,6 +481,14 @@ async function onLogout() {
 .more__item:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.more__pending {
+  color: var(--warning);
+}
+
+.more__pending .more__item-label {
+  font-weight: 600;
 }
 
 .more__item + .more__item {

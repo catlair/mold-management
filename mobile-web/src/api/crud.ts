@@ -1,7 +1,7 @@
 // Web 版业务数据层：与移动端 db_service_web.dart 一致 —— 本地 IndexedDB 整表持库为读取源，
 // Supabase 云端为真源。读取一律走本地库（cache.ts）；写操作云端成功后写透本地；
 // 首次/增量同步由 sync.ts 编排填充本地库。桌面端（Tauri）不走此层。
-import { getSupabase } from './supabaseClient'
+import { getSupabase, minimalRest, errText } from './supabaseClient'
 import {
   getTableRows,
   upsertTableRows,
@@ -12,7 +12,7 @@ import {
 import { enqueuePending, saveIdMap, type PendingOp } from './outbox'
 import { webCascadeDeleteScrewAttachments } from './attachments'
 import { reportDiagnostics } from '../utils/diagReport'
-import { sessionSnapshotForDiag, networkSelfCheck } from './supabaseClient'
+import { sessionSnapshotForDiag, networkSelfCheck, getPublishableKey, getSupabaseRestUrl } from './supabaseClient'
 import { MessagePlugin } from 'tdesign-vue-next'
 
 // 表名映射（与移动端 kTableEn 完全一致，勿改）。
@@ -83,6 +83,31 @@ export async function webNextId(seqName: string, prefix: string): Promise<string
     }
     if (attempt < 2) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
   }
+  // 终极兜底：诊断自检已证明壳内「最小头 POST」能通（探针 404 正常返回），
+  // 而 supabase-js 带扩展头的同一请求会 Failed to fetch。用与探针完全相同的
+  // 最小头形状手发此 RPC——不再依赖 supabase-js 的请求头组合。
+  try {
+    const session = (await getSupabase().auth.getSession()).data.session
+    const r = await fetch(`${getSupabaseRestUrl()}/rest/v1/rpc/next_id`, {
+      method: 'POST',
+      headers: {
+        apikey: getPublishableKey(),
+        Authorization: `Bearer ${session?.access_token ?? ''}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_seq: seqName, p_prefix: prefix }),
+    })
+    const text = await r.text()
+    if (r.ok && text && text !== 'null') {
+      const id = JSON.parse(text)
+      if (typeof id === 'string' && id.length) return id
+      lastErr = `minimal POST ${r.status}: ${text.slice(0, 60)}`
+    } else {
+      lastErr = `minimal POST ${r.status}: ${text.slice(0, 80)}`
+    }
+  } catch (e) {
+    lastErr = 'minimal POST ' + String(e).slice(0, 100)
+  }
   const selfCheck = await networkSelfCheck().catch(() => 'selfcheck=?')
   reportDiagnostics('write', `next_id RPC failed after retries: ${seqName} err=${lastErr} ${await sessionSnapshotForDiag().catch(() => 'session=?')} ${selfCheck}`)
   return null
@@ -129,6 +154,60 @@ export async function webNextIdForTable(sheetName: string): Promise<string | nul
 // 关键能力「换号重推」：离线新增的 OL- 临时 ID，在联网后分配正式业务号、
 // 重写外键引用、更新本地库，再 upsert 上云；其余行（含离线编辑的正式 ID 行）直接 upsert。
 const OFFLINE_ID_PREFIX = 'OL-'
+
+function httpStatusError(action: string, r: { status: number; text: string }): Error {
+  const e = new Error(`${action}失败(HTTP ${r.status}): ${r.text.slice(0, 200)}`) as Error & {
+    status?: number
+  }
+  e.status = r.status
+  return e
+}
+
+/**
+ * 云端写入（INSERT/UPDATE，最小头直连）：supabase-js 写请求在壳内稳定 Failed to fetch
+ * （扩展头问题），统一走 minimalRest。先 GET 判存在（GET 通道稳定）→ 存在则 PATCH、否则 POST；
+ * 写入后以 updated_at 回读校验是否真的写进去了（PostgREST 对 RLS 过滤的 PATCH 返回 200+0 行无错误）。
+ */
+async function cloudWriteRow(en: string, row: Record<string, unknown>, verifyUpdatedAt = true): Promise<void> {
+  const id = String(row.id ?? '')
+  if (!id) throw new Error('缺少 id')
+  const sentUpdatedAt = typeof row.updated_at === 'string' ? row.updated_at : ''
+  const { data: exists } = await getSupabase().from(en).select('id').eq('id', id).maybeSingle()
+  if (exists) {
+    const { id: _drop, ...patch } = row as Record<string, unknown>
+    const r = await minimalRest('PATCH', `/rest/v1/${en}?id=eq.${encodeURIComponent(id)}`, patch)
+    if (!r.ok) {
+      if (/23505|duplicate/i.test(r.text)) return // 并发已插入，视为成功
+      throw httpStatusError('云端更新', r)
+    }
+    if (verifyUpdatedAt && sentUpdatedAt) {
+      // 回读校验：返回的 updated_at 不是本次写入值 → 被 RLS/权限静默过滤
+      const { data: back } = await getSupabase().from(en).select('updated_at').eq('id', id).maybeSingle()
+      const backAt = back ? String((back as Record<string, unknown>)['updated_at'] ?? '') : ''
+      if (back && backAt && Math.abs(Date.parse(backAt) - Date.parse(sentUpdatedAt)) > 4000) {
+        throw new Error('云端更新未生效（写入未生效，可能是登录状态/权限问题），请重新登录后再试')
+      }
+    }
+    return
+  }
+  const r = await minimalRest('POST', `/rest/v1/${en}`, row)
+  if (!r.ok) {
+    if (/23505|duplicate/i.test(r.text)) {
+      // 并发插入冲突：改走更新
+      await cloudWriteRow(en, row, verifyUpdatedAt)
+      return
+    }
+    throw httpStatusError('云端新增', r)
+  }
+}
+
+/** 云端删除（最小头直连）。返回 true = 云端已无此行（删除成功或本来就不存在）。 */
+async function cloudDeleteRow(en: string, id: string): Promise<boolean> {
+  const r = await minimalRest('DELETE', `/rest/v1/${en}?id=eq.${encodeURIComponent(id)}`)
+  if (!r.ok) throw httpStatusError('云端删除', r)
+  const { data: still } = await getSupabase().from(en).select('id').eq('id', id).maybeSingle()
+  return !still
+}
 
 /**
  * 判断云端写失败是否属于「网络类故障」（可离线入队、联网后补推大概率成功）：
@@ -184,15 +263,11 @@ export async function pushPendingOp(
   if (op.kind === 'delete') {
     // 离线新增后未同步即删除：云端无此 OL- 行，忽略即可（无需报错）
     if (op.id.startsWith(OFFLINE_ID_PREFIX)) return
-    const { error, count } = await supabase.from(en).delete({ count: 'exact' }).eq('id', op.id)
-    if (error) throw error
-    if ((count ?? 0) === 0) {
-      const { data: still } = await supabase.from(en).select('id').eq('id', op.id).maybeSingle()
-      if (still) {
-        // 静默过滤（RLS/权限）：抛错让 op 留在队列重试，并上报诊断
-        reportDiagnostics('write', `outbox DELETE 0 rows but row exists: ${op.table}/${op.id}`)
-        throw new Error(`云端补删未生效（0 行，行仍存在）: ${op.table}/${op.id}`)
-      }
+    const gone = await cloudDeleteRow(en, op.id)
+    if (!gone) {
+      // 静默过滤（RLS/权限）：抛错让 op 留在队列重试，并上报诊断
+      reportDiagnostics('write', `outbox DELETE 0 rows but row exists: ${op.table}/${op.id}`)
+      throw new Error(`云端补删未生效（0 行，行仍存在）: ${op.table}/${op.id}`)
     }
     // 离线删除补推成功后，补做云端附件级联清理
     // （webDelete 离线分支故意跳过云端附件清理，防止「记录还在、附件先删」）
@@ -223,13 +298,7 @@ export async function pushPendingOp(
     const realId = await webNextIdForTable(op.table)
     if (!realId) throw new Error('云端取号失败，稍后重试')
     const newRow = { ...row, id: realId }
-    const { error, count } = await supabase.from(en).upsert(newRow, { onConflict: 'id', count: 'exact' })
-    if (error) throw error
-    if ((count ?? 0) === 0) {
-      // INSERT 路径 0 行 = 被 RLS/权限过滤，抛错留在队列重试并上报
-      reportDiagnostics('write', `outbox INSERT 0 rows: ${op.table}/${rowId} -> ${realId}`)
-      throw new Error(`云端补推未生效（0 行）: ${op.table}/${rowId}`)
-    }
+    await cloudWriteRow(en, newRow)
     // 本地：用正式 ID 覆盖写入，并删掉旧的 OL- 行，保证本地与云端一致
     await upsertTableRows(op.table, [newRow as Record<string, string>])
     await deleteTableRow(op.table, rowId)
@@ -241,13 +310,7 @@ export async function pushPendingOp(
     return
   }
 
-  const { error, count } = await supabase.from(en).upsert(row, { onConflict: 'id', count: 'exact' })
-  if (error) throw error
-  if ((count ?? 0) === 0) {
-    // UPDATE 被静默过滤（RLS/权限）：抛错留在队列重试并上报，绝不能当成功丢弃
-    reportDiagnostics('write', `outbox UPSERT 0 rows: ${op.table}/${rowId}`)
-    throw new Error(`云端补推未生效（0 行）: ${op.table}/${rowId}`)
-  }
+  await cloudWriteRow(en, row)
 }
 
 // 各业务表的「被引用」关系：子表.外键列 → 本表.id（与 CASCADE_BY_TABLE 同源，另含入库/领用/库存汇总表）。
@@ -421,6 +484,14 @@ async function localWriteThrough(fn: () => Promise<void>, what: string): Promise
   }
 }
 
+let warnQueuedTimer = 0
+/** 「仅存本地未上云」的统一提醒：4s 自动消失 + 可手动关闭；同屏只保留一条不堆叠。 */
+function warnQueuedLocal(): void {
+  clearTimeout(warnQueuedTimer)
+  MessagePlugin.warning({ content: '云端暂不可达，已保存到本地待补推（详情见「更多」）', duration: 4000, closeBtn: true })
+  warnQueuedTimer = window.setTimeout(() => { warnQueuedTimer = 0 }, 500)
+}
+
 /**
  * 新增：本地优先。在线走云端 next_id 取号、云端成功后写透本地；
  * 离线/取号失败则生成本地离线 ID（OL- 前缀）直接落本地库并登记待同步队列，UI 不卡。
@@ -451,17 +522,26 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
     enqueuePending({ table: sheetName, kind: 'upsert', id: payload.id as string, payload: row, ts: Date.now() })
     const snap0 = await sessionSnapshotForDiag().catch(() => 'session=?')
     reportDiagnostics('write', `INSERT offline(next_id failed): ${sheetName}/${payload.id} ${snap0}`)
-    return row
+    warnQueuedLocal()
+    // _queued 标记：告诉调用方「只存本机未上云」，UI 据此不得提示“已创建成功”
+    return { ...row, _queued: true } as any
   }
   try {
-    const { data, error } = await getSupabase()
-      .from(en)
-      .insert(payload)
-      .select()
-      .single()
-
-    if (error) throw error
-    const row = normalizeRow(data)
+    // 最小头直连写：绕开壳内 supabase-js 写请求故障；写后经 GET 回读权威行
+    await cloudWriteRow(en, payload)
+    let row: Record<string, string>
+    try {
+      const { data, error } = await getSupabase()
+        .from(en)
+        .select('*')
+        .eq('id', payload.id)
+        .single()
+      if (error) throw error
+      row = normalizeRow(data)
+    } catch {
+      // GET 回读失败（弱网）：以本地 payload 为准，写本身已成功
+      row = normalizeRow(payload)
+    }
     await localWriteThrough(() => upsertTableRows(sheetName, [row]), `add ${sheetName}/${row.id}`)
     return row
   } catch (e) {
@@ -476,9 +556,9 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
     await upsertTableRows(sheetName, [row])
     enqueuePending({ table: sheetName, kind: 'upsert', id: row.id as string, payload: row, ts: Date.now() })
     const snap = await sessionSnapshotForDiag().catch(() => 'session=?')
-    reportDiagnostics('write', `INSERT network-failed queued: ${sheetName}/${row.id} err=${String(e).slice(0, 120)} ${snap}`)
-    MessagePlugin.warning('云端暂不可达，已保存到本地，稍后会自动补推到云端')
-    return row
+    reportDiagnostics('write', `INSERT network-failed queued: ${sheetName}/${row.id} err=${errText(e).slice(0, 160)} ${snap}`)
+    warnQueuedLocal()
+    return { ...row, _queued: true } as any
   }
 }
 
@@ -492,20 +572,21 @@ export async function webUpdate(sheetName: string, id: string, data: Record<stri
   const existing = await webGetById(sheetName, id)
   if (existing) await ensureUniqueRecord(sheetName, { ...existing, ...data }, id)
   try {
-    const { data: result, error, count } = await getSupabase()
-      .from(en)
-      .upsert(payload, { count: 'exact' })
-      .select()
-      .single()
-
-    if (error) throw error
-    // count=exact：0 行 = UPDATE 被 RLS/权限静默过滤（PostgREST 不报错），
-    // 必须报失败而不是把「没写进去」当成功
-    if ((count ?? 0) === 0) {
-      reportDiagnostics('write', `UPSERT 0 rows: ${sheetName}/${id}`)
-      throw new Error('云端更新未生效（0 行受影响，可能是登录状态/权限问题），请重新登录后再试')
+    // 最小头直连写（见 cloudWriteRow）；cloudWriteRow 内部含 updated_at 回读校验，
+    // RLS/权限静默过滤会如实抛错，不再把「没写进去」当成功
+    await cloudWriteRow(en, payload)
+    let row: Record<string, string>
+    try {
+      const { data, error } = await getSupabase()
+        .from(en)
+        .select('*')
+        .eq('id', id)
+        .single()
+      if (error) throw error
+      row = normalizeRow(data)
+    } catch {
+      row = normalizeRow(payload)
     }
-    const row = normalizeRow(result)
     await localWriteThrough(() => upsertTableRows(sheetName, [row]), `update ${sheetName}/${id}`)
     return row
   } catch (e) {
@@ -518,9 +599,9 @@ export async function webUpdate(sheetName: string, id: string, data: Record<stri
     await upsertTableRows(sheetName, [row])
     enqueuePending({ table: sheetName, kind: 'upsert', id, payload: row, ts: Date.now() })
     const snap2 = await sessionSnapshotForDiag().catch(() => 'session=?')
-    reportDiagnostics('write', `UPDATE network-failed queued: ${sheetName}/${id} err=${String(e).slice(0, 120)} ${snap2}`)
-    MessagePlugin.warning('云端暂不可达，已保存到本地，稍后会自动补推到云端')
-    return row
+    reportDiagnostics('write', `UPDATE network-failed queued: ${sheetName}/${id} err=${errText(e).slice(0, 160)} ${snap2}`)
+    warnQueuedLocal()
+    return { ...row, _queued: true } as any
   }
 }
 
@@ -549,26 +630,13 @@ export async function webDelete(sheetName: string, id: string): Promise<boolean>
   // 「记录还在、附件先被删光」的跨端数据不一致（真实事故：附件无法恢复）。
   let cloudDeleted = false
   try {
-    // count=exact：PostgREST 对被 RLS 过滤/不存在的删除返回 200+0 行（无 error），
-    // 不看 count 会把「没删掉」当成功——真实事故：APP 删除提示成功、云端行还在。
-    const { error, count } = await getSupabase()
-      .from(en)
-      .delete({ count: 'exact' })
-      .eq('id', id)
-
-    if (error) throw error
-    if ((count ?? 0) === 0) {
-      // 0 行：云端已无此行（其他端已删）→ 视为成功；行仍存在 → 写被静默过滤（RLS/权限），必须报失败
-      const { data: still } = await getSupabase()
-        .from(en)
-        .select('id')
-        .eq('id', id)
-        .maybeSingle()
-      if (still) {
-        reportDiagnostics('write', `DELETE 0 rows but row exists: ${sheetName}/${id}`)
-        console.error(`[crud] 云端删除未生效（0 行，行仍存在）${sheetName}/${id}`)
-        return false
-      }
+    // 最小头直连删除 + GET 回读校验：行仍存在 = 被 RLS 静默过滤，如实报失败；
+    // 云端已无此行（其他端已删）视为成功。不再依赖 Prefer count（壳内写请求故障源）。
+    const gone = await cloudDeleteRow(en, id)
+    if (!gone) {
+      reportDiagnostics('write', `DELETE 0 rows but row exists: ${sheetName}/${id}`)
+      console.error(`[crud] 云端删除未生效（0 行，行仍存在）${sheetName}/${id}`)
+      return false
     }
     cloudDeleted = true
     await localWriteThrough(() => deleteTableRow(sheetName, id), `delete ${sheetName}/${id}`)
@@ -582,9 +650,10 @@ export async function webDelete(sheetName: string, id: string): Promise<boolean>
     // 附件级联延迟到 pushPendingOp 补删成功后执行）
     await deleteTableRow(sheetName, id)
     enqueuePending({ table: sheetName, kind: 'delete', id, ts: Date.now() })
+    warnQueuedLocal()
     const snap3 = await sessionSnapshotForDiag().catch(() => 'session=?')
     reportDiagnostics('write', `DELETE network-failed queued: ${sheetName}/${id} err=${String(e).slice(0, 120)} ${snap3}`)
-    MessagePlugin.warning('云端暂不可达，已删除本地记录，稍后会自动补推到云端')
+    warnQueuedLocal()
   }
   if (cloudDeleted) {
     const rels = CASCADE_BY_TABLE[sheetName]
@@ -612,12 +681,9 @@ export async function webDelete(sheetName: string, id: string): Promise<boolean>
 export async function webDeleteWhere(sheetName: string, column: string, value: string): Promise<void> {
   const en = tableOf(sheetName)
   try {
-    const { error } = await getSupabase()
-      .from(en)
-      .delete()
-      .eq(column, value)
-
-    if (error) throw error
+    // 最小头直连（按列删除）；shell 内 supabase-js 写请求不可用
+    const r = await minimalRest('DELETE', `/rest/v1/${en}?${column}=eq.${encodeURIComponent(value)}`)
+    if (!r.ok) throw httpStatusError('云端删除', r)
     await localWriteThrough(() => removeRowsWhere(sheetName, column, value), `deleteWhere ${sheetName}.${column}=${value}`)
   } catch (e) {
     if (!isTransientCloudError(e)) {

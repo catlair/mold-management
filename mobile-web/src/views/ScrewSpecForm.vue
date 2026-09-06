@@ -207,7 +207,8 @@ async function onSubmit() {
       const created = await webAdd('螺丝规格表', payload)
       rowId = String(created?.id ?? '')
       webLogOperation({ table_name: '螺丝规格表', operation: 'add', record_id: rowId, summary: `新增螺丝规格：${payload.name}` }).catch(() => {})
-      MessagePlugin.success('已创建')
+      if ((created as any)?._queued) MessagePlugin.warning('已保存到本机，联网后自动同步到云端')
+      else MessagePlugin.success('已创建')
     }
     try {
       await syncRelations(rowId)
