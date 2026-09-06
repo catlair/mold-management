@@ -12,6 +12,9 @@ pub mod excel_export;
 /// Excel 导入解析核心逻辑（calamine 读取 + 工作表识别 + WASM 导出）。
 pub mod excel_import;
 
+/// 业务唯一键与名称/尺寸归一化（防重复录入，桌面原生 + WASM 共用）。
+pub mod dedup;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -122,6 +125,12 @@ mod wasm_export {
     #[wasm_bindgen]
     pub fn calculate_stock(input_json: &str) -> Result<String, JsValue> {
         super::calculate_stock_json(input_json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// 业务唯一键：输入 sheet 名 + 行 JSON，输出归一化键（无唯一键的表返回空串）。
+    #[wasm_bindgen]
+    pub fn business_unique_key(sheet_name: &str, record_json: &str) -> Result<String, JsValue> {
+        super::dedup::business_unique_key_json(sheet_name, record_json).map_err(|e| JsValue::from_str(&e))
     }
 }
 

@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { VitePWA } from 'vite-plugin-pwa'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 
@@ -25,9 +26,16 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
       ...Object.fromEntries(
         Object.entries(webEnv).map(([k, v]) => [`import.meta.env.${k}`, JSON.stringify(v)]),
       ),
+    },
+    // 共享层数据与逻辑（@mold/shared → 仓库根 shared/src）：解析到源码（file: 符号链接 + alias 双保险）
+    resolve: {
+      alias: {
+        '@mold/shared': fileURLToPath(new URL('../shared/src', import.meta.url)),
+      },
     },
     // vite-plugin-wasm：加载 Rust 核心计算库（core/pkg 的 wasm-bindgen 产物），库存计算等。
     plugins: [

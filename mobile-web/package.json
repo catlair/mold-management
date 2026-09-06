@@ -1,7 +1,7 @@
 {
   "name": "mold-mobile-web",
   "private": true,
-  "version": "0.2.34",
+  "version": "0.2.35",
   "type": "module",
   "scripts": {
     "dev": "vite --mode web",
@@ -16,6 +16,7 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@mold/shared": "file:../shared",
     "@supabase/supabase-js": "^2.112.3",
     "@tauri-apps/plugin-opener": "^2.5.5",
     "exceljs": "^4.4.0",

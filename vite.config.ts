@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { execSync } from 'node:child_process'
 
@@ -23,9 +24,12 @@ const BUILD_TIME = JSON.stringify(new Date().toISOString())
 const GIT_HASH = JSON.stringify(getGitHash())
 
 // https://vite.dev/config/
+const sharedAlias = { resolve: { alias: { '@mold/shared': fileURLToPath(new URL('./shared/src', import.meta.url)) } } }
+
 export default defineConfig({
   // vite-plugin-wasm：Web 版加载 Rust 核心计算库（core/pkg 的 wasm-bindgen 产物）。
   // 仅在浏览器/Web 构建使用；Tauri 桌面端仍走 Rust 原生 crate，不经过此插件。
+  ...sharedAlias,
   plugins: [vue(), wasmPlugin() as any],
   define: {
     __BUILD_TIME__: BUILD_TIME,

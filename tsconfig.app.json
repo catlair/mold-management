@@ -1,6 +1,10 @@
 {
   "extends": "@vue/tsconfig/tsconfig.dom.json",
   "compilerOptions": {
+    "paths": {
+      "@mold/shared": ["./shared/src/api/index.ts"],
+      "@mold/shared/*": ["./shared/src/*"]
+    },
     "types": ["vite/client"],
 
     /* Linting */

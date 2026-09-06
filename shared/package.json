@@ -1,0 +1,19 @@
+{
+  "name": "@mold/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "四端共享数据层与纯工具（Web 数据层：移动 Web PWA / Tauri Android 壳 / PC Web 浏览器分支共用；桌面端走 Rust 不经此层）",
+  "exports": {
+    ".": "./src/api/index.ts",
+    "./api/*": "./src/api/*",
+    "./utils/*": "./src/utils/*",
+    "./config/*": "./src/config/*"
+  },
+  "peerDependencies": {
+    "@supabase/supabase-js": ">=2.0.0",
+    "exceljs": ">=4.0.0",
+    "tdesign-vue-next": ">=1.0.0",
+    "vue": ">=3.0.0"
+  }
+}
