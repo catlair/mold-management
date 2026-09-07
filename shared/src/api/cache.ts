@@ -11,9 +11,11 @@
 import { reportDiagnostics } from '../utils/diagReport'
 
 const DB_NAME = 'mold-management-cache'
-const DB_VERSION = 2
+const DB_VERSION = 3
 const STORE = 'tables'
 const BACKUP_STORE = 'backups'
+/** 附件缓存账本（rec）：每个本地缓存对象（主图/缩略图）的校验记录（keyPath=对象键）。 */
+const ATT_REC_STORE = 'att_rec'
 /** 同步前快照保留份数（C-2）。 */
 const MAX_SNAPSHOTS = 3
 
@@ -47,6 +49,9 @@ function openDB(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(BACKUP_STORE)) {
           db.createObjectStore(BACKUP_STORE, { keyPath: 'id' })
+        }
+        if (!db.objectStoreNames.contains(ATT_REC_STORE)) {
+          db.createObjectStore(ATT_REC_STORE, { keyPath: 'key' })
         }
       }
       req.onsuccess = () => resolve(req.result)
@@ -266,6 +271,63 @@ export async function hasAnyData(): Promise<boolean> {
     return !!keys && keys.length > 0
   } catch {
     return false
+  }
+}
+
+// ---- 附件缓存账本（rec）通用读写（见 api/attachments.ts；附件缓存非关键路径，失败一律静默） ----
+export async function attRecGet<T>(key: string): Promise<T | undefined> {
+  const db = await openDB()
+  if (!db) return undefined
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const req = db.transaction(ATT_REC_STORE, 'readonly').objectStore(ATT_REC_STORE).get(key)
+      req.onsuccess = () => resolve(req.result as T | undefined)
+      req.onerror = () => reject(req.error)
+    })
+  } catch {
+    return undefined
+  }
+}
+
+export async function attRecGetAll<T>(): Promise<T[]> {
+  const db = await openDB()
+  if (!db) return []
+  try {
+    return (await new Promise<T[] | undefined>((resolve, reject) => {
+      const req = db.transaction(ATT_REC_STORE, 'readonly').objectStore(ATT_REC_STORE).getAll()
+      req.onsuccess = () => resolve(req.result as T[] | undefined)
+      req.onerror = () => reject(req.error)
+    })) ?? []
+  } catch {
+    return []
+  }
+}
+
+export async function attRecPutMany(records: unknown[]): Promise<void> {
+  if (records.length === 0) return
+  const db = await openDB()
+  if (!db) return
+  try {
+    const tx = db.transaction(ATT_REC_STORE, 'readwrite')
+    const store = tx.objectStore(ATT_REC_STORE)
+    for (const r of records) store.put(r)
+    await txDone(tx)
+  } catch {
+    // 静默：附件账本是优化不是依赖
+  }
+}
+
+export async function attRecDelete(keys: string[]): Promise<void> {
+  if (keys.length === 0) return
+  const db = await openDB()
+  if (!db) return
+  try {
+    const tx = db.transaction(ATT_REC_STORE, 'readwrite')
+    const store = tx.objectStore(ATT_REC_STORE)
+    for (const k of keys) store.delete(k)
+    await txDone(tx)
+  } catch {
+    // 静默
   }
 }
 
