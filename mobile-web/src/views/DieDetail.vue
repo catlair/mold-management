@@ -9,6 +9,7 @@ import { loadIdMap } from '../api/outbox'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppSkeleton from '../components/AppSkeleton.vue'
+import StockRecords from '../components/StockRecords.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -151,6 +152,9 @@ function onDelete() {
       </dl>
       <p v-if="row.remark" class="detail__remark">{{ row.remark }}</p>
     </section>
+
+    <!-- 入库 / 领用 -->
+    <StockRecords kind="die" :item-id="id" @changed="loadData" />
 
     <!-- 关联螺丝 -->
     <section class="detail__section">

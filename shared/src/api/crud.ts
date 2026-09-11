@@ -526,6 +526,16 @@ function warnQueuedLocal(): void {
   })
 }
 
+/** 当前是否已登录（有 Supabase 会话）。未登录（「先不登录」浏览模式）时写操作等同离线：本地落库+入队，登录后补推。 */
+async function hasSession(): Promise<boolean> {
+  try {
+    const { data } = await getSupabase().auth.getSession()
+    return !!data.session?.access_token
+  } catch {
+    return false
+  }
+}
+
 /**
  * 新增：本地优先。在线走云端 next_id 取号、云端成功后写透本地；
  * 离线/取号失败则生成本地离线 ID（OL- 前缀）直接落本地库并登记待同步队列，UI 不卡。
@@ -534,8 +544,14 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
   const en = tableOf(sheetName)
   const payload: Record<string, unknown> = { ...item }
   let offline = false
+  // 未登录（先不登录浏览模式）：云端写必被 RLS 拒绝（401），等同离线——本地落库+入队，登录后补推
+  if (!(await hasSession())) offline = true
   // 主键缺失时统一走 webNextIdForTable（与 P1-1/Tauri 端 sheet_seq 同口径的 RPC）。
-  if (!payload.id) {
+  if (offline) {
+    const cfg = TABLE_ID_SEQ[sheetName]
+    const prefix = cfg?.prefix ?? 'OL'
+    payload.id = `OL-${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+  } else if (!payload.id) {
     const id = await webNextIdForTable(sheetName)
     if (!id) {
       // 离线：生成本地离线 ID，落本地 + 登记队列（联网后增量同步补推）
@@ -605,6 +621,14 @@ export async function webUpdate(sheetName: string, id: string, data: Record<stri
   // 业务唯一键查重（与桌面端同口径）：以「现有行 + 本次编辑字段」合并后比对，排除自身 id
   const existing = await webGetById(sheetName, id)
   if (existing) await ensureUniqueRecord(sheetName, { ...existing, ...data }, id)
+  // 未登录（先不登录浏览模式）：云端写必被 RLS 拒绝（401），等同离线——本地落库+入队，登录后补推
+  if (!(await hasSession())) {
+    const row = normalizeRow(payload)
+    await upsertTableRows(sheetName, [row])
+    enqueuePending({ table: sheetName, kind: 'upsert', id, payload: row, ts: Date.now() })
+    warnQueuedLocal()
+    return { ...row, _queued: true } as any
+  }
   try {
     // 最小头直连写（见 cloudWriteRow）；cloudWriteRow 内部含 updated_at 回读校验，
     // RLS/权限静默过滤会如实抛错，不再把「没写进去」当成功
@@ -659,6 +683,13 @@ const CASCADE_BY_TABLE: Record<string, { sheet: string; column: string }[]> = {
  */
 export async function webDelete(sheetName: string, id: string): Promise<boolean> {
   const en = tableOf(sheetName)
+  // 未登录（先不登录浏览模式）：云端写必被 RLS 拒绝（401），等同离线——本地删除+登记补删队列
+  if (!(await hasSession())) {
+    await deleteTableRow(sheetName, id)
+    enqueuePending({ table: sheetName, kind: 'delete', id, ts: Date.now() })
+    warnQueuedLocal()
+    return true
+  }
   // 云端主记录是否删除成功：只有成功后才允许级联清理关联与云端附件。
   // 离线/网络故障时云端主记录仍在——若此时清云端附件，会出现
   // 「记录还在、附件先被删光」的跨端数据不一致（真实事故：附件无法恢复）。
