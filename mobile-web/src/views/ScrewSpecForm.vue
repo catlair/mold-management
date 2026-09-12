@@ -5,6 +5,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { LoadingIcon } from 'tdesign-icons-vue-next'
 import { webGetAll, webGetById, webAdd, webUpdate, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
+import { normalizeSearchText } from '../utils/searchNormalize'
 import AppNavBar from '../components/AppNavBar.vue'
 import AppField from '../components/AppField.vue'
 import AppButton from '../components/AppButton.vue'
@@ -40,8 +41,10 @@ const submitting = ref(false)
 // 关联冲头 / 牙板（多选）：保存时与 base 差量增删关联行（正向关联：螺丝 → 冲头/牙板）。
 // 复用主表 punch/die 列的跨端语义：「无」= 无需冲头/牙板（与其他选中项互斥），空 = 未选择。
 const NONE_OPTION = '无'
-const punchOptions = ref<{ label: string; value: string }[]>([])
-const dieOptions = ref<{ label: string; value: string }[]>([])
+// 冲头/牙板同名很常见（如 4 个 JMP M40 坯料规格不同），选项补充 坯料规格/材质、机型/线径 用于区分，
+// 搜索也覆盖这些辅助字段并走分隔符归一化（14*15 可命中 14×15）
+const punchOptions = ref<{ label: string; value: string; spec: string; material: string; search: string }[]>([])
+const dieOptions = ref<{ label: string; value: string; machineType: string; wireDiameter: string; search: string }[]>([])
 const relPunchIds = ref<string[]>([])
 const relDieIds = ref<string[]>([])
 let basePunchRels: { id: string; punchId: string }[] = []
@@ -71,6 +74,28 @@ function collectOptions(field: string): string[] {
   return [...set]
 }
 
+function auxSearch(fields: unknown[]): string {
+  return normalizeSearchText(
+    fields
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map((v) => String(v))
+      .join(' '),
+  )
+}
+
+/** 关联下拉自定义过滤：搜索词与候选文本两侧归一化，覆盖名称与辅助字段。 */
+function makeAuxFilter(options: () => { value: string; search: string }[]) {
+  return (search: string, option: { value: unknown }): boolean => {
+    const k = normalizeSearchText(search.trim())
+    if (!k) return true
+    const hit = options().find((o) => o.value === String(option.value))
+    return !!hit?.search.includes(k)
+  }
+}
+
+const filterPunch = makeAuxFilter(() => punchOptions.value)
+const filterDie = makeAuxFilter(() => dieOptions.value)
+
 async function loadData() {
   try {
     const [rowsAll, punches, dies, punchRels, dieRels] = await Promise.all([
@@ -83,11 +108,23 @@ async function loadData() {
     rows.value = rowsAll
     punchOptions.value = punches
       .filter((p) => p.name)
-      .map((p) => ({ label: String(p.name), value: String(p.id) }))
+      .map((p) => ({
+        label: String(p.name),
+        value: String(p.id),
+        spec: String(p.spec ?? ''),
+        material: String(p.material ?? ''),
+        search: auxSearch([p.name, p.spec, p.material]),
+      }))
       .sort((a, b) => a.label.localeCompare(b.label, 'zh'))
     dieOptions.value = dies
       .filter((d) => d.name)
-      .map((d) => ({ label: String(d.name), value: String(d.id) }))
+      .map((d) => ({
+        label: String(d.name),
+        value: String(d.id),
+        machineType: String(d.machineType ?? ''),
+        wireDiameter: String(d.wireDiameter ?? ''),
+        search: auxSearch([d.name, d.machineType, d.wireDiameter]),
+      }))
       .sort((a, b) => a.label.localeCompare(b.label, 'zh'))
     if (isEdit) {
       try {
@@ -295,33 +332,45 @@ onMounted(loadData)
         <t-input v-model="form.customerInventoryCode" size="large" placeholder="客户方物料码（选填）" clearable />
       </AppField>
 
-      <AppField label="关联冲头" tip="可多选；选「无需冲头」标记该规格不需要冲头">
+      <AppField label="关联冲头" tip="可多选；同名冲头靠坯料规格区分，支持按规格/材质搜索">
         <t-select
           :model-value="relPunchIds"
           size="large"
           multiple
           filterable
-         
+          :filter="filterPunch"
           placeholder="选择关联的冲头，或标记无需"
           @change="(v: unknown) => handleNoneSelection('punch', v)"
         >
           <t-option label="无需冲头" :value="NONE_OPTION" />
-          <t-option v-for="o in punchOptions" :key="o.value" :label="o.label" :value="o.value" />
+          <t-option v-for="o in punchOptions" :key="o.value" :label="o.label" :value="o.value">
+            <div class="rel-opt">
+              <span class="rel-opt__name">{{ o.label }}</span>
+              <span v-if="o.spec" class="rel-opt__tag rel-opt__tag--brand">{{ o.spec }}</span>
+              <span v-if="o.material" class="rel-opt__tag">{{ o.material }}</span>
+            </div>
+          </t-option>
         </t-select>
       </AppField>
 
-      <AppField label="关联牙板" tip="可多选；选「无需牙板」标记该规格不需要牙板">
+      <AppField label="关联牙板" tip="可多选；同名牙板靠机型/线径区分，支持按机型/线径搜索">
         <t-select
           :model-value="relDieIds"
           size="large"
           multiple
           filterable
-         
+          :filter="filterDie"
           placeholder="选择关联的牙板，或标记无需"
           @change="(v: unknown) => handleNoneSelection('die', v)"
         >
           <t-option label="无需牙板" :value="NONE_OPTION" />
-          <t-option v-for="o in dieOptions" :key="o.value" :label="o.label" :value="o.value" />
+          <t-option v-for="o in dieOptions" :key="o.value" :label="o.label" :value="o.value">
+            <div class="rel-opt">
+              <span class="rel-opt__name">{{ o.label }}</span>
+              <span v-if="o.machineType" class="rel-opt__tag rel-opt__tag--brand">{{ o.machineType }}</span>
+              <span v-if="o.wireDiameter" class="rel-opt__tag">线径 {{ o.wireDiameter }}</span>
+            </div>
+          </t-option>
         </t-select>
       </AppField>
 
@@ -341,6 +390,33 @@ onMounted(loadData)
 </template>
 
 <style scoped>
+/* 关联冲头/牙板下拉选项：名称 + 区分信息标签（坯料规格/材质、机型/线径），帮助分辨同名条目 */
+.rel-opt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.rel-opt__name {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rel-opt__tag {
+  padding: 0.06rem 0.45rem;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  background: var(--bg);
+}
+
+.rel-opt__tag--brand {
+  color: var(--brand);
+  background: var(--brand-lighter);
+  font-weight: 600;
+}
+
 .form-page__body {
   display: flex;
   flex-direction: column;
