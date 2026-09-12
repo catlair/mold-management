@@ -249,41 +249,10 @@ export default {
     }
 
     // 资源透传：env.ASSETS 指向部署时绑定的静态资源（mobile-web/dist，Vite 产物）。
-    // SW 入口必须绕开 CF 边缘缓存：实测 /sw.js（no-cache）被边缘 HIT 旧副本且不回源，
-    // 新版本发布后手机端 SW 更新检查永远拿到旧脚本、长期停在 waiting——
-    // 用户始终运行旧 precache（表现为更新不生效、新功能不出现）。
-    // 方案：/sw.js 按 307 跳转到内容寻址的 /sw.<hash8>.js（307 默认不进边缘缓存；
-    // 内容寻址 URL 每次部署必然变化，且可安全 immutable 长缓存）。
-    if (path === '/sw.js') {
-      const swUrl = new URL(url);
-      swUrl.pathname = '/sw.js';
-      const swRes = await env.ASSETS.fetch(new Request(swUrl.toString(), request));
-      if (swRes.status === 200) {
-        const swBuf = await swRes.arrayBuffer();
-        const digest = await crypto.subtle.digest('SHA-256', swBuf);
-        const h = [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
-        return new Response(null, {
-          status: 307,
-          headers: { Location: `/sw.${h}.js`, 'Cache-Control': 'no-store' },
-        });
-      }
-    }
-    if (/^\/sw\.[0-9a-f]{8}\.js$/.test(path)) {
-      // 内容寻址的 SW 脚本本体：同一 URL 内容永不变，immutable 安全
-      const swUrl = new URL(url);
-      swUrl.pathname = '/sw.js';
-      const swRes = await env.ASSETS.fetch(new Request(swUrl.toString(), request));
-      if (swRes.status === 200) {
-        const swBuf = await swRes.arrayBuffer();
-        return new Response(swBuf, {
-          headers: {
-            'Content-Type': 'application/javascript; charset=utf-8',
-            'Cache-Control': 'public, max-age=31536000, immutable',
-            'Service-Worker-Allowed': '/',
-          },
-        });
-      }
-    }
+    // 注意：SW 脚本禁止经重定向下发（浏览器规范，Chrome 68 起 update 直接失败），
+    // 也不能依赖 no-cache 让边缘回源——实测 CF 会 HIT 旧副本不校验，SW 更新检查永远拿旧脚本。
+    // 最终方案：前端注册 /sw.js?v=<构建号>（每次部署变化 → 边缘缓存键含 query 必 MISS），
+    // Worker 对 /sw.js 一律 200 + no-store 直出资产内容。
 
     const assetUrl = new URL(url);
     let res = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));

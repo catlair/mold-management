@@ -351,7 +351,10 @@ onMounted(loadData)
           @change="(v: unknown) => handleNoneSelection('punch', v)"
         >
           <template #suffixIcon>
-            <ChevronDownIcon class="rel-arrow" :class="{ 'rel-arrow--open': punchOpen }" @click.stop="punchOpen = !punchOpen" />
+            <!-- 事件绑在外层 span（HTMLElement）上：tdesign-icons 组件不透传监听，直接绑图标上会失效 -->
+            <span class="rel-arrow-wrap" @click.stop="punchOpen = !punchOpen">
+              <ChevronDownIcon class="rel-arrow" :class="{ 'rel-arrow--open': punchOpen }" />
+            </span>
           </template>
           <t-option label="无需冲头" :value="NONE_OPTION" />
           <t-option v-for="o in punchOptions" :key="o.value" :label="o.label" :value="o.value">
@@ -377,7 +380,9 @@ onMounted(loadData)
           @change="(v: unknown) => handleNoneSelection('die', v)"
         >
           <template #suffixIcon>
-            <ChevronDownIcon class="rel-arrow" :class="{ 'rel-arrow--open': dieOpen }" @click.stop="dieOpen = !dieOpen" />
+            <span class="rel-arrow-wrap" @click.stop="dieOpen = !dieOpen">
+              <ChevronDownIcon class="rel-arrow" :class="{ 'rel-arrow--open': dieOpen }" />
+            </span>
           </template>
           <t-option label="无需牙板" :value="NONE_OPTION" />
           <t-option v-for="o in dieOptions" :key="o.value" :label="o.label" :value="o.value">
@@ -433,11 +438,17 @@ onMounted(loadData)
   font-weight: 600;
 }
 
-/* 可点击的自定义下拉箭头：展开时翻转 */
+/* 可点击的自定义下拉箭头：事件绑在 wrap 上，展开时图标翻转 */
+.rel-arrow-wrap {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem;
+  cursor: pointer;
+}
+
 .rel-arrow {
   font-size: 1.4rem;
   color: var(--text-muted);
-  cursor: pointer;
   transition: transform 0.15s;
 }
 

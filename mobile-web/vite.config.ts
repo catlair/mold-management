@@ -27,6 +27,8 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
+      // SW 注册 URL 构建号：每次构建变化 → /sw.js?v=<build> 的边缘缓存键必 MISS（绕开 CF 边缘旧副本）
+      __SW_BUILD__: JSON.stringify(Date.now().toString(36)),
       ...Object.fromEntries(
         Object.entries(webEnv).map(([k, v]) => [`import.meta.env.${k}`, JSON.stringify(v)]),
       ),
@@ -54,7 +56,9 @@ export default defineConfig(({ mode }) => {
         : [
             VitePWA({
               registerType: 'autoUpdate',
-              injectRegister: 'script-defer',
+              // 注册改由 main.ts 手工完成（/sw.js?v=<构建号>，绕开 CF 边缘对 /sw.js 的旧副本缓存）；
+              // injectRegister=null 不再注入 registerSW.js。
+              injectRegister: null,
               includeAssets: ['favicon.png', 'favicon.svg', 'icons/Icon-192.png', 'icons/Icon-512.png'],
               manifest: false, // manifest.webmanifest 在 public/ 自管（复用 Flutter PWA 图标）
               workbox: {

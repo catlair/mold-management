@@ -46,3 +46,25 @@ if (isTauri()) {
     .then(({ setupHotUpdate }) => setupHotUpdate())
     .catch(() => {})
 }
+
+// ---- Web PWA：Service Worker 手工注册 ----
+// 不用 vite-plugin-pwa 注入的固定 /sw.js：CF 边缘对无版本 URL 会长期 HIT 旧副本（no-cache 不回源，
+// 曾导致手机端 SW 更新检查永远拿旧脚本、新版本发布不生效）。注册 URL 带 ?v=<构建号>——
+// 每次部署必然变化，边缘缓存键含 query 必 MISS；Worker 对 /sw.js 一律 200 + no-store 直出。
+// 注意：SW 脚本禁止经重定向下发（浏览器规范），所以只能走「版本化 URL」而非 307。
+if (!isTauri() && 'serviceWorker' in navigator) {
+  const swUrl = `/sw.js?v=${__SW_BUILD__}`
+  navigator.serviceWorker.register(swUrl, { scope: '/' }).catch((e) => {
+    console.warn('[sw] 注册失败', e)
+  })
+  // 新 SW 激活接管页面（skipWaiting + clientsClaim）时整页刷新一次，立即用上新 precache。
+  // 仅在「本次加载已被旧 SW 控制」时刷新（首次注册不刷，避免死循环）。
+  if (navigator.serviceWorker.controller) {
+    let reloaded = false
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return
+      reloaded = true
+      window.location.reload()
+    })
+  }
+}
