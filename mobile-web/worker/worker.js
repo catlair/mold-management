@@ -249,6 +249,42 @@ export default {
     }
 
     // 资源透传：env.ASSETS 指向部署时绑定的静态资源（mobile-web/dist，Vite 产物）。
+    // SW 入口必须绕开 CF 边缘缓存：实测 /sw.js（no-cache）被边缘 HIT 旧副本且不回源，
+    // 新版本发布后手机端 SW 更新检查永远拿到旧脚本、长期停在 waiting——
+    // 用户始终运行旧 precache（表现为更新不生效、新功能不出现）。
+    // 方案：/sw.js 按 307 跳转到内容寻址的 /sw.<hash8>.js（307 默认不进边缘缓存；
+    // 内容寻址 URL 每次部署必然变化，且可安全 immutable 长缓存）。
+    if (path === '/sw.js') {
+      const swUrl = new URL(url);
+      swUrl.pathname = '/sw.js';
+      const swRes = await env.ASSETS.fetch(new Request(swUrl.toString(), request));
+      if (swRes.status === 200) {
+        const swBuf = await swRes.arrayBuffer();
+        const digest = await crypto.subtle.digest('SHA-256', swBuf);
+        const h = [...new Uint8Array(digest)].slice(0, 4).map((b) => b.toString(16).padStart(2, '0')).join('');
+        return new Response(null, {
+          status: 307,
+          headers: { Location: `/sw.${h}.js`, 'Cache-Control': 'no-store' },
+        });
+      }
+    }
+    if (/^\/sw\.[0-9a-f]{8}\.js$/.test(path)) {
+      // 内容寻址的 SW 脚本本体：同一 URL 内容永不变，immutable 安全
+      const swUrl = new URL(url);
+      swUrl.pathname = '/sw.js';
+      const swRes = await env.ASSETS.fetch(new Request(swUrl.toString(), request));
+      if (swRes.status === 200) {
+        const swBuf = await swRes.arrayBuffer();
+        return new Response(swBuf, {
+          headers: {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'public, max-age=31536000, immutable',
+            'Service-Worker-Allowed': '/',
+          },
+        });
+      }
+    }
+
     const assetUrl = new URL(url);
     let res = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
     let servePath = path;
@@ -269,7 +305,12 @@ export default {
     }
 
     const headers = new Headers(res.headers);
-    if (hashed(servePath) || /\.(wasm|png|jpe?g|webp|gif|ico|json|ttf|otf|woff2?|svg|css)$/i.test(servePath)) {
+    if (servePath === '/sw.js' || servePath === '/registerSW.js' || servePath === '/manifest.webmanifest') {
+      // Service Worker 入口与注册脚本：必须 no-store。no-cache 允许边缘「存了再校验」，
+      // 实测 CF 会直接 HIT 旧副本不回源——新版本发布后手机端 SW 长期停在 waiting，
+      // 用户始终拿到旧 precache（表现为更新不生效、新功能不出现，只能手动强制刷新）。
+      headers.set('Cache-Control', 'no-store');
+    } else if (hashed(servePath) || /\.(wasm|png|jpe?g|webp|gif|ico|json|ttf|otf|woff2?|svg|css)$/i.test(servePath)) {
       // 带内容哈希或已知长缓存类型：immutable。
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
     } else if (/\.js$/i.test(servePath)) {
