@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { LoadingIcon } from 'tdesign-icons-vue-next'
+import { LoadingIcon, ChevronDownIcon } from 'tdesign-icons-vue-next'
 import { webGetAll, webGetById, webAdd, webUpdate, webDelete, webLogOperation } from '../api/crud'
 import { loadIdMap } from '../api/outbox'
 import { normalizeSearchText } from '../utils/searchNormalize'
@@ -95,6 +95,12 @@ function makeAuxFilter(options: () => { value: string; search: string }[]) {
 
 const filterPunch = makeAuxFilter(() => punchOptions.value)
 const filterDie = makeAuxFilter(() => dieOptions.value)
+
+// 触屏上 TDesign 的箭头图标无独立点击处理，点击箭头无法收起已展开的下拉。
+// 改为受控弹出：箭头用自定义图标自行切换（click.stop 防止内部逻辑重复翻转），
+// 点输入区展开 / 点外部收起仍由 TDesign 处理。
+const punchOpen = ref(false)
+const dieOpen = ref(false)
 
 async function loadData() {
   try {
@@ -339,9 +345,14 @@ onMounted(loadData)
           multiple
           filterable
           :filter="filterPunch"
+          :popup-visible="punchOpen"
+          @popup-visible-change="(v: boolean) => (punchOpen = v)"
           placeholder="选择关联的冲头，或标记无需"
           @change="(v: unknown) => handleNoneSelection('punch', v)"
         >
+          <template #suffixIcon>
+            <ChevronDownIcon class="rel-arrow" :class="{ 'rel-arrow--open': punchOpen }" @click.stop="punchOpen = !punchOpen" />
+          </template>
           <t-option label="无需冲头" :value="NONE_OPTION" />
           <t-option v-for="o in punchOptions" :key="o.value" :label="o.label" :value="o.value">
             <div class="rel-opt">
@@ -360,9 +371,14 @@ onMounted(loadData)
           multiple
           filterable
           :filter="filterDie"
+          :popup-visible="dieOpen"
+          @popup-visible-change="(v: boolean) => (dieOpen = v)"
           placeholder="选择关联的牙板，或标记无需"
           @change="(v: unknown) => handleNoneSelection('die', v)"
         >
+          <template #suffixIcon>
+            <ChevronDownIcon class="rel-arrow" :class="{ 'rel-arrow--open': dieOpen }" @click.stop="dieOpen = !dieOpen" />
+          </template>
           <t-option label="无需牙板" :value="NONE_OPTION" />
           <t-option v-for="o in dieOptions" :key="o.value" :label="o.label" :value="o.value">
             <div class="rel-opt">
@@ -415,6 +431,18 @@ onMounted(loadData)
   color: var(--brand);
   background: var(--brand-lighter);
   font-weight: 600;
+}
+
+/* 可点击的自定义下拉箭头：展开时翻转 */
+.rel-arrow {
+  font-size: 1.4rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+
+.rel-arrow--open {
+  transform: rotate(180deg);
 }
 
 .form-page__body {
