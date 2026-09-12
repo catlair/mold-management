@@ -573,50 +573,46 @@ export async function reconcileAttachmentCache(): Promise<void> {
   await pruneLocalAttachmentCache(keep)
 }
 
-/** 最近访问过的规格里，缺图片原图缓存的项在后台补齐（App/Web：避免加载慢；按 1 并发温和推进）。 */
-export async function warmRecentAttachmentCaches(): Promise<void> {
+/** 预热总量预算：超过即停（下次启动/回前台继续补），防止极端体量下缓存与流量失控。 */
+const ATT_WARM_TOTAL_BUDGET = 200 * 1024 * 1024
+
+/**
+ * 全量后台预热附件缓存（App/Web 加载后）：云端 meta 全集的图片、PDF 与缩略图逐一进本地
+ * 持久缓存（Cache Storage）。已缓存的跳过（对象键不可变，可信性由读取路径的 bgRefresh 兜底）；
+ * 单个失败跳过继续；总预算超限即停，下次继续补齐。1 并发温和推进，避开首屏网络。
+ * PDF 此前「点开才下载」，现按需求一并预热（当前全量 ~16MB，远低于预算）。
+ */
+export async function warmAllAttachmentCaches(): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return
   try {
-    const recs = await attRecGetAll<AttRec>()
-    const specs: string[] = []
-    const seen = new Set<string>()
-    for (const r of recs) {
-      if (!r.screwSpecId || seen.has(r.screwSpecId)) continue
-      seen.add(r.screwSpecId)
-      specs.push(r.screwSpecId)
-      if (specs.length >= 3) break
-    }
-    for (const spec of specs) {
-      let metas: WebAttachmentMeta[] = []
-      try {
-        const { data, error } = await getSupabase()
-          .from('attachments_meta')
-          .select('id,screwSpecId,displayName,fileName,mimeType,size,relativePath,thumbPath,sha256,updated_at')
-          .eq('screwSpecId', spec)
-          .order('createdAt', { ascending: true })
-        if (error) throw error
-        metas = (data ?? []).map(normalizeMeta)
-      } catch {
-        continue
-      }
-      for (const m of metas) {
-        if (!m.mimeType?.startsWith('image/')) continue // PDF 大文件不后台预取，点开才下载
-        if (contentShaFromKey(m.relativePath) && (await attCacheMatch(m.relativePath))) continue
-        if (!(await attCacheMatch(m.relativePath))) {
-          try {
-            await fetchAndCacheWithRec(m.relativePath, m)
-          } catch {
-            // 弱网跳过，下次再补
-          }
+    const metas = await listAllAttachmentMeta()
+    let budget = ATT_WARM_TOTAL_BUDGET
+    for (const m of metas) {
+      const targets = [m.relativePath, m.thumbPath].filter((p): p is string => p.length > 0)
+      for (const path of targets) {
+        if (budget <= 0) return
+        try {
+          if (await attCacheMatch(path)) continue // 已缓存（对象键不可变 → 缓存即最新）
+        } catch {
+          // 缓存探测失败继续走网络补
+        }
+        // 预算按 meta 声明体积预扣（thumb 很小）
+        const cost = path === m.relativePath ? m.size : Math.min(m.size, 256 * 1024)
+        if (cost > budget) return
+        try {
+          await fetchAndCacheWithRec(path, m)
+          budget -= cost
+        } catch {
+          // 弱网/单文件失败：跳过继续，下次再补
         }
       }
     }
   } catch {
-    // 静默
+    // 未登录/离线等：静默，下次再补
   }
 }
 
-/** 启动后台对账入口（登录/同步后跑一次；回前台与恢复网络时也补）：先多删/传播对账，再温和预热最近规格。 */
+/** 启动后台对账入口（登录/同步后跑一次；回前台与恢复网络时也补）：先多删/传播对账，再全量预热附件（图片+PDF）。 */
 export function initAttachmentCacheKeeper(): void {
   if (typeof window === 'undefined') return
   let queued = false
@@ -627,7 +623,7 @@ export function initAttachmentCacheKeeper(): void {
       queued = false
       void reconcileAttachmentCache()
         .catch(() => {})
-        .finally(() => void warmRecentAttachmentCaches())
+        .finally(() => void warmAllAttachmentCaches())
     }, 1600)
   }
   window.setTimeout(schedule, 8000) // 避开首屏与首轮数据同步的网络占用
