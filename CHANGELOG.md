@@ -7,6 +7,28 @@
 
 ---
 
+## 2026-09-15（Supabase 存储回收：发布桶堆积 505MB → 58MB）
+
+### 修复
+- **根因**：四个发布脚本（`publish-update` / `publish-mobile-tauri` / `publish-hot-update` /
+  `publish-pc-hot-update`）**只 POST 上传、没有任何回收逻辑**，历次安装包 / APK / 热更 bundle
+  永久堆积。云端实测 `mold-updates` 桶 65 个对象 **505MB**（`mold-attachments` 真实附件才 17MB，
+  数据库整体 14MB）—— 占空间的从来不是附件。最极端的是 `setup-0.2.6` 单版本堆了 6 个包。
+- **本次回收**：按「桌面安装包留最新 2 个、APK 留最新 2 个、热更只留最新」删除 **56 个对象**，
+  桶内 65 → **9 个对象、505MB → 58MB**（Storage 总占用 522MB → 75MB），释放约 **447MB**。
+- **新增** `scripts/prune-supabase-storage.mjs`（`npm run prune:storage` / `:dry`），把回收
+  固化为可复用工具：按类别保留最新 N 个（`--keep-setup` / `--keep-apk` / `--keep-hot` /
+  `--keep-pc-hot`），清单类文件（`*.json` / `*.minisig`）全保留，并**强制保护线上三个清单
+  （`update.json` / `tauri-mobile.json` / 热更 `manifest.json`）当前引用的对象** —— 无论数量
+  策略怎么算都不删；解析不到受保护对象时直接中止。支持 `--dry-run` 预览。
+
+### 说明
+- 平台坑：`Invoke-RestMethod -Method Delete` 传 `{"prefixes":[...]}` 会被 Supabase 拒为
+  `body/prefixes/0 must be string`（PowerShell 5.1 的 JSON 序列化不干净）；改用 Node/Python
+  直连 HTTP 一次通过。
+
+---
+
 ## 2026-09-15（软删迁移：补齐 `recent_orders`，表清单收敛为单一数组）
 
 ### 修复
