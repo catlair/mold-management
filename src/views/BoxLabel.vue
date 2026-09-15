@@ -96,6 +96,15 @@
               <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="large" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
+            <p v-if="expectedPackQty(row) > 0" class="qty-formula" :class="{ warn: !isPackQtyAuto(row) }">
+              <template v-if="isPackQtyAuto(row)">
+                {{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} × {{ row.min_pack_qty }} = {{ expectedPackQty(row) }} PCS（自动）
+              </template>
+              <template v-else>
+                与构成不符：{{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} × {{ row.min_pack_qty }} = {{ expectedPackQty(row) }} PCS
+                <span class="qty-fix" role="button" tabindex="0" @click="applyExpectedPackQty(row)">按构成修正</span>
+              </template>
+            </p>
           </div>
           <div class="field-row">
             <label class="field-label">打印数量</label>
@@ -294,6 +303,32 @@ interface BoxLabelRow {
   qty: number
 }
 
+// ---- 包装数量的推导规则 ----------------------------------------------------
+// 每箱总数量（包装数量）= 包数（内包装数量）× 单包数量（最小包装数量）。
+// 标签上印的总数必须与实物装箱构成一致，否则标签总数与实际装箱对不上账，
+// 因此包装数量不作为一个独立手填字段，而是由构成推导（见下方 watch 与 UI 提示）。
+function expectedPackQty(row: Pick<BoxLabelRow, 'min_pack_qty' | 'inner_pack_qty'>): number {
+  const perPack = Math.max(0, Math.floor(Number(row.min_pack_qty) || 0))
+  const packs = Math.max(0, Math.floor(Number(row.inner_pack_qty) || 0))
+  if (perPack <= 0 || packs <= 0) return 0
+  return perPack * packs
+}
+
+/// 包装数量当前是否与构成一致（即自动推导值）。
+function isPackQtyAuto(row: BoxLabelRow): boolean {
+  const expected = expectedPackQty(row)
+  return expected > 0 && Number(row.pack_qty) === expected
+}
+
+/// 按构成修正某行的包装数量。
+function applyExpectedPackQty(row: BoxLabelRow) {
+  const expected = expectedPackQty(row)
+  if (expected > 0) row.pack_qty = expected
+}
+
+// 打印数量默认值：一页 A4 排 10 张标签（5 行 × 2 列），默认按整页出。
+const DEFAULT_PRINT_QTY = 10
+
 const STORAGE_KEY = 'box-label-form-v2'
 
 interface PersistedState {
@@ -322,31 +357,64 @@ function blankRow(): BoxLabelRow {
   // 所有字段直接带默认值（取自产品模板，当前为 CHCQP00264），
   // 新增/清空后即为可打印状态，而不是空输入框
   const p = presets.value.find(item => item.type === '包装箱标识') ?? presets.value[0]
-  if (!p) {
-    return {
-      name_spec: '', repo_no: '', qad_code: '', batch_no: '', delivery_date: todayStr(),
-      min_pack_qty: 2500, inner_pack_qty: 4, inner_pack_unit: '袋', pack_qty: 10000, qty: 1,
-    }
-  }
-  const inner = parseInner(p.inner_pack_qty || p.min_pack_qty)
+  const inner = p ? parseInner(p.inner_pack_qty || p.min_pack_qty) : null
+  const perPack = p?.min_pack_qty ? parseQty(p.min_pack_qty) : 2500
+  const packs = inner?.qty || 4
+  const expected = perPack * packs
   return {
-    name_spec: p.name_spec || '',
-    repo_no: p.repo_no || '',
-    qad_code: p.qad_code || '',
-    batch_no: p.batch_no || '',
+    name_spec: p?.name_spec || '',
+    repo_no: p?.repo_no || '',
+    qad_code: p?.qad_code || '',
+    batch_no: p?.batch_no || '',
     delivery_date: todayStr(),
-    min_pack_qty: p.min_pack_qty ? parseQty(p.min_pack_qty) : 2500,
-    inner_pack_qty: inner.qty || 4,
-    inner_pack_unit: inner.unit || '袋',
-    pack_qty: p.pack_qty ? parseQty(p.pack_qty) : 10000,
-    qty: 1,
+    min_pack_qty: perPack,
+    inner_pack_qty: packs,
+    inner_pack_unit: inner?.unit || '袋',
+    // 包装数量由「包数 × 单包数量」推导；仅当构成缺失时才回退模板的 packQty
+    pack_qty: expected > 0 ? expected : (p?.pack_qty ? parseQty(p.pack_qty) : perPack),
+    qty: DEFAULT_PRINT_QTY,
   }
 }
 
-const rows = reactive<BoxLabelRow[]>(
-  persisted?.rows && persisted.rows.length > 0
-    ? persisted.rows.map(r => ({ ...blankRow(), ...r, qty: r.qty ?? 1 }))
-    : [blankRow()]
+function buildInitialRows(): BoxLabelRow[] {
+  if (!persisted?.rows || persisted.rows.length === 0) return [blankRow()]
+  // 历史持久化数据里若「包装数量」与「包数 × 单包数量」不符，按构成校正
+  // （原手填总数会让标签总数与实物装箱对不上，正是标签总数对不上的根因）
+  let fixed = 0
+  const list = persisted.rows.map(r => {
+    const merged = { ...blankRow(), ...r, qty: r.qty ?? DEFAULT_PRINT_QTY }
+    const expected = expectedPackQty(merged)
+    if (expected > 0 && Number(merged.pack_qty) !== expected) {
+      fixed++
+      merged.pack_qty = expected
+    }
+    return merged
+  })
+  if (fixed > 0) {
+    console.info(`[box-label] 已按「包数 × 单包数量」校正 ${fixed} 行包装数量`)
+  }
+  return list
+}
+
+const rows = reactive<BoxLabelRow[]>(buildInitialRows())
+
+// 包装数量联动：改「包数」或「单包数量」→ 包装数量随之重算。
+// 仅当改动前该行仍与构成一致（即未经人工改写）才覆盖；人工改写过的行保留原值，
+// 由 UI 显示不一致提示交人工确认——程序不强行覆盖人工判断（业务规则由人定）。
+watch(
+  () => rows.map(r => [Number(r.min_pack_qty) || 0, Number(r.inner_pack_qty) || 0] as const),
+  (next, prev) => {
+    if (!prev || next.length !== prev.length) return
+    for (let i = 0; i < next.length; i++) {
+      const row = rows[i]
+      const before = prev[i]
+      if (!row || !before) continue
+      const oldExpected = before[0] * before[1]
+      if (oldExpected > 0 && Number(row.pack_qty) === oldExpected) {
+        applyExpectedPackQty(row)
+      }
+    }
+  }
 )
 
 function addRow() {
@@ -388,8 +456,9 @@ function fillRowFromPreset(row: BoxLabelRow, preset: Preset) {
   const inner = parseInner(preset.inner_pack_qty || preset.min_pack_qty)
   row.inner_pack_qty = inner.qty
   row.inner_pack_unit = inner.unit
-  if (preset.pack_qty) row.pack_qty = parseQty(preset.pack_qty)
-  else row.pack_qty = row.min_pack_qty
+  // 包装数量随「包数 × 单包数量」推导；构成缺失时才回退模板值
+  const expected = expectedPackQty(row)
+  row.pack_qty = expected > 0 ? expected : (preset.pack_qty ? parseQty(preset.pack_qty) : row.min_pack_qty)
   if (preset.company) companyName.value = preset.company
 }
 
@@ -495,26 +564,43 @@ function qrContent(r: BoxLabelRow): string {
   return `${String(companyCode.value ?? '').trim()}-${String(r.qad_code ?? '').trim()}-${delivery}-${r.pack_qty ?? ''}`
 }
 
-const qrMap = shallowRef(new Map<BoxLabelRow, string>())
-function setQr(row: BoxLabelRow, url: string) {
-  if (qrMap.value.get(row) === url) return
+// 二维码缓存：**以内容字符串为键**（内容寻址），而非以行对象引用为键。
+// 历史 bug：曾用 `Map<BoxLabelRow, string>` + `if (qrOf(row)) return`，
+// 行对象引用在编辑过程中恒定不变 → 该行二维码只在首次生成，之后无论数量/品号/
+// 送货时间怎么改都永远复用旧图，表现为「标签文本 4包×2500=10000，二维码却还是旧值」。
+// 内容寻址后：内容变 → 键变 → 缓存天然失效并重新生成；内容相同的多行共享同一张图。
+const qrMap = shallowRef(new Map<string, string>())
+
+function setQr(text: string, url: string) {
+  if (qrMap.value.get(text) === url) return
   const m = new Map(qrMap.value)
-  m.set(row, url)
+  m.set(text, url)
   qrMap.value = m
 }
+
 function qrOf(row: BoxLabelRow): string | undefined {
-  return qrMap.value.get(row)
+  return qrMap.value.get(qrContent(row))
+}
+
+/** 丢弃当前表单已不再引用的二维码（内容寻址，改回原值时可再次命中缓存）。 */
+function pruneQrCache() {
+  const live = new Set(rows.map(r => qrContent(r)))
+  const m = new Map<string, string>()
+  for (const [k, v] of qrMap.value) if (live.has(k)) m.set(k, v)
+  if (m.size !== qrMap.value.size) qrMap.value = m
 }
 
 async function generateQr(row: BoxLabelRow) {
-  if (qrOf(row)) return
+  const text = qrContent(row)
+  if (qrMap.value.get(text)) return
   try {
-    const url = await QRCode.toDataURL(qrContent(row), {
+    const url = await QRCode.toDataURL(text, {
       width: 400,
       margin: 0, // 静区白边压到 0，二维码在单元格内尽量占满（单元格自身留有 0.6mm 内边距）
       errorCorrectionLevel: 'M',
     })
-    setQr(row, url)
+    setQr(text, url)
+    pruneQrCache()
   } catch {
     /* skip */
   }
@@ -756,6 +842,16 @@ function buildPrintHtml(): string {
 .num-input { width: 100%; flex: 1; }
 .date-input { width: 100%; }
 .unit { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+/* 包装数量推导说明：一致时灰色公式，不一致时橙色告警 + 一键修正 */
+.qty-formula { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-muted); }
+.qty-formula.warn { color: #d97706; }
+.qty-formula .qty-fix {
+  margin-left: 6px;
+  color: var(--primary-color, #409eff);
+  cursor: pointer;
+  text-decoration: underline;
+  white-space: nowrap;
+}
 .preview-title { font-size: 16px; margin: 0 0 10px; color: var(--text-primary); }
 .print-preview { background: var(--card-bg); padding: 16px; border-radius: 8px; }
 .preview-pages { display: flex; flex-direction: column; gap: 16px; }
