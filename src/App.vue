@@ -140,6 +140,7 @@ import { useFullscreen } from './composables/useFullscreen'
 import { updateBanner, updateDownloadState, checkAndPrompt, hideUpdateBanner, applyUpdate } from './composables/useUpdater'
 import { checkForUpdates } from './utils/updater'
 import { isTauriEnvironment } from './api'
+import { notifyDataSynced } from './composables/useSyncRefresh'
 import { initWebAutoBackup } from './api/web/autoBackup'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { notifyAppReady, checkAndApplyHotUpdate } from './utils/hotUpdate'
@@ -170,17 +171,20 @@ onMounted(() => {
   // 启动后静默检查更新（后台异步，不阻塞首屏；仅 Tauri 环境）。
   checkAndPrompt(true)
   // 前端热更（OTA）：挂载即提交健康确认（坏包回滚依据）；8s 后静默检查下载，下次冷启动生效。
+  // 静默仅针对 UI —— 结果与失败原因一律写入控制台，避免热更被拒/失败时完全无迹可寻。
   if (isTauriEnvironment()) {
     void notifyAppReady()
     setTimeout(() => {
       checkAndApplyHotUpdate()
         .then((outcome) => {
-          if (outcome.status === 'staged') {
+          if (outcome.status === 'staged' || outcome.status === 'alreadyStaged') {
             MessagePlugin.success(`新版本${outcome.version ? ` v${outcome.version}` : ''}已下载，重启应用后生效`)
+          } else {
+            console.info('[hot-update] 启动检查未提供更新:', outcome)
           }
         })
-        .catch(() => {
-          /* 热更通道失败静默：完整版更新通道仍可用 */
+        .catch((error) => {
+          console.warn('[hot-update] 通道失败（不影响完整版更新通道）:', error)
         })
     }, 8000)
   }
@@ -228,6 +232,11 @@ async function setupSyncListener() {
   try {
     unlistenSync = await listen<{ status: string; message: string }>('sync-status', (event) => {
       applySyncStatus(event.payload.status, event.payload.message)
+      // 启动自动同步完成 → 转发为浏览器事件，让当前挂载的列表页重载本地库。
+      // Rust 侧只 emit Tauri 事件 sync-status，而列表页的自动刷新（useSyncRefresh）监听的是
+      // mold:data-synced，此前两者不通：同步成功写入本地库后界面仍停在同步前的旧数据
+      // （用户实测：提示同步 100+ 条，列表只显示几条）。
+      if (event.payload.status === 'done') notifyDataSynced()
     })
   } catch {
     // Web 环境下无 Tauri 事件，静默忽略。

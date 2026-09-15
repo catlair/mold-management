@@ -32,6 +32,15 @@
             <span>螺丝管理 v{{ version }}</span>
           </div>
         </div>
+        <!-- 前端资源来源：embedded=安装包内置，ota=已生效的热更包（排查热更是否落地） -->
+        <div v-if="frontendInfo" class="info-row">
+          <div class="info-label">前端资源</div>
+          <div class="info-value">
+            <span class="text-muted">
+              {{ frontendInfo.source === 'ota' ? '热更包' : '安装包内置' }} v{{ frontendInfo.version }}
+            </span>
+          </div>
+        </div>
         <div class="info-row">
           <div class="info-label">自动更新</div>
           <div class="info-value">
@@ -114,6 +123,8 @@ const { loggedIn, email, logout } = useAuthSession()
 
 const version = ref('…')
 const checkingUpdate = ref(false)
+// 当前前端资源来源与版本（embedded/ota）：热更是否真正生效的唯一可视依据。
+const frontendInfo = ref<{ source: string; version: string } | null>(null)
 const isWeb = computed(() => !isTauriEnvironment())
 const { links, loading, load } = useDownloadLinks()
 
@@ -121,30 +132,47 @@ onMounted(async () => {
   version.value = await getCurrentVersion()
   // 仅 Web 端展示手动下载区，进入时拉取最新安装包直链。
   if (isWeb.value) load()
+  else {
+    const { currentBundleInfo } = await import('../utils/hotUpdate')
+    frontendInfo.value = await currentBundleInfo()
+  }
 })
 
 async function handleCheckUpdate() {
   checkingUpdate.value = true
-  // 优先走前端热更通道（免重装，下载后重启即生效）；热更无新包/失败再查完整版。
+  // 优先走前端热更通道（免重装，下载后重启即生效）；热更无可用的再查完整版安装包。
+  // 注意：热更的每种结果都必须如实反馈 —— 之前只认 staged、其余静默落到
+  // 「已是最新版本」，导致热更被拒或失败时完全不可见（表现为「收不到热更」）。
+  let hotNote = ''
   if (isTauriEnvironment()) {
+    let mod: typeof import('../utils/hotUpdate') | null = null
     try {
-      const { checkAndApplyHotUpdate } = await import('../utils/hotUpdate')
-      const outcome = await checkAndApplyHotUpdate()
-      if (outcome.status === 'staged') {
+      mod = await import('../utils/hotUpdate')
+      const outcome = await mod.checkAndApplyHotUpdate()
+      if (outcome.status === 'staged' || outcome.status === 'alreadyStaged') {
+        MessagePlugin.success(mod.describeHotUpdate(outcome))
         checkingUpdate.value = false
-        MessagePlugin.success(`新版本${outcome.version ? ` v${outcome.version}` : ''}已下载，重启应用后生效`)
         return
       }
-    } catch {
-      /* 热更通道不可用：继续走完整版检查 */
+      hotNote = mod.describeHotUpdate(outcome)
+      console.warn('[profile] 前端热更未提供可用更新:', outcome)
+    } catch (error) {
+      hotNote = mod
+        ? `前端热更通道调用失败：${mod.hotUpdateErrorMessage(error)}`
+        : `前端热更模块加载失败：${String(error)}`
+      console.warn('[profile] 前端热更通道异常:', error)
     }
   }
   try {
     const has = await checkAndPrompt(false)
-    if (!has) MessagePlugin.info('当前已是最新版本')
+    if (!has) {
+      MessagePlugin.info(hotNote ? `${hotNote}；完整安装包已是最新` : '当前已是最新版本')
+    } else if (hotNote) {
+      MessagePlugin.info(hotNote)
+    }
   } catch (error) {
     console.warn('[profile] 检查更新失败', error)
-    MessagePlugin.error('检查更新失败，请稍后重试')
+    MessagePlugin.error(hotNote ? `${hotNote}；安装包检查失败` : '检查更新失败，请稍后重试')
   } finally {
     checkingUpdate.value = false
   }

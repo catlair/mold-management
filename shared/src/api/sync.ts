@@ -9,7 +9,7 @@
 import { ref } from 'vue'
 import { getSupabase } from './supabaseClient'
 import { webTableEn, pushPendingOp } from './crud'
-import { getTableRows, setTableRows, upsertTableRows, deleteRowsNotIn, saveSyncBackup } from './cache'
+import { getTableRows, setTableRows, upsertTableRows, deleteTableRow, removeRowsWhere, saveSyncBackup } from './cache'
 import { getPendingOps, setPendingOps, loadIdMap } from './outbox'
 
 /** 模块级数据版本：同步完成后自增，供 UI 订阅刷新。 */
@@ -39,6 +39,8 @@ export interface WebSyncResult {
   fullTables: number
   incrementalTables: number
   tableCounts: Record<string, number>
+  /** 本次因「本地缺行」被强制全量补齐的表名（诊断用；正常应为空）。 */
+  repairedTables?: string[]
 }
 
 function readWatermark(tableEn: string): string | null {
@@ -87,6 +89,8 @@ interface PullResult {
   full: boolean
   /** 需要推进的新水位；增量空拉取时为 null（保持旧水位）。 */
   watermark: string | null
+  /** 本次因「本地有效行数少于云端」触发的强制全量补齐（本地曾丢行/落后）。 */
+  repaired?: boolean
 }
 
 const PAGE_SIZE = 1000
@@ -117,24 +121,35 @@ async function fetchPagedRows(
   return all
 }
 
-/** 分页拉取全量 id（增量对账用）。失败由调用方兜底（对账失败不阻断同步）。 */
-async function fetchPagedIds(en: string): Promise<string[] | null> {
+/**
+ * 是否为云端墓碑行（已标记废弃）。云端删除不物理删行，只写 deleted_at，
+ * 因此该字段是各端唯一可信的删除信号（与桌面端 Rust `sync_cmds.rs::split_tombstones` 同口径）。
+ */
+function isTombstone(r: unknown): boolean {
+  const v = (r as Record<string, unknown>)?.deleted_at
+  return typeof v === 'string' && v.length > 0
+}
+
+/**
+ * 云端某表的有效行数（deleted_at 为空）。取不到返回 null（调用方跳过一致性校验）。
+ * 云端尚未执行软删迁移（无 deleted_at 列）时回退为全表计数。
+ */
+async function cloudLiveCount(en: string): Promise<number | null> {
   try {
-    const ids: string[] = []
-    for (let from = 0; from < PAGE_HARD_LIMIT; from += PAGE_SIZE) {
-      const { data, error } = await getSupabase()
-        .from(en)
-        .select('id')
-        .order('id')
-        .range(from, from + PAGE_SIZE - 1)
-      if (error) return null
-      if (data?.length) for (const r of data) ids.push(String((r as { id: unknown }).id))
-      if (!data || data.length < PAGE_SIZE) break
-    }
-    return ids
+    const q = getSupabase().from(en).select('*', { count: 'exact', head: true }).is('deleted_at', null)
+    const { count, error } = await q
+    if (!error) return count ?? null
+    const alt = await getSupabase().from(en).select('*', { count: 'exact', head: true })
+    return alt.error ? null : (alt.count ?? null)
   } catch {
     return null
   }
+}
+
+/** 本地持库中的有效行（排除墓碑行；正常情况下持库不该有墓碑行）。 */
+async function localLiveCount(cn: string): Promise<number> {
+  const rows = (await getTableRows(cn)) as unknown[]
+  return rows.filter((r) => !isTombstone(r)).length
 }
 
 // 未登录时 Supabase RLS 对 anon 返回「空数据且无错误」，全量拉取会用空表覆盖本地持库、
@@ -156,42 +171,80 @@ function pendingIdSet(sheetName: string): Set<string> {
 }
 
 async function pullTable(cn: string, en: string, force: boolean): Promise<PullResult> {
-  // 库存汇总等无 id 表：恒全量整表替换（主键为各自 Id 列），不读/写水位，不做增量与 id 对账
+  // 库存汇总等无 id 表：恒全量整表替换（主键为各自 Id 列），不读/写水位，不做增量
   const sortCol = IDLESS_SORT_COL[en] ?? 'id'
   const alwaysFull = sortCol !== 'id'
   const watermark = alwaysFull ? null : readWatermark(en)
   const full = alwaysFull || force || !watermark
-  // 本地有待推送操作的行（含离线新建的 OL- 行）：任何拉取/对账都不得动它们，
-  // 否则未推送成功的本地数据会被云端旧数据覆盖或被当孤儿删除（真实事故：67 变 66）
+  // 本地有待推送操作的行（含离线新建的 OL- 行）：任何拉取都不得动它们，
+  // 否则未推送成功的本地数据会被云端旧数据覆盖（真实事故：67 变 66）
   const pendingIds = pendingIdSet(cn)
-  // 增量模式对账（云端已删除的行不会出现在增量拉取中）与主拉取并行，省一半往返；
-  // 对账 id 全量分页拉取（P0：此前单请求默认截断 1000 行会把真实数据误当孤儿删除）
-  const idQuery = full ? null : fetchPagedIds(en)
-  // 主拉取分页：单请求默认截断 1000 行，截断结果整表替换/水位推进都会永久漏数据
-  const allRows = toRows(await fetchPagedRows(en, full, watermark, sortCol))
-  const rows = pendingIds.size > 0 ? allRows.filter((r) => !pendingIds.has(String((r as Record<string, unknown>).id))) : allRows
-  if (full) {
-    // 全量整表替换前，把本地未推送的行（如离线新建的 OL-）合并回来——
-    // 它们不在云端拉取结果里，直接替换等于丢弃用户还没同步出去的数据
+
+  /** 剔除本地待推送行，并按云端墓碑标记把结果分成「有效行 / 已废弃行」。 */
+  const split = (raw: unknown[]) => {
+    const rows =
+      pendingIds.size > 0
+        ? raw.filter((r) => !pendingIds.has(String((r as Record<string, unknown>).id)))
+        : raw
+    return { live: rows.filter((r) => !isTombstone(r)), buried: rows.filter(isTombstone), all: rows }
+  }
+
+  /** 全量整表替换：把本地未推送的行（如离线新建的 OL-）合并回来 —— 它们不在云端结果里。 */
+  const replaceAll = async (live: unknown[]): Promise<number> => {
     let localPending: unknown[] = []
     if (pendingIds.size > 0) {
       const localRows = (await getTableRows(cn)) as unknown[]
-      localPending = localRows.filter((r) => pendingIds.has(String((r as Record<string, unknown>).id)))
+      localPending = localRows.filter((r) =>
+        pendingIds.has(String((r as Record<string, unknown>).id)),
+      )
     }
-    await setTableRows(cn, [...rows, ...localPending])
+    await setTableRows(cn, [...live, ...localPending])
+    return live.length + localPending.length
+  }
+
+  // 主拉取分页：单请求默认截断 1000 行，截断结果整表替换/水位推进都会永久漏数据
+  const allRows = toRows(await fetchPagedRows(en, full, watermark, sortCol))
+  const { live, buried } = split(allRows)
+
+  if (full) {
+    const count = await replaceAll(live)
     // 无 id 表不推进水位：下轮仍走全量，避免以 id 为锚的增量路径误处理
-    return { count: rows.length + localPending.length, full: true, watermark: alwaysFull ? null : maxUpdatedAt(rows) }
+    return { count, full: true, watermark: alwaysFull ? null : maxUpdatedAt(allRows) }
   }
-  if (rows.length > 0) {
-    await upsertTableRows(cn, rows)
+
+  if (live.length > 0) {
+    await upsertTableRows(cn, live)
   }
-  const cloudIdList = await idQuery
-  if (cloudIdList) {
-    const cloudIds = new Set(cloudIdList)
-    await deleteRowsNotIn(cn, cloudIds, pendingIds)
+  // 应用云端墓碑（deleted_at 非空）→ 删除本地对应行。
+  // 这是唯一可信的删除信号；不再使用「云端 id 集合里没有该 id」的推断式对账
+  // （历史事故：id 列表不完整时会把大量真实数据当孤儿误删且不可逆）。
+  for (const row of buried) {
+    const obj = row as Record<string, unknown>
+    const key = String(obj[sortCol] ?? obj.id ?? '')
+    if (!key) continue
+    if (alwaysFull) await removeRowsWhere(cn, sortCol, key)
+    else await deleteTableRow(cn, key)
   }
-  // gte 语义：与水位同时间戳的行会重复拉取（upsert 幂等），保证不漏；水位仅前进
-  return { count: rows.length, full: false, watermark: rows.length > 0 ? maxUpdatedAt(rows) : null }
+
+  // 一致性守卫：本地有效行数 < 云端有效行数 = 本地落后（水位已推进但历史行从未拉取，
+  // 症状为「同步提示成功 100+ 条、列表只剩最近变动的几行」）→ 忽略水位整表补齐一次。
+  if (!alwaysFull) {
+    const cloudLive = await cloudLiveCount(en)
+    if (cloudLive != null) {
+      const localLive = await localLiveCount(cn)
+      if (localLive < cloudLive) {
+        console.warn(`[sync] ${en} 本地 ${localLive} 行 < 云端 ${cloudLive} 行，判定本地落后，强制全量补齐`)
+        const repairedRaw = toRows(await fetchPagedRows(en, true, null, sortCol))
+        const repaired = split(repairedRaw).live
+        const count = await replaceAll(repaired)
+        return { count, full: true, watermark: maxUpdatedAt(repairedRaw), repaired: true }
+      }
+    }
+  }
+
+  // gte 语义：与水位同时间戳的行会重复拉取（upsert 幂等），保证不漏；水位仅前进。
+  // 水位必须覆盖墓碑行（allRows 已含），否则下次会重复拉同一批已废弃行。
+  return { count: live.length, full: false, watermark: allRows.length > 0 ? maxUpdatedAt(allRows) : null }
 }
 
 // 离线待同步队列的有序补推：先主表后关联表，保证外键 OL- 已在 idMap 中换成正式 ID。
@@ -294,7 +347,10 @@ async function runSyncRound(
       }
       let result: WebSyncResult | null = null
       let lastError: unknown = null
+      // 本次因「本地缺行」被强制全量补齐的表（向用户如实报告，不再静默）
+      const repairedTables: string[] = []
       for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
+        repairedTables.length = 0 // 重试轮重新统计，避免重复累加
         try {
           onProgress?.('正在从云端同步数据…')
           const tableCounts: Record<string, number> = {}
@@ -338,6 +394,7 @@ async function runSyncRound(
               } else {
                 incrementalTables++
               }
+              if (r!.repaired) repairedTables.push(cn)
               if (r!.watermark) watermarks[en] = r!.watermark
             }
           }
@@ -394,15 +451,22 @@ async function runSyncRound(
       dataVersion.value++
       window.dispatchEvent(
         new CustomEvent('mold:data-synced', {
-          detail: { total: result!.total, tableCounts: result!.tableCounts },
+          detail: { total: result!.total, tableCounts: result!.tableCounts, repairedTables },
         }),
       )
       window.dispatchEvent(
         new CustomEvent('mold:sync-status', {
-          detail: { status: 'done', message: `已从云端同步 ${result!.total} 条数据` },
+          detail: {
+            status: 'done',
+            message: `已从云端同步 ${result!.total} 条数据${
+              repairedTables.length > 0
+                ? `，其中 ${repairedTables.length} 张表检测到本地缺行已全量补齐`
+                : ''
+            }`,
+          },
         }),
       )
-      return result!
+      return { ...result!, repairedTables }
     } finally {
       // 无需额外清理：syncPromise 在 await 完成后置空。
     }

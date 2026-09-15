@@ -7,8 +7,44 @@ import { isTauriEnvironment } from '../api'
 export interface HotUpdateOutcome {
   status: 'staged' | 'upToDate' | 'blacklisted' | 'shellTooOld' | 'alreadyStaged' | 'available'
   version?: string
+  seq?: number
+  /** upToDate：清单版本与已见水位线（水位线只增不减，含壳内置版本）。 */
   offered?: string
+  watermark?: string
+  /** shellTooOld：热更包要求的最低壳版本与当前壳版本。 */
   required?: string
+  shell?: string
+}
+
+/** 热更结果的可读描述：调用方（手动检查 / 启动静默检查）共用，避免各自吞错。 */
+export function describeHotUpdate(outcome: HotUpdateOutcome): string {
+  switch (outcome.status) {
+    case 'staged':
+      return `前端热更 v${outcome.version ?? '?'} 已下载，重启应用后生效`
+    case 'alreadyStaged':
+      return `前端热更 v${outcome.version ?? '?'} 已下载，重启应用后生效`
+    case 'upToDate':
+      return `前端热更无新包（清单 v${outcome.offered ?? '?'} ≤ 已见水位线 v${outcome.watermark ?? '?'}）`
+    case 'shellTooOld':
+      return `前端热更包要求程序 v${outcome.required ?? '?'} 以上（当前 v${outcome.shell ?? '?'}）`
+    case 'blacklisted':
+      return `前端热更 v${outcome.version ?? '?'} 曾被回滚拉黑，已跳过`
+    case 'available':
+      return `前端热更 v${outcome.version ?? '?'} 可用（仅检查，未下载）`
+    default:
+      return `前端热更返回未知状态：${JSON.stringify(outcome)}`
+  }
+}
+
+/** 错误信息的可读化（invoke 抛出的可能是字符串、Error 或对象）。 */
+export function hotUpdateErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'string') return error
+  try {
+    return JSON.stringify(error)
+  } catch {
+    return String(error)
+  }
 }
 
 export async function checkAndApplyHotUpdate(): Promise<HotUpdateOutcome> {

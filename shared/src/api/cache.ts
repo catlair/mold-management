@@ -222,7 +222,16 @@ export async function replaceRefsWhere(
   }
 }
 
-/** 删除本地存在但 id 不在给定集合中的行（增量同步对账云端已删除的行）。 */
+/**
+ * 删除本地存在但 id 不在给定集合中的行。
+ *
+ * ⚠️ 已停用（保留仅供历史排查）：增量同步不再调用它。原用途是「对账云端已删除的行」，
+ * 但依据是「云端 id 集合里没有该 id」的**推断**——一旦云端 id 列表不完整
+ * （分页中断 / RLS 静默过滤 / 表名映射异常），就会把大量真实数据当孤儿误删且不可逆。
+ * 现在云端删除改为标记废弃（deleted_at），已删行 id 恒在云端集合内，
+ * 「本地有、云端无」只可能是本地新增/待推送，**不构成删除依据**。
+ * 各端改用墓碑行驱动删除（见 sync.ts::pullTable 与 src-tauri/src/sync_cmds.rs）。
+ */
 export async function deleteRowsNotIn(
   table: string,
   ids: Set<string>,

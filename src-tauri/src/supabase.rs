@@ -832,7 +832,16 @@ impl SupabaseClient {
         Ok(())
     }
 
-    /// 云端删除单条记录。
+    /// 云端删除单条记录 —— **软删除（标记废弃）**，绝不物理删除。
+    ///
+    /// 为什么必须软删：物理删除会让「云端已删除」与「本地从未拉到」在拉取结果里完全同形，
+    /// 各端只能靠「本地有该 id、云端 id 集合里没有」反推删除 —— 一旦云端 id 列表不完整
+    /// （分页中断 / RLS 静默过滤 / 表名映射异常），就会把大量真实数据当孤儿误删且不可逆。
+    /// 软删后已废弃的行仍留在云端（id 恒在集合内），差异变得可判定：
+    /// deleted_at 非空 = 明确删除信号；id 不在云端 = 只可能是本地新增，绝不是删除。
+    ///
+    /// 兼容：云端表尚未执行软删迁移（无 deleted_at 列，报 42703 / PGRST204）时
+    /// 自动回退物理删除并告警，保证迁移顺序不敏感、老云端仍可删除。
     pub fn delete_row(&self, sheet_name: &str, id: &str) -> Result<(), String> {
         let Some(table_en) = table_name_en(sheet_name) else {
             return Ok(());
@@ -842,6 +851,42 @@ impl SupabaseClient {
             return Ok(());
         }
         let filter = format!("id=eq.\"{}\"", id.replace('"', "\"\""));
+        let url = format!("{}?{}", self.endpoint(table_en), filter);
+        let body = json!({
+            "deleted_at": chrono::Utc::now().to_rfc3339(),
+            "deleted_by": "desktop",
+        });
+        let resp = self
+            .inner
+            .client
+            .patch(&url)
+            .headers(self.headers())
+            .header("Prefer", "return=minimal")
+            .body(body.to_string())
+            .send()
+            .map_err(|e| format!("删除「{}」云端记录失败: {}", sheet_name, e))?;
+        if self.ok(&resp) {
+            return Ok(());
+        }
+        let status = resp.status();
+        let text = resp.text().unwrap_or_default();
+        // 云端未执行软删迁移（列不存在）→ 回退物理删除，并在日志里明确提示跑迁移。
+        if text.contains("42703") || text.contains("PGRST204") || text.contains("deleted_at") {
+            eprintln!(
+                "「{}」云端无 deleted_at 列（未执行软删迁移 migrate_2026-09-15_soft_delete.sql），本次回退物理删除：{}",
+                sheet_name, id
+            );
+            return self.hard_delete_row(sheet_name, table_en, &filter);
+        }
+        Err(format!(
+            "删除「{}」云端记录失败: HTTP {} {}",
+            sheet_name, status, text
+        ))
+    }
+
+    /// 物理删除单个 id 行：仅用于「云端尚未执行软删迁移」的兜底路径。
+    /// 正常业务路径一律走 [`Self::delete_row`]（软删），除非人工执行了迁移脚本。
+    fn hard_delete_row(&self, sheet_name: &str, table_en: &str, filter: &str) -> Result<(), String> {
         let url = format!("{}?{}", self.endpoint(table_en), filter);
         let resp = self
             .inner
@@ -859,6 +904,69 @@ impl SupabaseClient {
             ));
         }
         Ok(())
+    }
+
+    /// 统计云端某表的**有效行数**（`deleted_at is null`），供各端校验本地是否缺行。
+    ///
+    /// 用途：增量水位只前进不回退，一旦水位被推进，本地缺失的历史行再也不会被拉到
+    /// （真实事故：同步成功 100+ 条，本地只剩最近变动的几行）。同步时用本函数取云端
+    /// 有效行数，与本地有效行数比较 —— 本地少于云端即判定「本地落后」，强制全量补齐该表。
+    ///
+    /// 返回 `Ok(None)` 表示无法确定（表未映射 / 未配置 / 请求失败），调用方跳过校验，
+    /// 不阻断同步。用 HEAD + `Prefer: count=exact` 只取计数，不传数据。
+    pub fn count_table(&self, sheet_name: &str) -> Result<Option<u64>, String> {
+        let Some(table_en) = table_name_en(sheet_name) else {
+            return Ok(None);
+        };
+        if !self.cfg().is_configured() {
+            return Ok(None);
+        }
+        // 先按「有效行」过滤；云端尚未执行软删迁移（无列，42703）时回退为全表计数。
+        match self.count_table_filtered(table_en, true) {
+            Ok(count) => Ok(Some(count)),
+            Err(_) => self.count_table_filtered(table_en, false).map(Some),
+        }
+    }
+
+    /// 计数底层实现：`live_only` 时附加 `deleted_at=is.null` 过滤。
+    fn count_table_filtered(&self, table_en: &str, live_only: bool) -> Result<u64, String> {
+        let mut url = self.endpoint(table_en);
+        url.push_str("?select=");
+        // 无 id 表用各自主键列（select=id 会 42703）；只取一列，计数由响应头给出。
+        url.push_str(idless_pk_col(table_en).unwrap_or("id"));
+        if live_only {
+            url.push_str("&deleted_at=is.null");
+        }
+        let resp = self
+            .inner
+            .client
+            .head(url)
+            .headers(self.headers())
+            .header("Prefer", "count=exact")
+            .header("Range", "0-0")
+            .send()
+            .map_err(|e| format!("统计「{}」云端行数失败: {}", table_en, e))?;
+        if !self.ok(&resp) {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!(
+                "统计「{}」云端行数失败: HTTP {} {}",
+                table_en, status, text
+            ));
+        }
+        // PostgREST 用 Content-Range 回传总数：`0-0/123`（空表为 `*/0`）。
+        let raw = resp
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let total = raw
+            .rsplit('/')
+            .next()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .ok_or_else(|| format!("统计「{}」云端行数失败: 无法解析 Content-Range「{}」", table_en, raw))?;
+        Ok(total)
     }
 
     /// 从云端增量拉取某表数据（默认全部；可传 updated_after）。

@@ -472,11 +472,43 @@ pub(crate) fn sync_lock() -> &'static std::sync::Mutex<()> {
 /// - 无水位（首次）→ 全量拉取 + 逐表记录水位
 /// - 有水位 → 每表按自己的 `updated_at > 水位` 拉取并 upsert
 /// - 旧版全局 `last_sync_at` 仅作为升级后的首次迁移起点
-/// 删除很少见：不做删除对账，云端已删的行由「手动拉取云端到本地」全量同步清理。
+///
+/// 一致性模型（云端软删除）：
+/// - 云端删除是**标记废弃**（deleted_at），不再物理删除 → 「云端已删」与「本地缺行」不再同形。
+///   见 supabase/migrate_2026-09-15_soft_delete.sql。
+/// - 拉到的墓碑行（deleted_at 非空）→ 删除本地对应行，这是唯一可信的删除信号。
+/// - 本地有效行数 < 云端有效行数 → 判定本地落后（水位已推进但历史行从未拉取，
+///   症状为「同步提示成功 100+ 条、列表只剩最近变动的几行」），强制全量补齐该表。
+/// - 本地有、云端 id 集合里没有的行：**只报告不删除**（历史事故：曾据此误删大量真实数据）。
 pub(crate) fn sync_from_cloud(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
     // 锁中毒（某次同步 panic）不应永久卡死后续所有同步：直接接管锁继续执行。
     let _guard = sync_lock().lock().unwrap_or_else(|p| p.into_inner());
     sync_from_cloud_inner(client, file_path)
+}
+
+/// 按云端墓碑标记（`deleted_at`）把拉取结果分流：
+/// 返回 (有效行, 已废弃行)。`deleted_at` 为空或缺失 = 有效；非空 = 云端已标记废弃，
+/// 本地应删除对应行（这是唯一可信的删除信号）。
+fn split_tombstones(
+    rows: Vec<std::collections::HashMap<String, String>>,
+) -> (
+    Vec<std::collections::HashMap<String, String>>,
+    Vec<std::collections::HashMap<String, String>>,
+) {
+    rows.into_iter()
+        .partition(|row| row.get("deleted_at").map_or(true, |v| v.trim().is_empty()))
+}
+
+/// 从行里取出某列（如主键、updated_at）的非空值。
+fn column_values(
+    rows: &[std::collections::HashMap<String, String>],
+    column: &str,
+) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| row.get(column))
+        .filter(|value| !value.trim().is_empty())
+        .cloned()
+        .collect()
 }
 
 fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> Result<Value, String> {
@@ -488,8 +520,12 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
         .map(|(name, _)| *name)
         .collect::<Vec<_>>();
     let mut total = 0u64;
+    let mut buried_total = 0u64;
     let mut obj = serde_json::Map::new();
     let mut incremental = legacy_watermark.is_some();
+    // 本次会话强制全量补齐过的表（本地行数曾少于云端）与仍未补齐的差异（供界面如实提示）
+    let mut repaired: Vec<String> = Vec::new();
+    let mut drift: Vec<Value> = Vec::new();
 
     for sheet_name in &all {
         let watermark_key = format!("last_sync_at:{}", sheet_name);
@@ -500,8 +536,16 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
         incremental |= table_watermark.is_some();
 
         // 无 id 列的库存汇总表：恒全量拉取（增量/水位路径对它们无效，会 42703），
-        // 跳过 id 对账与水位推进；本地由业务主键唯一索引保证 REPLACE 去重。
+        // 跳过水位推进；本地由业务主键唯一索引保证 REPLACE 去重。
         let idless = supabase::is_idless_sheet(sheet_name);
+        let key_col = if idless {
+            supabase::table_name_en(sheet_name)
+                .and_then(supabase::idless_pk_col)
+                .unwrap_or("id")
+        } else {
+            "id"
+        };
+
         let mut rows = client.pull_table(
             sheet_name,
             if idless { None } else { table_watermark.as_deref() },
@@ -514,27 +558,113 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
             drop(conn);
             rows.retain(|r| r.get("id").map_or(true, |id| !pending_ids.contains(id.as_str())));
         }
-        total += rows.len() as u64;
-        obj.insert(sheet_name.to_string(), json!(rows.len()));
-        if !rows.is_empty() {
-            let mut conn = db::connect(file_path)?;
-            db::upsert_rows(&mut conn, sheet_name, &rows)?;
+        // 本次拉到的全部 updated_at（含墓碑行）：水位必须覆盖墓碑，否则下次又重复拉。
+        let mut observed_at = column_values(&rows, "updated_at");
+        let (live, buried) = split_tombstones(rows);
+
+        total += live.len() as u64;
+        obj.insert(sheet_name.to_string(), json!(live.len()));
+
+        let mut conn = db::connect(file_path)?;
+        if !live.is_empty() {
+            db::upsert_rows(&mut conn, sheet_name, &live)?;
+        }
+        // 应用云端废弃标记：删除本地对应行。
+        // 注意与旧「id 对账」的本质区别——删除依据是云端明确给出的 deleted_at，
+        // 而不是「云端 id 集合里没有这个 id」的推断（后者会误删，见 db::report_absent_ids 注释）。
+        if !buried.is_empty() {
+            let keys = column_values(&buried, key_col);
+            match db::delete_rows_by_key(&mut conn, sheet_name, key_col, &keys) {
+                Ok(0) => {}
+                Ok(n) => {
+                    buried_total += n as u64;
+                    eprintln!("「{}」应用云端废弃标记：清理本地 {} 条", sheet_name, n);
+                }
+                Err(e) => eprintln!("「{}」应用云端废弃标记失败（下轮重试）: {}", sheet_name, e),
+            }
         }
 
-        // 删除对账（P1：此前桌面端从不传播删除，云端删的行在本地永久复活）：
-        // 分页拉全量 id，本地多出的行删除；outbox 待推送的行跳过（本地新数据不是孤儿）。
-        // 对账失败不阻断同步（下次轮再试）。无 id 表没有 id 可对账，跳过。
+        // 一致性守卫：本地有效行数 < 云端有效行数 = 本地落后（水位已推进但历史行从未拉取，
+        // 症状为「同步提示成功 100+ 条、列表只剩最近变动的几行」）。此时不受水位限制，
+        // 整表强制全量补齐一次。
+        if !idless {
+            if let Ok(Some(cloud_live)) = client.count_table(sheet_name) {
+                let local_live = db::count_rows(&conn, sheet_name).unwrap_or(0);
+                if local_live < cloud_live {
+                    eprintln!(
+                        "「{}」本地 {} 行 < 云端 {} 行，判定本地落后，强制全量补齐",
+                        sheet_name, local_live, cloud_live
+                    );
+                    match client.pull_table(sheet_name, None) {
+                        Ok(full_rows) => {
+                            observed_at.extend(column_values(&full_rows, "updated_at"));
+                            let (full_live, full_buried) = split_tombstones(full_rows);
+                            if !full_live.is_empty() {
+                                db::upsert_rows(&mut conn, sheet_name, &full_live)?;
+                            }
+                            if !full_buried.is_empty() {
+                                let keys = column_values(&full_buried, key_col);
+                                let _ = db::delete_rows_by_key(&mut conn, sheet_name, key_col, &keys);
+                            }
+                            let after = db::count_rows(&conn, sheet_name).unwrap_or(0);
+                            repaired.push(sheet_name.to_string());
+                            // 只把「补齐新增的行」计入统计，避免与前面增量已计的行重复累加。
+                            let gained = after.saturating_sub(local_live);
+                            total += gained;
+                            obj.insert(sheet_name.to_string(), json!(live.len() as u64 + gained));
+                            if after < cloud_live {
+                                // 补齐后仍不足：如实报告，不再隐藏（提示用户人工核对云端）。
+                                eprintln!(
+                                    "「{}」全量补齐后本地 {} 行仍少于云端 {} 行，请人工核对",
+                                    sheet_name, after, cloud_live
+                                );
+                                drift.push(json!({
+                                    "sheet": sheet_name,
+                                    "kind": "missing",
+                                    "local": after,
+                                    "cloud": cloud_live,
+                                }));
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("「{}」强制全量补齐失败（下轮重试）: {}", sheet_name, e);
+                        }
+                    }
+                } else if local_live > cloud_live {
+                    // 本地多出：云端软删后已删行的 id 仍在云端集合内，
+                    // 「本地多出」只可能来自本地新增/待推送或云端历史物理删除残留，**绝不能自动删**。
+                    eprintln!(
+                        "「{}」本地 {} 行 > 云端有效 {} 行（已保留本地数据，等待人工核对）",
+                        sheet_name, local_live, cloud_live
+                    );
+                }
+            }
+        }
+
+        // 差异报告（只报告不删除）：本地有、云端 id 集合里没有的行。
+        // 历史根因：这里曾是「删除对账」，一旦云端 id 列表不完整（分页中断 / RLS 静默过滤 /
+        // 表名映射异常）就会把大量真实数据当孤儿误删且不可逆。
         if !idless {
             if let Ok(Some(cloud_ids)) = client.pull_table_ids(sheet_name) {
-                let mut conn = db::connect(file_path)?;
                 let protected = outbox::pending_ids_for_sheet(&conn, sheet_name);
                 let cloud_set: std::collections::HashSet<String> = cloud_ids.into_iter().collect();
-                match db::prune_absent_ids(&mut conn, sheet_name, &cloud_set, &protected) {
-                    Ok(pruned) if pruned > 0 => {
-                        eprintln!("「{}」删除对账：清理 {} 条云端已删行", sheet_name, pruned);
+                match db::report_absent_ids(&conn, sheet_name, &cloud_set, &protected) {
+                    Ok((0, _)) => {}
+                    Ok((n, sample)) => {
+                        eprintln!(
+                            "「{}」本地有 {} 行云端不存在（已保留，不删除）：{}",
+                            sheet_name,
+                            n,
+                            sample.join(", ")
+                        );
+                        drift.push(json!({
+                            "sheet": sheet_name,
+                            "kind": "localOnly",
+                            "count": n,
+                            "sample": sample,
+                        }));
                     }
-                    Ok(_) => {}
-                    Err(e) => eprintln!("「{}」删除对账失败（下轮重试）: {}", sheet_name, e),
+                    Err(e) => eprintln!("「{}」差异核对失败（跳过，不阻断同步）: {}", sheet_name, e),
                 }
             }
         }
@@ -542,20 +672,17 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
         // 本表成功写入本地后再推进自己的水位，避免其他表的较新时间戳
         // 越过本表尚未拉取的更新。无 id 表不设水位（恒全量）。
         if !idless {
-            let mut next_watermark = table_watermark;
-            for row in &rows {
-                if let Some(ts) = row.get("updated_at") {
-                    if next_watermark
-                        .as_deref()
-                        .map_or(true, |cur| ts.as_str() > cur)
-                    {
-                        next_watermark = Some(ts.clone());
-                    }
+            let mut next_watermark = table_watermark.clone();
+            for ts in &observed_at {
+                if next_watermark
+                    .as_deref()
+                    .map_or(true, |cur| ts.as_str() > cur)
+                {
+                    next_watermark = Some(ts.clone());
                 }
             }
             let next_watermark =
                 next_watermark.unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string());
-            let conn = db::connect(file_path)?;
             db::meta_set(&conn, &watermark_key, &next_watermark)?;
         }
     }
@@ -564,8 +691,19 @@ fn sync_from_cloud_inner(client: &supabase::SupabaseClient, file_path: &str) -> 
     let conn = db::connect(file_path)?;
     db::meta_remove(&conn, "last_sync_at")?;
 
-    let mut result = json!({ "success": true, "total": total, "incremental": incremental });
+    let mut result = json!({
+        "success": true,
+        "total": total,
+        "incremental": incremental,
+        "buried": buried_total,
+    });
     result["tables"] = Value::Object(obj);
+    if !repaired.is_empty() {
+        result["repaired"] = json!(repaired);
+    }
+    if !drift.is_empty() {
+        result["drift"] = json!(drift);
+    }
     Ok(result)
 }
 
@@ -630,15 +768,24 @@ pub(crate) fn auto_pull_supabase(app: &tauri::AppHandle, file_path: &str) {
     // 本地改动已全部上云，从云端增量拉取最新数据合并到本地。
     let done = match sync_from_cloud(&client, file_path) {
         Ok(result) => {
+            let total = result["total"].as_u64().unwrap_or(0);
+            let buried = result["buried"].as_u64().unwrap_or(0);
+            let repaired = result["repaired"]
+                .as_array()
+                .map(|a| a.len())
+                .unwrap_or(0);
             eprintln!(
-                "启动自动同步完成：共 {} 行，增量模式 {}",
-                result["total"],
-                result["incremental"]
+                "启动自动同步完成：共 {} 行，增量模式 {}，补齐 {} 张表，废弃清理 {} 条",
+                total, result["incremental"], repaired, buried
             );
-            format!(
-                "已从云端同步 {} 行数据",
-                result["total"].as_u64().unwrap_or(0)
-            )
+            let mut msg = format!("已从云端同步 {} 行数据", total);
+            if repaired > 0 {
+                msg.push_str(&format!("，其中 {} 张表本地缺行已全量补齐", repaired));
+            }
+            if buried > 0 {
+                msg.push_str(&format!("，清理 {} 条云端已废弃记录", buried));
+            }
+            msg
         }
         Err(error) => {
             eprintln!("启动自动同步拉取失败（云端不可用），保留本地数据: {}", error);

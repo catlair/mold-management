@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { notifyDataSynced } from '../composables/useSyncRefresh'
 // Web 版直连层（Supabase）：生产 Web 构建注入 env 后启用，浏览器直连云端真源。
 // Tauri 桌面端永不经过此层（isTauri 分支优先）；开发 mock 预览在未配置 env 时保持。
 import {
@@ -532,6 +533,12 @@ export interface SupabasePullResult {
   success: boolean
   total: number
   tables: Record<string, number>
+  /** 本次因「本地缺行」被强制全量补齐的表（云端有效行数 > 本地行数）。 */
+  repaired?: string[]
+  /** 本次清理掉的「云端已标记废弃」行数。 */
+  buried?: number
+  /** 未能自动消除的数据差异（只报告，不自动删除本地数据）。 */
+  drift?: Array<{ sheet: string; kind: 'missing' | 'localOnly'; local?: number; cloud?: number; count?: number; sample?: string[] }>
 }
 
 export interface SupabaseOutboxStatus {
@@ -562,7 +569,14 @@ export const supabaseApi = isTauri()
       setConfig: (url: string, serviceKey: string) =>
         invoke<{ success: boolean }>('set_supabase_config', { url, serviceKey }),
       testConnection: () => invoke<SupabaseTestResult>('test_supabase_connection'),
-      pull: () => invoke<SupabasePullResult>('pull_supabase_now'),
+      pull: async (): Promise<SupabasePullResult> => {
+        const result = await invoke<SupabasePullResult>('pull_supabase_now')
+        // 桌面端拉取成功后必须广播 `mold:data-synced`：列表页的自动重载（useSyncRefresh）
+        // 只监听该浏览器事件——Web 端由 shared/api/sync.ts 在同步轮内广播，桌面端此前没有任何
+        // 广播点，导致「提示已拉取 N 条到本地，列表仍停在同步前的几条」。
+        notifyDataSynced(result?.total)
+        return result
+      },
       getOutboxStatus: () => invoke<SupabaseOutboxStatus>('get_sync_outbox_status'),
       retryOutbox: () => invoke<SupabaseOutboxRetryResult>('retry_sync_outbox'),
       login: (username: string, password: string) =>

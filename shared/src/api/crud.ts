@@ -201,12 +201,45 @@ async function cloudWriteRow(en: string, row: Record<string, unknown>, verifyUpd
   }
 }
 
-/** 云端删除（最小头直连）。返回 true = 云端已无此行（删除成功或本来就不存在）。 */
+/**
+ * 云端删除（最小头直连）—— **软删除：标记废弃，不物理删除**。
+ *
+ * 为什么必须软删：物理删除会让「云端已删除」与「本地从未拉到」在拉取结果里完全同形，
+ * 各端只能靠「本地有该 id、云端 id 集合里没有」反推删除 —— 一旦云端 id 列表不完整
+ * （分页中断 / RLS 静默过滤 / 表名映射异常），就会把大量真实数据当孤儿误删且不可逆。
+ * 软删后已废弃行仍留在云端（id 恒在集合内），deleted_at 成为唯一可信的删除信号。
+ * 与桌面端 Rust 侧 `supabase.rs::delete_row` 同协议。
+ *
+ * 返回 true = 该行已确认废弃（或云端本来就没有此行）。
+ * 兼容：云端尚未执行软删迁移（无 deleted_at 列，42703/PGRST204）时回退物理删除。
+ */
 async function cloudDeleteRow(en: string, id: string): Promise<boolean> {
-  const r = await minimalRest('DELETE', `/rest/v1/${en}?id=eq.${encodeURIComponent(id)}`)
-  if (!r.ok) throw httpStatusError('云端删除', r)
-  const { data: still } = await getSupabase().from(en).select('id').eq('id', id).maybeSingle()
-  return !still
+  const stamp = { deleted_at: new Date().toISOString(), deleted_by: 'web' }
+  const r = await minimalRest('PATCH', `/rest/v1/${en}?id=eq.${encodeURIComponent(id)}`, stamp)
+  if (!r.ok) {
+    if (/42703|PGRST204|deleted_at/.test(r.text)) {
+      // 云端未跑软删迁移：回退物理删除，保持可删除能力
+      console.warn(`[crud] 云端无 deleted_at 列（未执行软删迁移），回退物理删除 ${en}/${id}`)
+      const d = await minimalRest('DELETE', `/rest/v1/${en}?id=eq.${encodeURIComponent(id)}`)
+      if (!d.ok) throw httpStatusError('云端删除', d)
+    } else {
+      throw httpStatusError('云端软删除', r)
+    }
+  }
+  // 回读校验：行已不存在（被硬删）或 deleted_at 已写入 → 成功；
+  // 行仍在且 deleted_at 为空 = 被 RLS 静默过滤，如实报失败。
+  const { data: back, error: backErr } = await getSupabase()
+    .from(en)
+    .select('id,deleted_at')
+    .eq('id', id)
+    .maybeSingle()
+  if (backErr) {
+    // 无 deleted_at 列时只能靠「行是否还在」判断
+    const { data: plain } = await getSupabase().from(en).select('id').eq('id', id).maybeSingle()
+    return !plain
+  }
+  if (!back) return true
+  return String((back as Record<string, unknown>)['deleted_at'] ?? '').length > 0
 }
 
 /**
@@ -746,9 +779,26 @@ export async function webDelete(sheetName: string, id: string): Promise<boolean>
 export async function webDeleteWhere(sheetName: string, column: string, value: string): Promise<void> {
   const en = tableOf(sheetName)
   try {
-    // 最小头直连（按列删除）；shell 内 supabase-js 写请求不可用
-    const r = await minimalRest('DELETE', `/rest/v1/${en}?${column}=eq.${encodeURIComponent(value)}`)
-    if (!r.ok) throw httpStatusError('云端删除', r)
+    // 最小头直连（按列软删除）；shell 内 supabase-js 写请求不可用。
+    // 软删理由同 cloudDeleteRow：物理删除会让「云端已删」与「本地缺行」不可区分。
+    const stamp = { deleted_at: new Date().toISOString(), deleted_by: 'web' }
+    const r = await minimalRest(
+      'PATCH',
+      `/rest/v1/${en}?${column}=eq.${encodeURIComponent(value)}`,
+      stamp,
+    )
+    if (!r.ok) {
+      if (/42703|PGRST204|deleted_at/.test(r.text)) {
+        console.warn(`[crud] 云端无 deleted_at 列（未执行软删迁移），回退物理删除 ${en}.${column}`)
+        const d = await minimalRest(
+          'DELETE',
+          `/rest/v1/${en}?${column}=eq.${encodeURIComponent(value)}`,
+        )
+        if (!d.ok) throw httpStatusError('云端删除', d)
+      } else {
+        throw httpStatusError('云端软删除', r)
+      }
+    }
     await localWriteThrough(() => removeRowsWhere(sheetName, column, value), `deleteWhere ${sheetName}.${column}=${value}`)
   } catch (e) {
     if (!isTransientCloudError(e)) {

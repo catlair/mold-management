@@ -411,17 +411,66 @@ pub fn upsert_rows(
     Ok(())
 }
 
-/// 删除对账：删除本地存在但云端已无的 id 行（云端为真源）。
-/// protected 中的 id 跳过：本地有未上云的新改动（outbox pending），不能当孤儿删除。
-pub fn prune_absent_ids(
+/// 统计本地某表行数（同步一致性校验用：与云端有效行数比较，判断本地是否缺行）。
+pub fn count_rows(conn: &Connection, sheet_name: &str) -> Result<u64, String> {
+    let sql = format!("SELECT COUNT(*) FROM {}", sheet_table(sheet_name));
+    conn.query_row(&sql, [], |row| row.get::<_, i64>(0))
+        .map(|n| n.max(0) as u64)
+        .map_err(|e| format!("统计「{}」本地行数失败: {}", sheet_name, e))
+}
+
+/// 应用云端墓碑（tombstone）：删除本地这些主键的行（云端已标记废弃）。
+///
+/// 与旧的「id 对账」有本质区别：删除依据是**云端明确给出的 deleted_at 标记**，
+/// 而不是「云端 id 集合里没有这个 id」的推断。后者在云端 id 列表不完整时
+/// 会误删真实数据（历史事故），前者不会 —— 只有云端确实废弃过的行才会被删掉。
+/// `key_col` 为表主键列名（含 id 表为 "id"，无 id 的库存汇总表为各自业务主键列）。
+pub fn delete_rows_by_key(
     conn: &mut Connection,
+    sheet_name: &str,
+    key_col: &str,
+    keys: &[String],
+) -> Result<usize, String> {
+    if keys.is_empty() {
+        return Ok(0);
+    }
+    let sql = format!(
+        "DELETE FROM {} WHERE {} = ?1",
+        sheet_table(sheet_name),
+        column_name(key_col)
+    );
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启事务失败: {}", e))?;
+    let mut removed = 0usize;
+    for key in keys {
+        let affected = tx
+            .execute(&sql, params![key])
+            .map_err(|e| format!("删除「{}」墓碑行失败: {}", sheet_name, e))?;
+        removed += affected;
+    }
+    tx.commit()
+        .map_err(|e| format!("提交「{}」墓碑应用失败: {}", sheet_name, e))?;
+    Ok(removed)
+}
+
+/// 统计本地「云端 id 集合里没有」的行（**只报告，绝不删除**）。
+///
+/// 历史教训：这里曾是 prune_absent_ids —— 直接删掉这些行，依据是「云端没有该 id」。
+/// 但在云端软删落地之前，物理删除会让「云端已删」与「云端 id 列表不完整（分页中断 /
+/// RLS 静默过滤 / 表名映射异常）」完全同形，该函数因此会把大量真实数据当孤儿误删，
+/// 且不可逆。现在云端改为标记废弃（deleted_at），已删行的 id 恒在云端集合内，
+/// 「本地有、云端无」只可能是本地新增/待推送，**不构成删除依据**。
+/// 保留本函数仅用于向用户如实报告差异，返回 (数量, 前若干 id 样例)。
+pub fn report_absent_ids(
+    conn: &Connection,
     sheet_name: &str,
     cloud_ids: &HashSet<String>,
     protected: &HashSet<String>,
-) -> Result<usize, String> {
+) -> Result<(usize, Vec<String>), String> {
     let keys = column_keys(sheet_name);
     if !keys.contains(&"id") {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     }
     let local_ids: Vec<String> = {
         let sql = format!("SELECT {} FROM {}", column_name("id"), sheet_table(sheet_name));
@@ -437,19 +486,12 @@ pub fn prune_absent_ids(
         }
         out
     };
-    let missing: Vec<String> = local_ids
+    let absent: Vec<String> = local_ids
         .into_iter()
         .filter(|id| !cloud_ids.contains(id) && !protected.contains(id))
         .collect();
-    let tx = conn
-        .transaction()
-        .map_err(|e| format!("开启事务失败: {}", e))?;
-    for id in &missing {
-        delete_row(&tx, sheet_name, id)?;
-    }
-    tx.commit()
-        .map_err(|e| format!("提交「{}」删除对账失败: {}", sheet_name, e))?;
-    Ok(missing.len())
+    let sample = absent.iter().take(5).cloned().collect();
+    Ok((absent.len(), sample))
 }
 
 /// 整表替换（独立事务）。
@@ -879,9 +921,10 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    /// 回归：孤儿行只报告不删除（历史事故 —— 曾据此误删大量真实数据）。
     #[test]
-    fn prune_absent_ids_removes_only_missing_rows() {
-        let path = temp_db_path("prune");
+    fn report_absent_ids_reports_without_deleting() {
+        let path = temp_db_path("report_absent");
         let mut conn = connect(&path).unwrap();
         init_schema(&conn).unwrap();
         for id in ["LS0001", "LS0002", "LS0003"] {
@@ -890,16 +933,43 @@ mod tests {
             row.insert("name".to_string(), format!("N{}", id));
             insert_row(&conn, "螺丝规格表", &row).unwrap();
         }
-        // 云端只剩 LS0001、LS0003（LS0002 已删）
-        let cloud: HashSet<String> = ["LS0001", "LS0003"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let removed = prune_absent_ids(&mut conn, "螺丝规格表", &cloud, &Default::default()).unwrap();
-        assert_eq!(removed, 1);
+        // 云端 id 集合缺 LS0002（可能是云端已删，也可能是 id 列表不完整）
+        let cloud: HashSet<String> = ["LS0001", "LS0003"].iter().map(|s| s.to_string()).collect();
+        let (count, sample) =
+            report_absent_ids(&conn, "螺丝规格表", &cloud, &Default::default()).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(sample, vec!["LS0002".to_string()]);
+        // 关键：本地一行都不能少
+        let all = get_all(&conn, "螺丝规格表").unwrap();
+        assert_eq!(all.len(), 3);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 墓碑应用：只删除云端明确标记废弃的行。
+    #[test]
+    fn delete_rows_by_key_removes_only_given_keys() {
+        let path = temp_db_path("tombstone");
+        let mut conn = connect(&path).unwrap();
+        init_schema(&conn).unwrap();
+        for id in ["LS0001", "LS0002", "LS0003"] {
+            let mut row = HashMap::new();
+            row.insert("id".to_string(), id.to_string());
+            row.insert("name".to_string(), format!("N{}", id));
+            insert_row(&conn, "螺丝规格表", &row).unwrap();
+        }
+        let removed = delete_rows_by_key(
+            &mut conn,
+            "螺丝规格表",
+            "id",
+            &["LS0002".to_string(), "LS9999".to_string()],
+        )
+        .unwrap();
+        assert_eq!(removed, 1); // LS9999 本地不存在，不计入
         let all = get_all(&conn, "螺丝规格表").unwrap();
         assert_eq!(all.len(), 2);
         assert!(all.iter().all(|r| r.get("id").map(String::as_str) != Some("LS0002")));
+        assert_eq!(count_rows(&conn, "螺丝规格表").unwrap(), 2);
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

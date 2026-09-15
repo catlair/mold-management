@@ -939,7 +939,25 @@ async function handlePullSupabase() {
   supabasePulling.value = true
   try {
     const result = await supabaseApi.pull()
-    MessagePlugin.success(`已从云端拉取 ${result.total} 条记录到本地`)
+    // 如实报告本次同步的实际动作：补齐（本地曾缺行）、废弃清理（云端软删标记）、
+    // 未消除差异（只报告，不自动删本地数据）。此前只显示「拉取 N 条」，
+    // 掩盖了「本地只剩最近变动的几行」这类落后状态。
+    const notes = [`已从云端拉取 ${result.total} 条记录到本地`]
+    if (result.repaired?.length) notes.push(`${result.repaired.length} 张表本地缺行已全量补齐`)
+    if (result.buried) notes.push(`清理 ${result.buried} 条云端已废弃记录`)
+    MessagePlugin.success(notes.join('；'))
+    const localOnly = (result.drift ?? [])
+      .filter((d) => d.kind === 'localOnly')
+      .reduce((sum, d) => sum + (d.count ?? 0), 0)
+    const stillMissing = (result.drift ?? []).filter((d) => d.kind === 'missing')
+    if (localOnly > 0) {
+      MessagePlugin.warning(`有 ${localOnly} 条本地记录云端不存在（已保留未删除，可能是本地新增未同步）`)
+    }
+    if (stillMissing.length > 0) {
+      MessagePlugin.warning(
+        `${stillMissing.map((d) => d.sheet).join('、')} 补齐后仍少于云端，请人工核对云端数据`,
+      )
+    }
     supabaseTestResult.value = { success: true, screwCount: result.tables?.['螺丝规格表'] ?? 0 }
   } catch (error) {
     showDetailedError('拉取 Supabase 数据', error, '请确认云端已建表且连接正常。')
