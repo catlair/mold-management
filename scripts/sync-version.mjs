@@ -9,7 +9,7 @@
  *   4) 移动 Web 端  Vue 3 PWA（cy.thefish.icu） mobile-web/（--mode web）
  *
  * 权威源（唯一可手改的地方）：**根 package.json 的 `version` 字段**。
- * 其余 7 个定义点全部由本脚本派生写入，禁止手工编辑（否则再次漂移，2026-09-15 即因此
+ * 其余 9 个定义点全部由本脚本派生写入，禁止手工编辑（否则再次漂移，2026-09-15 即因此
  * 出现「PC 端 0.2.8 vs 移动端 0.2.42」的严重落后）。
  *
  * 用法：
@@ -37,6 +37,8 @@ const SSOT = 'package.json'
  *  - cargo   ：仅替换 `[package]` 段内的 version（绝不能碰 [dependencies] 里的 version）
  *  - tsconst ：替换 `export const FALLBACK_VERSION = '...'`
  *  - android ：Android 原生清单（tauri build 会覆写，此处提前对齐，便于版本自查）
+ *  - cargolock：Cargo.lock 中**本包自身**的 [[package]] 条目（锁文件里的依赖版本绝不动；
+ *              平时由 cargo 编译顺带刷新，但移动端长期不编译就会滞留旧号——纳入契约才能查出来）
  *  - optional：文件不存在时静默跳过（生成物，首次构建前可能没有）
  */
 const TARGETS = [
@@ -50,6 +52,20 @@ const TARGETS = [
     kind: 'android',
     file: 'mobile-web/src-tauri/gen/android/app/tauri.properties',
     label: '移动 App（Android 原生清单）',
+    optional: true,
+  },
+  {
+    kind: 'cargolock',
+    file: 'src-tauri/Cargo.lock',
+    pkg: 'mold-management',
+    label: '桌面端锁文件（Cargo.lock）',
+    optional: true,
+  },
+  {
+    kind: 'cargolock',
+    file: 'mobile-web/src-tauri/Cargo.lock',
+    pkg: 'mold-mobile',
+    label: '移动 App 锁文件（Cargo.lock）',
     optional: true,
   },
 ]
@@ -66,8 +82,8 @@ function androidVersionCode(v) {
  * 依 kind 在文件文本中定位并替换版本号，返回 { next, found }。
  * 全部采用文本级替换而非 JSON.parse→stringify，以保留原文件键序、缩进与空行。
  */
-function rewrite(kind, text, version) {
-  switch (kind) {
+function rewrite(target, text, version) {
+  switch (target.kind) {
     case 'json': {
       const re = /("version"\s*:\s*")([^"]*)(")/
       if (!re.test(text)) return { next: text, found: false }
@@ -97,26 +113,39 @@ function rewrite(kind, text, version) {
         found: true,
       }
     }
+    case 'cargolock': {
+      const re = cargolockRe(target.pkg)
+      if (!re.test(text)) return { next: text, found: false }
+      return { next: text.replace(re, `$1${version}$3`), found: true }
+    }
     default:
       return { next: text, found: false }
   }
 }
 
-function readVersion(file, kind) {
-  const text = readFileSync(join(ROOT, file), 'utf8')
-  if (kind === 'android') {
+/** 匹配 Cargo.lock 中本包自身的 [[package]] 条目（只认 name 精确相等的那一条） */
+function cargolockRe(pkg) {
+  return new RegExp(`(\\[\\[package\\]\\]\\r?\\nname = "${pkg}"\\r?\\nversion = ")([^"]*)(")`)
+}
+
+function readVersion(target, text) {
+  if (target.kind === 'android') {
     const m = /tauri\.android\.versionName=(\S*)/.exec(text)
     return m ? m[1] : null
   }
-  if (kind === 'cargo') {
+  if (target.kind === 'cargo') {
     const m = /^\[package\][^\n]*\n([\s\S]*?)(?=^\[|\Z)/m.exec(text)
     if (!m) return null
     const v = /^version\s*=\s*"([^"]*)"/m.exec(m[1])
     return v ? v[1] : null
   }
-  if (kind === 'tsconst') {
+  if (target.kind === 'tsconst') {
     const m = /export const FALLBACK_VERSION = '([^']*)'/.exec(text)
     return m ? m[1] : null
+  }
+  if (target.kind === 'cargolock') {
+    const m = cargolockRe(target.pkg).exec(text)
+    return m ? m[2] : null
   }
   const m = /"version"\s*:\s*"([^"]*)"/.exec(text)
   return m ? m[1] : null
@@ -137,7 +166,7 @@ if (setIdx >= 0 && (!newVersion || !SEMVER.test(newVersion))) {
 if (newVersion && !checkOnly) {
   const ssotPath = join(ROOT, SSOT)
   const text = readFileSync(ssotPath, 'utf8')
-  const { next, found } = rewrite('json', text, newVersion)
+  const { next, found } = rewrite({ kind: 'json' }, text, newVersion)
   if (!found) {
     console.error(`[version] 无法在 ${SSOT} 定位 version 字段`)
     process.exit(2)
@@ -146,7 +175,7 @@ if (newVersion && !checkOnly) {
   console.log(`[version] 权威源 ${SSOT} → ${newVersion}`)
 }
 
-const version = readVersion(SSOT, 'json')
+const version = readVersion({ kind: 'json' }, readFileSync(join(ROOT, SSOT), 'utf8'))
 if (!version) {
   console.error(`[version] 无法从 ${SSOT} 读取版本号`)
   process.exit(2)
@@ -173,7 +202,7 @@ for (const target of TARGETS) {
   }
 
   const text = readFileSync(abs, 'utf8')
-  const current = readVersion(target.file, target.kind)
+  const current = readVersion(target, text)
 
   if (current === version) continue
 
@@ -182,7 +211,7 @@ for (const target of TARGETS) {
     continue
   }
 
-  const { next, found } = rewrite(target.kind, text, version)
+  const { next, found } = rewrite(target, text, version)
   if (!found) {
     drifted.push(`${target.file} —— 无法定位版本字段（结构与脚本预期不符）`)
     continue
