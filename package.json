@@ -1,16 +1,23 @@
 {
   "name": "mold-management",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.2.43",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "dev:web": "vite --mode web",
     "build": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build",
+    "prebuild:app": "npm run version:check",
     "build:app": "npx tauri build",
+    "prebuild:web": "npm run version:check",
     "build:web": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build --mode web",
     "preview": "vite preview",
-    "tauri": "tauri dev"
+    "tauri": "tauri dev",
+    "version:sync": "node scripts/sync-version.mjs",
+    "version:check": "node scripts/sync-version.mjs --check",
+    "version:set": "node scripts/sync-version.mjs --set",
+    "verify:boxlabel-qr": "node scripts/verify-boxlabel-qr-sync.mjs",
+    "verify:boxlabel-qty": "node scripts/verify-boxlabel-qty-derive.mjs"
   },
   "dependencies": {
     "@mold/shared": "file:shared",

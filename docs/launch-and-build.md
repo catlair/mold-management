@@ -136,8 +136,25 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 
 ### 发版前清单
 
-1. 版本号同步：`src-tauri/tauri.conf.json` 的 `version`、`CHANGELOG.md`；移动端另同步
-   `mobile-web/package.json` 与 `mobile-web/src-tauri/tauri.conf.json`（见 docs/mobile-stack-2026-09-03.md）。
+1. **版本号统一（唯一权威源 = 根 `package.json` 的 `version`）**：
+
+   ```powershell
+   npm run version:set -- 0.2.44   # 设置新的四端统一版本号，并同步全部派生定义点
+   npm run version:sync            # 仅按根版本号重写派生点（幂等，不改号）
+   npm run version:check           # 仅校验；漂移即非零退出（已前置挂在 build:app / build:web）
+   ```
+
+   派生定义点共 7 个（**禁止手工编辑，改了会被下次同步覆盖 / 校验报错**）：
+   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src/utils/version.ts`（浏览器回退常量）、
+   `mobile-web/package.json`、`mobile-web/src-tauri/tauri.conf.json`、
+   `mobile-web/src-tauri/Cargo.toml`、`mobile-web/src-tauri/gen/android/app/tauri.properties`
+   （Android `versionName`/`versionCode`，`versionCode = minor*1000 + patch`）。
+
+   - 桌面 Web 端（pc.cy.thefish.icu）与移动 Web 端（cy.thefish.icu）的界面版本号分别来自
+     构建期注入的 `__APP_VERSION__`（根版本号）与 `mobile-web/package.json`，随上表自动生效。
+   - **热更 bundle 版本不参与统一**：`tauri-plugin-hot-update` 要求 bundle 版本**严格大于壳版本**，
+     故热更号必然高于统一版本号，由 `publish-pc-hot-update.ps1` / `publish-hot-update.ps1` 单独指定。
+   - 另需同步 `CHANGELOG.md`。
 2. `build_desktop.ps1` 现注入 5 个 SUPABASE 变量（publishable 优先、secret 兼容回退），确认 `.dev` 值为最新。
 3. 跑一遍第 2 节的编译验证 + 冒烟测试。
 4. 装出来的包首次启动：自动写内置 Supabase 配置并替换 config.json 里可能残留的旧 service key（日志 `[Supabase] 使用编译期内置配置`）。

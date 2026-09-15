@@ -23,6 +23,11 @@ function getGitHash(): string {
 const BUILD_TIME = JSON.stringify(new Date().toISOString())
 const GIT_HASH = JSON.stringify(getGitHash())
 
+// 四端统一版本号：权威源为**根 package.json 的 version**（scripts/sync-version.mjs 负责派生
+// 同步到 src-tauri / src/utils/version.ts / mobile-web 等 7 个定义点）。
+// 这里注入给桌面 Web 端（浏览器分支，无 Tauri getVersion 可用）显示真实版本，避免硬编码漂移。
+const APP_VERSION = JSON.stringify((require('./package.json') as { version: string }).version)
+
 // https://vite.dev/config/
 const sharedAlias = { resolve: { alias: { '@mold/shared': fileURLToPath(new URL('./shared/src', import.meta.url)) } } }
 
@@ -34,6 +39,7 @@ export default defineConfig({
   define: {
     __BUILD_TIME__: BUILD_TIME,
     __GIT_HASH__: GIT_HASH,
+    __APP_VERSION__: APP_VERSION,
   },
   // 强制绑定 IPv4 127.0.0.1：node 26 下 vite 默认解析 localhost 可能只绑 IPv6 [::1]，
   // 而 Tauri WebView2 访问 devUrl(http://localhost:5173) 走 IPv4 会被拒 → 无法加载 HTML。

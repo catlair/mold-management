@@ -1,7 +1,7 @@
 {
   "name": "mold-mobile-web",
   "private": true,
-  "version": "0.2.36",
+  "version": "0.2.43",
   "type": "module",
   "scripts": {
     "dev": "vite --mode web",
