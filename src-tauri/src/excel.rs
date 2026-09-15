@@ -245,70 +245,17 @@ fn normalize_value(val: String) -> String {
     val
 }
 
+// 归一化与业务唯一键已下沉 mold_core::dedup（与 Web WASM 共用同一份实现，2026-09-06）。
 fn normalize_text(value: &str) -> String {
-    value
-        .chars()
-        .flat_map(|ch| {
-            let normalized = match ch {
-                '\u{3000}' => ' ',
-                '、' => ',',
-                '\u{FF01}'..='\u{FF5E}' => char::from_u32(ch as u32 - 0xFEE0).unwrap_or(ch),
-                _ => ch,
-            };
-            normalized.to_lowercase()
-        })
-        .filter(|ch| !ch.is_whitespace())
-        .collect()
+    mold_core::dedup::normalize_text(value)
 }
 
 fn normalize_dimension(value: &str) -> String {
-    let mut normalized = normalize_text(value)
-        .replace('×', "x")
-        .replace('＊', "x")
-        .replace('*', "x")
-        .replace('φ', "");
-
-    for suffix in ["毫米", "mm"] {
-        if normalized.ends_with(suffix) {
-            normalized.truncate(normalized.len() - suffix.len());
-            break;
-        }
-    }
-
-    if let Ok(number) = normalized.parse::<f64>() {
-        if number.is_finite() {
-            return if number.fract() == 0.0 {
-                format!("{}", number as i64)
-            } else {
-                let formatted = format!("{:.12}", number);
-                formatted
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .to_string()
-            };
-        }
-    }
-
-    normalized
+    mold_core::dedup::normalize_dimension(value)
 }
 
 fn normalize_punch_name(value: &str) -> String {
-    let normalized = normalize_text(value);
-    let chars: Vec<char> = normalized.chars().collect();
-    let digit_count = chars.iter().take_while(|ch| ch.is_ascii_digit()).count();
-
-    if digit_count > 0 && digit_count < chars.len() {
-        let letter = chars[digit_count];
-        if matches!(letter, 'p' | 'b' | 't' | 'f' | 'x' | 'r') {
-            let suffix: String = chars[digit_count + 1..].iter().collect();
-            if suffix.is_empty() || suffix == "特" {
-                let number: String = chars[..digit_count].iter().collect();
-                return format!("jm{}m{}{}", letter, number, suffix);
-            }
-        }
-    }
-
-    normalized
+    mold_core::dedup::normalize_punch_name(value)
 }
 
 fn field<'a>(record: &'a HashMap<String, String>, key: &str) -> &'a str {
@@ -316,27 +263,8 @@ fn field<'a>(record: &'a HashMap<String, String>, key: &str) -> &'a str {
 }
 
 
-
 pub fn business_unique_key(sheet_name: &str, record: &HashMap<String, String>) -> Option<String> {
-    match sheet_name {
-        "冲头信息表" => Some(
-            [
-                normalize_punch_name(field(record, "name")),
-                normalize_dimension(field(record, "spec")),
-                normalize_text(field(record, "material")),
-            ]
-            .join("|"),
-        ),
-        "牙板信息表" => Some(
-            [
-                normalize_text(field(record, "name")),
-                normalize_text(field(record, "machineType")),
-                normalize_dimension(field(record, "wireDiameter")),
-            ]
-            .join("|"),
-        ),
-        _ => None,
-    }
+    mold_core::dedup::business_unique_key(sheet_name, record)
 }
 
 fn ensure_unique_record(

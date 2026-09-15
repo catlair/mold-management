@@ -27,8 +27,14 @@ function Get-DevValue($name) {
 }
 $supabaseUrl = Get-DevValue "SUPABASE_URL"
 $accessToken = Get-DevValue "SUPABASE_ACCESS_TOKEN"
-if (-not $supabaseUrl -or -not $accessToken) {
-    Write-Error ".dev 缺少 SUPABASE_URL 或 SUPABASE_ACCESS_TOKEN"
+$secretKey = Get-DevValue "SUPABASE_SECRET_KEY"
+if (-not $supabaseUrl) {
+    Write-Error ".dev 缺少 SUPABASE_URL"
+    exit 1
+}
+# 有新版 secret key 则无需 ACCESS_TOKEN（后者仅在回退 Management API 时使用）
+if (-not $secretKey -and -not $accessToken) {
+    Write-Error ".dev 缺少 SUPABASE_SECRET_KEY 与 SUPABASE_ACCESS_TOKEN（至少需其一）"
     exit 1
 }
 $ref = ($supabaseUrl -replace '^https://([^.]+)\.supabase\.co.*$', '$1')
@@ -56,31 +62,41 @@ if ($ApkPath -match "unsigned") {
 $objectName = "mold-management-tauri-arm64-$version.apk"
 Write-Output "[publish-mobile] 版本 $version，APK $ApkPath（$([math]::Round((Get-Item $ApkPath).Length / 1MB, 1)) MB）"
 
-# ---------- 获取 legacy service_role JWT（与 publish-update.ps1 同法） ----------
+# ---------- 解析 Storage 写入密钥（与 publish-pc-hot-update.ps1 同法） ----------
+# 首选新版 secret key（sb_secret_*）：直接作 Storage 凭据；次选 legacy service_role（Management API 换取）。
 # 注：本机 curl.exe 到 supabase 域名 TLS 握手失败（HTTP 000），统一用 Invoke-WebRequest/.NET 栈。
-$keys = Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$ref/api-keys" `
-    -Headers @{ Authorization = "Bearer $accessToken" } -TimeoutSec 30
-$svcKey = ($keys | Where-Object { $_.type -eq "legacy" -and $_.name -eq "service_role" }).api_key
+$svcKey = $secretKey
 if (-not $svcKey) {
-    Write-Error "未找到 legacy service_role key（Management API api-keys）"
-    exit 1
+    $keys = Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$ref/api-keys" `
+        -Headers @{ Authorization = "Bearer $accessToken" } -TimeoutSec 30
+    $svcKey = ($keys | Where-Object { $_.type -eq "legacy" -and $_.name -eq "service_role" }).api_key
+    if (-not $svcKey) {
+        Write-Error "未找到 legacy service_role key（Management API api-keys）"
+        exit 1
+    }
 }
 
 # ---------- 幂等创建公开桶（已存在则无操作；Management API 不可达仅警告不阻断） ----------
-try {
-    $sqlBody = (@{ query = "insert into storage.buckets (id, name, public) values ('mold-updates', 'mold-updates', true) on conflict (id) do nothing;" } | ConvertTo-Json -Compress)
-    Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$ref/database/query" -Method Post `
-        -Headers @{ Authorization = "Bearer $accessToken" } -ContentType "application/json" `
-        -Body $sqlBody -TimeoutSec 30 | Out-Null
-    Write-Output "[publish-mobile] bucket mold-updates 就绪"
-} catch {
-    Write-Warning "bucket 创建请求失败（桶已存在则无碍）：$($_.Exception.Message)"
+if ($accessToken) {
+    try {
+        $sqlBody = (@{ query = "insert into storage.buckets (id, name, public) values ('mold-updates', 'mold-updates', true) on conflict (id) do nothing;" } | ConvertTo-Json -Compress)
+        Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$ref/database/query" -Method Post `
+            -Headers @{ Authorization = "Bearer $accessToken" } -ContentType "application/json" `
+            -Body $sqlBody -TimeoutSec 30 | Out-Null
+        Write-Output "[publish-mobile] bucket mold-updates 就绪"
+    } catch {
+        Write-Warning "bucket 创建请求失败（桶已存在则无碍）：$($_.Exception.Message)"
+    }
+} else {
+    Write-Output "[publish-mobile] 无 ACCESS_TOKEN，跳过 bucket 幂等创建（桶已存在则无碍）"
 }
 
 # ---------- 上传 ----------
+# 新版 secret key 必须同时放进 apikey 与 Authorization 两个头，缺 apikey 会被网关判 403 Invalid Compact JWS。
 $headers = @{
-    Authorization  = "Bearer $svcKey"
-    "x-upsert"     = "true"
+    Authorization   = "Bearer $svcKey"
+    apikey          = $svcKey
+    "x-upsert"      = "true"
     "cache-control" = "max-age=31536000"
 }
 try {
@@ -106,6 +122,7 @@ try {
     $mResp = Invoke-WebRequest -Uri "$supabaseUrl/storage/v1/object/mold-updates/tauri-mobile.json" -Method Post `
         -Headers @{
             Authorization   = "Bearer $svcKey"
+            apikey          = $svcKey
             "x-upsert"      = "true"
             "cache-control" = "no-cache"
         } -ContentType "application/json" -InFile $manifestPath -UseBasicParsing -TimeoutSec 60

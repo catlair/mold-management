@@ -7,6 +7,129 @@
 
 ---
 
+## 2026-09-15（标签打印：包装数量随「包数 × 单包数量」推导）
+
+### 变更
+- **包装数量不再是独立手填字段**：每箱总数量 = 包数（内包装数量）× 单包数量（最小包装数量）。
+  标签上印的总数必须与实物装箱构成一致，否则标签总数与实际装箱对不上账
+  （原始症状：实物「4包×2500=10000」，标签/二维码里却是别的数）。
+- `src/views/BoxLabel.vue`：
+  - 新增 `expectedPackQty()` / `isPackQtyAuto()` / `applyExpectedPackQty()`；
+  - 新增联动 `watch`：改「包数」或「单包数量」→ 包装数量自动重算；
+  - **人工值不被静默覆盖**：人工改写包装数量后，该行不再跟随构成，UI 显示橙色告警
+    「与构成不符：X袋 × Y = Z PCS」并给出「按构成修正」一键回填
+    （程序只判断与提示，不强行覆盖人工判断）；
+  - 新建行 / 模板填充 / 历史 localStorage 数据统一按构成推导或校正
+    （校正行数会 `console.info` 记录，便于排查）。
+- UI：包装数量下方常驻公式行——一致时灰色「4袋 × 2500 = 10000 PCS（自动）」，不一致时橙色告警。
+
+### 验证
+- 新增 `scripts/verify-boxlabel-qty-derive.mjs`（`npm run verify:boxlabel-qty`）：headless 浏览器
+  + CDP 驱动真实页面，**解码二维码实际内容**做断言，15 项全过——改单包 2500→3000 ⇒ 12000；
+  改包数 4→6 ⇒ 18000；人工改 18500 ⇒ 告警且锁定不被覆盖；点「按构成修正」⇒ 21000 且告警消失；
+  全程标签文本与二维码内数量一致。
+- 反向验证（关键）：临时关闭联动后脚本 6 项断言 FAIL，精确复现「包装数量不随构成走」的旧行为，
+  证明该脚本确实抓得住这个问题。
+
+### 备注
+- `src-tauri/src/excel.rs::export_box_labels` 是另一条 Excel 标签导出通道（当前前端未接线），
+  其内嵌二维码同样使用 `pack_qty`；若将来启用，需在 Rust 侧同步补同一推导规则。
+
+---
+
+## 2026-09-15（标签打印：二维码与标签内容不同步修复）
+
+### 修复
+- **二维码内容不随标签更新**（用户实测：标签上「4包×2500=10000」，二维码里却还是旧数量）。
+  根因在 `src/views/BoxLabel.vue`：二维码缓存 `qrMap` 以**行对象引用**为键，配合
+  `generateQr` 开头的 `if (qrOf(row)) return` —— 行对象在编辑过程中引用恒定不变，
+  于是**每行二维码只在首次生成，之后改数量 / 品号 / 送货时间 / 公司编码都永远复用旧图**；
+  而标签文本走模板实时渲染，两边就此分叉。
+- 改为**内容寻址缓存**（key = `qrContent(row)` 字符串）：内容变 → 键变 → 缓存天然失效并重新生成；
+  内容相同的多行共享同一张图；改回原值可直接命中旧图（确定性可复现）。同时新增
+  `pruneQrCache()` 丢弃表单已不再引用的条目。
+
+### 验证（端到端，非仅静态检查）
+- 新增回归脚本 `scripts/verify-boxlabel-qr-sync.mjs`（`npm run verify:boxlabel-qr`）：
+  headless Chromium + CDP 驱动真实页面，改「包装数量」后用 jsQR **解码二维码实际内容**做断言。
+- 实测铁证：标签 10000PCS ↔ 二维码 `02001-711179-20260915-10000`；改为 10111 后
+  二维码内容同步为 `…-10111`；改回后精确回到原图。
+- **反向验证**：临时把缓存语义还原为「按行对象」后，脚本如预期报 FAIL，并精确复现用户症状
+  （标签 10111PCS、二维码仍是 `…-10000`）——证明该脚本确实能捕获此 bug，而非空跑。
+- 前端类型检查 `vue-tsc` RC 0。
+
+---
+
+## 2026-09-15（四端版本号统一：单一权威源 + 防漂移契约）
+
+**统一版本号：v0.2.43**（原状：桌面端 `0.2.8`、桌面 Web 端 `0.2.8`、移动 App `0.2.42` / Cargo `0.2.5`、
+移动 Web 端 `0.2.36` —— 契约「自 v0.1.7 起各端版本号一致」已实质失效）。
+
+### 修复
+- **PC 端版本号严重落后**：桌面端停留在 `0.2.8`（2026-09-05 发布），而移动端已推进到 `0.2.42`。
+  本次四端统一到 `0.2.43`，桌面端由此追平。
+
+### 机制（防止再次漂移）
+- 新增 `scripts/sync-version.mjs`：**根 `package.json` 的 `version` 为唯一权威源**，
+  一键派生写入 7 个定义点——桌面端 `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、
+  `src/utils/version.ts`（浏览器回退常量）；移动端 `mobile-web/package.json`、
+  `mobile-web/src-tauri/tauri.conf.json`、`mobile-web/src-tauri/Cargo.toml`、
+  Android `tauri.properties`（`versionName` + `versionCode`）。
+  支持 `--check`（漂移校验，非零退出）与 `--set`（改号）。Cargo 段锚定 `[package]`，不误伤依赖。
+- 新增 npm 命令 `version:sync` / `version:check` / `version:set`；
+  **`build:app`、`build:web` 前置自动执行 `version:check`，版本漂移则构建直接失败**——
+  把「人记得同步」换成「机器强制同步」。
+- 桌面 Web 端（pc.cy.thefish.icu）此前只能显示硬编码回退常量，现改为构建期注入
+  `__APP_VERSION__`（取自根 `package.json`），与其余三端同源。
+- 热更 bundle 版本明确**不参与四端统一**：`tauri-plugin-hot-update` 水位线要求
+  bundle 版本**严格大于壳版本**，故由 `publish-pc-hot-update.ps1` / `publish-hot-update.ps1`
+  单独指定，必然高于统一版本号。
+- 文档同步：`docs/launch-and-build.md`「发版前清单」、`docs/mobile-stack-2026-09-03.md` 改为
+  指向单一权威源，删除过时的「三处手工同步」表述。
+
+### 统一后各端动作（待执行）
+| 端 | 版本 | 需要的动作 |
+|---|---|---|
+| 桌面端（Tauri Windows） | 0.2.43 | 重新编译 + 打安装包（含软删除一致性修复） |
+| 桌面 Web 端（pc.cy.thefish.icu） | 0.2.43 | `scripts\deploy-web.ps1` |
+| 移动 App（Tauri Android） | 0.2.43 | 重打 APK + `publish-mobile-tauri.ps1` |
+| 移动 Web 端（cy.thefish.icu） | 0.2.43 | `scripts/deploy-mobile-web.ps1` |
+
+> 注：已发布的热更包（PC `0.2.9`、移动 `0.2.42`）低于新壳版本，对新版壳不再适用（会被水位线正常拒绝）；
+> 下次前端热更请使用 **>`0.2.43`** 的版本号。
+
+---
+
+## 2026-09-15（三端同步一致性：软删除 + 缺行自动补齐）
+
+> 事故与根因完整记录见 `docs/incident-desktop-data-loss-2026-09-15.md`；
+> 云端迁移脚本 `supabase/migrate_2026-09-15_soft_delete.sql`（幂等，可重复执行）。
+
+### 云端（Supabase，需人工执行一次迁移）
+- **删除改为「标记废弃」（软删除）**：31 张业务表补 `deleted_at` / `deleted_by`；
+  挂 `BEFORE DELETE` 触发器，任何客户端（含旧版本）发出的物理 DELETE 都被自动改写为
+  `UPDATE deleted_at = now()` 并取消删除。已废弃行的 id 恒在云端 id 集合内。
+
+### 桌面端（Rust，需重新编译）
+- **修复「同步成功 100+ 条、列表只剩最近几行」**：本地有效行数 < 云端有效行数时，
+  忽略增量水位对该表**强制全量补齐**（此前水位只前进、从不校验本地是否缺行，缺行永不回补）。
+- **根除误删路径**：删除依据从「云端 id 集合里没有该 id」的推断，改为云端明确给出的
+  `deleted_at` 墓碑；`prune_absent_ids`（会删）改为 `report_absent_ids`（只报告不删除）。
+  此前云端 id 列表一旦不完整（分页中断 / RLS 静默过滤 / 表名映射异常）就会把大量真实数据
+  当孤儿误删且不可逆。
+- `delete_row` 改软删除（云端未迁移时自动回退物理删并告警）；
+  新增 `count_table` / `count_rows` / `delete_rows_by_key`；同步结果新增 `repaired` / `buried` / `drift`。
+
+### Web 端 / PWA（`shared/src/api`）
+- `cloudDeleteRow` / `webDeleteWhere` 改软删除；`pullTable` 按墓碑删除本地行、
+  停用推断式 id 对账、新增「本地缺行强制全量补齐」守卫；同步消息如实报告补齐张数。
+
+### 可见性
+- 桌面端「数据备份」拉取提示与启动同步提示，如实显示「补齐 M 张表 / 清理 K 条已废弃记录」，
+  以及「本地有 N 条记录云端不存在（已保留未删除）」这类差异（**绝不自动删除本地数据**）。
+
+---
+
 ## v0.2.16→v0.2.33（2026-09-05~09-06，移动端写入链路事故与根治）
 
 > 同一写入事故链（App 提示成功但云端未变/被同步回滚）的完整记录见
