@@ -18,6 +18,7 @@
     "version:set": "node scripts/sync-version.mjs --set",
     "verify:boxlabel-qr": "node scripts/verify-boxlabel-qr-sync.mjs",
     "verify:boxlabel-qty": "node scripts/verify-boxlabel-qty-derive.mjs",
+    "verify:clear-field": "node scripts/verify-clear-field-fix.mjs",
     "prune:storage": "node scripts/prune-supabase-storage.mjs",
     "prune:storage:dry": "node scripts/prune-supabase-storage.mjs --dry-run"
   },

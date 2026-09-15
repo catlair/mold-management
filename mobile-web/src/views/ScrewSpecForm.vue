@@ -279,13 +279,13 @@ onMounted(loadData)
       </AppField>
 
       <AppField label="螺丝头型">
-        <t-select v-model="form.headType" size="large" filterable creatable placeholder="选择历史头型或输入新头型">
+        <t-select v-model="form.headType" size="large" filterable creatable clearable placeholder="选择历史头型或输入新头型">
           <t-option v-for="o in headTypeOptions" :key="o" :label="o" :value="o" />
         </t-select>
       </AppField>
 
       <AppField label="牙型">
-        <t-select v-model="form.threadType" size="large" filterable creatable placeholder="选择历史牙型或输入新牙型">
+        <t-select v-model="form.threadType" size="large" filterable creatable clearable placeholder="选择历史牙型或输入新牙型">
           <t-option v-for="o in threadTypeOptions" :key="o" :label="o" :value="o" />
         </t-select>
       </AppField>
@@ -311,19 +311,19 @@ onMounted(loadData)
       </AppField>
 
       <AppField label="线材">
-        <t-select v-model="form.wireMaterial" size="large" filterable creatable placeholder="选择历史线材或输入新线材">
+        <t-select v-model="form.wireMaterial" size="large" filterable creatable clearable placeholder="选择历史线材或输入新线材">
           <t-option v-for="o in wireMaterialOptions" :key="o" :label="o" :value="o" />
         </t-select>
       </AppField>
 
       <AppField label="电镀">
-        <t-select v-model="form.plating" size="large" filterable creatable placeholder="选择常用电镀或输入新值">
+        <t-select v-model="form.plating" size="large" filterable creatable clearable placeholder="选择常用电镀或输入新值">
           <t-option v-for="o in platingOptions" :key="o" :label="o" :value="o" />
         </t-select>
       </AppField>
 
       <AppField label="客户名">
-        <t-select v-model="form.customer" size="large" filterable creatable placeholder="选择历史客户或输入新客户">
+        <t-select v-model="form.customer" size="large" filterable creatable clearable placeholder="选择历史客户或输入新客户">
           <t-option v-for="o in customerOptions" :key="o" :label="o" :value="o" />
         </t-select>
       </AppField>

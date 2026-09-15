@@ -7,6 +7,33 @@
 
 ---
 
+## 2026-09-15（修：清空字段保存后仍保留旧值 —— 客户名清不掉）
+
+### 修复
+- **根因（桌面端与移动端同一处）**：TDesign 单选 Select 点「清除」后 `v-model` 变成 **`undefined`**
+  （不是空串），见 `tdesign-vue-next/es/select/select.mjs` 的 `onClear`：
+  `setInnerValue(props2.multiple ? [] : void 0, ...)`。而 **JSON 序列化会整键丢弃值为 `undefined` 的键**，
+  于是保存时后端收到的数据里**根本没有这一列**，后端只按「收到哪些列」更新 → 该字段保持旧值。
+  桌面端走 `invoke('update_record')`、移动/Web 端走 PostgREST `PATCH`，序列化行为一致，故**两端同时中招**。
+- 桌面端 `src/api/index.ts`：新增 `normalizeWriteData`，`add` / `update` 提交前把 `undefined`/`null`
+  归一为空串 —— **一处覆盖所有页面**（螺丝规格 / 冲头 / 牙板 …）。
+- Web/移动端 `shared/src/api/crud.ts`：新增 `normalizeWritePayload`，`webAdd` / `webUpdate` 同口径归一；
+  `webUpdate` 的业务唯一键查重也改用归一值（原先 `undefined` 会盖掉已有值，可能误判重复）。
+- 移动端 `mobile-web/src/views/ScrewSpecForm.vue`：头型 / 牙型 / 线材 / 电镀 / 客户 5 个历史值下拉
+  **补上 `clearable`** —— 此前**根本没有清除入口**，这才是「压根不能清空」的直接原因
+  （桌面端同 5 个字段本就带 `clearable`，只受上面的序列化问题影响）。
+- 新增 `scripts/verify-clear-field-fix.mjs`（`npm run verify:clear-field`）：复现根因（证明 `undefined` 丢键）
+  + 从源码提取归一函数**真实求值**（非副本）+ 静态核对两端写入口与 `clearable`，共 **28 项断言**。
+
+### 说明
+- 清空与「未选择」的语义边界不变：归一为空串表达「该字段留空」；主表 `punch`/`die` 的
+  「无 = 不需要 / 空 = 未选择」规则未受影响。
+- 顺带修复 PC Web 部署卡顿：`scripts/deploy-web.ps1` 原先直接 `npx wrangler`，而根项目未声明该依赖，
+  npx 会去 registry 现场下载（实测本机网络下阻塞 **35 分钟**）；现改为优先复用本地已安装的 wrangler
+  （根 → `mobile-web/node_modules`），找不到才回退 npx。
+
+---
+
 ## 2026-09-15（Supabase 存储回收：发布桶堆积 505MB → 58MB）
 
 ### 修复

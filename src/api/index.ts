@@ -157,6 +157,22 @@ function createWebApi(sheetName: string) {
   }
 }
 
+/**
+ * 写入口归一：TDesign 单选 Select 点「清除」后 v-model 会变成 undefined
+ * （tdesign-vue-next select 的 onClear 执行 setInnerValue(void 0)），
+ * 而 JSON 序列化会直接丢弃值为 undefined 的键 —— 后端只按「收到哪些列」更新，
+ * 于是被清空的字段保存后仍是旧值（典型现象：清空客户名保存后客户还在）。
+ * 统一把 undefined/null 归一为空串；Rust 侧本就把 Null 转空串，口径一致。
+ */
+function normalizeWriteData(data: any): any {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data
+  const out: Record<string, any> = {}
+  for (const [key, value] of Object.entries(data)) {
+    out[key] = value === undefined || value === null ? '' : value
+  }
+  return out
+}
+
 export function createApi(sheetName: string) {
   if (!isTauri()) {
     return createWebApi(sheetName)
@@ -165,7 +181,8 @@ export function createApi(sheetName: string) {
     getAll: () => invoke<any[]>('get_all_records', { sheetName }),
     getById: (id: string) => invoke<any>('get_record', { sheetName, id }),
     add: async (data: any) => {
-      const created = await invoke<any>('add_record', { sheetName, item: data })
+      const payload = normalizeWriteData(data)
+      const created = await invoke<any>('add_record', { sheetName, item: payload })
       const name = (created && (created.name || created.id)) || ''
       const recordId = (created && (created.id ?? '')) || ''
       // 写入操作日志（Tauri 模式此前漏写，导致日志页为空）
@@ -178,6 +195,8 @@ export function createApi(sheetName: string) {
       return created
     },
     update: async (id: string, data: any) => {
+      // 清空的字段必须以空串提交，否则 undefined 键被 JSON 序列化丢掉、该列不更新
+      const payload = normalizeWriteData(data)
       // 更新前先读取旧值，用于生成「字段: 旧→新」的变更摘要
       let before: any = null
       try {
@@ -185,9 +204,9 @@ export function createApi(sheetName: string) {
       } catch {
         before = null
       }
-      const updated = await invoke<any>('update_record', { sheetName, id, data })
+      const updated = await invoke<any>('update_record', { sheetName, id, data: payload })
       const curName = (before && (before.name || id)) || id
-      const changes = Object.entries(data)
+      const changes = Object.entries(payload)
         .filter(([k, v]) => k !== 'id' && String((before && before[k]) ?? '') !== String(v ?? ''))
         .map(([k, v]) => `${k}: ${String((before && before[k]) ?? '') || '空'}→${String(v ?? '') || '空'}`)
       const summary = `修改 ${sheetName}：${curName}${changes.length ? `（${changes.join('；')}）` : ''}`

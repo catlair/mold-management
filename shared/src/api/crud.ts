@@ -413,6 +413,18 @@ export async function webGetById(sheetName: string, id: string): Promise<any | n
   return rows.find((r) => r && String(r.id) === String(id)) ?? null
 }
 
+/**
+ * 写入口归一：TDesign 单选 Select 点「清除」后 v-model 变成 undefined
+ * （tdesign select 的 onClear 执行 setInnerValue(void 0)），JSON 序列化会丢掉 undefined 键，
+ * 导致 PATCH/INSERT 不含该列、清空对该字段无效（典型现象：清空客户名保存后客户还在）。
+ * 统一归一为空串，与 normalizeRow、桌面端 normalizeWriteData 三者口径一致。
+ */
+function normalizeWritePayload(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(row)) out[k] = v === undefined || v === null ? '' : v
+  return out
+}
+
 function normalizeRow(row: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(row)) {
@@ -575,7 +587,7 @@ async function hasSession(): Promise<boolean> {
  */
 export async function webAdd(sheetName: string, item: Record<string, unknown>): Promise<any> {
   const en = tableOf(sheetName)
-  const payload: Record<string, unknown> = { ...item }
+  const payload: Record<string, unknown> = normalizeWritePayload(item)
   let offline = false
   // 未登录（先不登录浏览模式）：云端写必被 RLS 拒绝（401），等同离线——本地落库+入队，登录后补推
   if (!(await hasSession())) offline = true
@@ -650,10 +662,12 @@ export async function webAdd(sheetName: string, item: Record<string, unknown>): 
  */
 export async function webUpdate(sheetName: string, id: string, data: Record<string, unknown>): Promise<any> {
   const en = tableOf(sheetName)
-  const payload: Record<string, unknown> = { ...data, id, updated_at: new Date().toISOString() }
+  // 清空的字段须以空串提交：undefined 键在 JSON 序列化时被丢弃 → PATCH 不含该列 → 清空无效
+  const clean = normalizeWritePayload(data)
+  const payload: Record<string, unknown> = { ...clean, id, updated_at: new Date().toISOString() }
   // 业务唯一键查重（与桌面端同口径）：以「现有行 + 本次编辑字段」合并后比对，排除自身 id
   const existing = await webGetById(sheetName, id)
-  if (existing) await ensureUniqueRecord(sheetName, { ...existing, ...data }, id)
+  if (existing) await ensureUniqueRecord(sheetName, { ...existing, ...clean }, id)
   // 未登录（先不登录浏览模式）：云端写必被 RLS 拒绝（401），等同离线——本地落库+入队，登录后补推
   if (!(await hasSession())) {
     const row = normalizeRow(payload)
