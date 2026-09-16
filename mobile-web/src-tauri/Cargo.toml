@@ -1,6 +1,6 @@
 [package]
 name = "mold-mobile"
-version = "0.2.43"
+version = "0.2.44"
 description = "模具管理移动端 App（Tauri 2 Android/iOS 壳，UI 复用 mobile-web）"
 authors = ["you"]
 edition = "2021"
