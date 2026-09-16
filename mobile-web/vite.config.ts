@@ -15,11 +15,13 @@ const wasmPlugin = require('vite-plugin-wasm') as unknown as () => unknown
 const pkg = require('./package.json') as { version: string }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   // Tauri 移动壳构建（npm run build:tauri → vite build --mode tauri）：
   // 产物由 Tauri 打进二进制（tauri:// 自定义协议自带缓存），Service Worker 无意义
   // 且在自定义协议下注册会异常，故禁用 PWA 插件；Web PWA 模式（--mode web）不受影响。
   const isTauri = mode === 'tauri'
+  // 是否构建阶段（vite build）——cloudflare 插件仅在 dev 启用，见 plugins 说明。
+  const isBuild = command === 'build'
   // Tauri 模式复用 .env.web 的云端配置（Supabase URL/key 等）：不建 .env.tauri 双份文件，
   // 通过 define 静态替换 import.meta.env.VITE_*，与 --mode web 的 env 注入语义一致。
   const webEnv = isTauri ? loadEnv('web', process.cwd(), 'VITE_') : {}
@@ -72,7 +74,13 @@ export default defineConfig(({ mode }) => {
               },
             }),
           ]),
-      cloudflare()
+      // cloudflare 插件只在 dev（vite serve）启用：dev 时它把 Worker 路由跑在本地 wrangler 环境里。
+      // build 阶段必须禁用——本机实测 `npm run build` / `npm run build:tauri`（经 npm 转发 stdio）
+      // 会卡死在「✓ 7744 modules transformed.」之后不再前进（进程 CPU 零增长、无 cargo 进程），
+      // 而同一条 vite 命令直调（node_modules/.bin/vite build --mode tauri）11s 正常完成；
+      // PC 端构建无此插件，从未出现该现象，故判定为该插件与 npm 包装/代理环境的交互挂起。
+      // 部署链路不依赖它：Worker 配置走 worker/wrangler.toml 的 assets.directory=../dist。
+      ...(isBuild ? [] : [cloudflare()])
     ],
     server: {
       // 移动端 Web 独立端口，与 PC dev(5174) 区分；强制 IPv4 避免 node 高版本只绑 IPv6

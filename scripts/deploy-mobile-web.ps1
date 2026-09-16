@@ -25,7 +25,11 @@ if (-not (Test-Path $mobileWeb)) {
 # 1. 构建 mobile-web（vite --mode web 读取 .env.web 注入 Supabase URL + publishable key）
 Write-Output "[deploy-mobile-web] 构建 mobile-web（注入 .env.web 中的 Supabase env）..."
 Set-Location $mobileWeb
-npm run build
+# 必须显式用 npm.cmd：PATH 里的 npm 会命中 npm 自带的 npm.ps1，当前执行策略禁止运行脚本时
+# 会静默失败或长时间无输出（实测表现为构建假死）。
+$npmCmd = (Get-Command npm.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $npmCmd) { $npmCmd = "npm.cmd" }
+& $npmCmd run build
 if ($LASTEXITCODE -ne 0) { Write-Error "build 失败"; exit 1 }
 
 $distDir = Join-Path $mobileWeb "dist"
@@ -36,7 +40,15 @@ Write-Output "[deploy-mobile-web] 部署 Worker（cymy-lsgl → cy.thefish.icu�
 Set-Location $workerDir
 # 必须显式 --config 指定 worker/wrangler.toml：本目录位于 mobile-web 之下，
 # 若让 wrangler 自动向上查找配置会命中 mobile-web/wrangler.jsonc（mold-mobile-web 项目）导致发错 worker
-npx wrangler deploy --config wrangler.toml
+# 优先复用本地已装 wrangler：裸 npx 在依赖未声明时会走 registry 现场下载（实测曾阻塞数十分钟）。
+$wranglerCmd = Join-Path $mobileWeb "node_modules\.bin\wrangler.cmd"
+if (Test-Path $wranglerCmd) {
+  Write-Output "[deploy-mobile-web] 使用本地 wrangler：$wranglerCmd"
+  & $wranglerCmd deploy --config wrangler.toml
+} else {
+  Write-Warning "[deploy-mobile-web] 未找到本地 wrangler，回退 npx（需联网下载，可能较慢）"
+  npx wrangler deploy --config wrangler.toml
+}
 if ($LASTEXITCODE -ne 0) {
   Write-Error "wrangler deploy 失败（请先 npx wrangler login）"
   exit 1

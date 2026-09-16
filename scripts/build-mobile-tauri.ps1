@@ -27,6 +27,13 @@ $root = Split-Path -Parent $PSScriptRoot
 $tauriDir = Join-Path $root "mobile-web\src-tauri"
 $androidDir = Join-Path $tauriDir "gen\android"
 
+# ---------- npx shim 解析 ----------
+# 必须显式用 npx.cmd：PATH 里的 npx 会命中 npm 自带的 npx.ps1，而当前执行策略
+# （Restricted / RemoteSigned）禁止运行脚本 → 静默失败或长时间无输出（假死）。
+$npx = (Get-Command npx.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $npx) { $npx = "npx.cmd" }
+Write-Output "[build-mobile] npx = $npx"
+
 # ---------- 读取签名配置 ----------
 $signPropsPath = Join-Path $tauriDir "android-signing.properties"
 $keystorePath = Join-Path $tauriDir "mold-mobile.keystore"
@@ -79,9 +86,9 @@ if ($gradleSrc -notmatch "keystoreProperties") {
 Push-Location (Join-Path $root "mobile-web")
 try {
     if ($Debug) {
-        npx tauri android build --apk --target $Target --debug
+        & $npx tauri android build --apk --target $Target --debug
     } else {
-        npx tauri android build --apk --target $Target
+        & $npx tauri android build --apk --target $Target
     }
     if ($LASTEXITCODE -ne 0) { Write-Error "tauri android build 失败（exit $LASTEXITCODE）" }
 } finally {
