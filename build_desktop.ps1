@@ -53,4 +53,20 @@ if (Test-Path $updaterKey) {
 }
 
 Set-Location $PSScriptRoot
+
+# 2026-09-16 修：PowerShell 5.1 会把**原生命令写到 stderr 的任何输出**记录成
+# NativeCommandError（tauri CLI 启动时就会打一行 Info/Warning 到 stderr，例如
+# "Info Looking up installed tauri packages to check mismatched versions..."）。
+# 与本脚本开头的 $ErrorActionPreference = "Stop" 叠加后，脚本会在 tauri build 刚启动时
+# 就被中断并返回退出码 1 —— 而真正的 tauri/cargo 子进程仍在后台正常构建，
+# 安装包与签名其实都产出了。现象就是「产物齐全但构建报 failed」，且日志里
+# npx tauri build 之后一行输出都没有（脚本已经死了，后面的输出自然写不进来）。
+# 处理：调用构建命令期间放宽错误策略，并以真实退出码为准。
+$ErrorActionPreference = 'Continue'
 npm run build:app
+$buildExit = $LASTEXITCODE
+if ($buildExit -ne 0) {
+    Write-Error "[build] tauri build 退出码 $buildExit（若安装包已生成，见上方 stderr 是否为 PowerShell 误报）"
+    exit $buildExit
+}
+Write-Output "[build] 完成。安装包见 src-tauri\target\release\bundle\nsis"
