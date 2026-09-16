@@ -333,6 +333,20 @@ pub(crate) async fn save_box_label_preset(preset: Value) -> Result<Value, String
     .map_err(|e| format!("保存包装箱模板失败: {}", e))?
 }
 
+/// 删除包装箱标签产品模板（云端 box_label_preset，按 id）。
+#[tauri::command]
+pub(crate) async fn delete_box_label_preset(id: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(client) = crate::supabase::global() else {
+            return Err("云端未配置".to_string());
+        };
+        client.delete_box_label_preset(&id)?;
+        Ok(serde_json::Value::Bool(true))
+    })
+    .await
+    .map_err(|e| format!("删除包装箱模板失败: {}", e))?
+}
+
 #[tauri::command]
 pub(crate) async fn read_screw_attachment(
     state: State<'_, AppState>,

@@ -7,6 +7,54 @@
 
 ---
 
+## 2026-09-16（修：标签打印「保存云端后刷新就没了」+ 补云端模板删除）
+
+### 修复
+- **根因（一行 URL 参数写错列名）**：读 `box_label_preset` 用的是
+  `order=createdAt.asc`，而本表的时间列实际叫 **`created_at`**（snake_case）——
+  见 `supabase/migrate_2026-09-04_box_label_preset.sql`。PostgREST 直接返回
+  **HTTP 400**：`column box_label_preset.createdAt does not exist`。
+  于是**模板列表从来没成功读到过云端**；前端 `catch {}` 里又什么都不做（静默回退内置 JSON，
+  内置 JSON 只有 1 条），观感就是「保存云端 → 刷新 → 没了」。
+  实测确认：保存本身是成功的（云端确有 3 条模板），纯粹是**读**不出来。
+  - 易混淆点：`agent_chat_messages` 的时间列**确实**叫 `"createdAt"`（带引号 camelCase）。
+    两张表不同名，切勿照抄。
+- `src-tauri/src/supabase.rs`：`fetch_box_label_presets` 改按 `created_at` 排序；
+  同时把客户端从 `quick`（总超时 3s）换成常规 `client`（8s）——这是进页面的关键数据，
+  宁可多等也不要静默失败退回旧模板。
+- `src/views/BoxLabel.vue`：Web 分支 `.order('createdAt')` → `.order('created_at')`。
+
+### 新增
+- **云端模板删除**（此前只能增不能删）：
+  - `supabase.rs` 新增 `delete_box_label_preset(id)`；用 `Prefer: return=representation`
+    取回被删行，**删除 0 行时报错而不是报成功**（RLS 的 DELETE 策略不匹配时 PostgREST 会
+    静默返回 204/空数组，只看状态码会把「没删掉」误报成成功）。
+  - `records.rs` 新增同名 Tauri 命令，`lib.rs` 已注册。
+  - 模板对话框每项右侧加删除按钮（仅云端行显示）+ 二次确认；内置兜底模板无 `id`，不提供删除入口。
+  - `Preset` 增加 `id`；`loadPresets` 映射 `id`；保存后从云端重取一次补齐 `id`。
+
+### 变更
+- 模板对话框：加载失败时显示 warning 告警（含失败原因），并加「刷新」按钮；
+  不再静默吞异常（本次事故被藏了 10 天，就是因为 catch 里空着）。
+- 读到**空数组**时以云端为准（原实现把空数组也当作失败而保留内置兜底，
+  会导致删光模板后内置模板又冒出来）。
+- 历史行缺 QAD 编码的回填，只在**内置模板库中同品号**范围内进行；
+  原实现会借用任意品号的 QAD 编码（写错标签），已移除该兜底。
+
+### 兼容（已执行）
+- `supabase/migrate_2026-09-16_box_label_preset_createdat_compat.sql`：
+  给该表加只读生成列 `"createdAt"`（= `created_at`），并 `notify pgrst, 'reload schema'`。
+  **目的**：让已经发出去、无法立即升级的旧客户端（桌面 0.2.43）无需重装就能马上读到云端模板。
+  新代码不再使用该列，**全量升级后可 `drop column`**。
+- 新增 `scripts/verify-boxlabel-preset-cloud.mjs`（`npm run verify:boxlabel-preset`）：
+  源码不变量 + **真实云端存/读/删闭环**（临时行自动清理），25 项断言全通过。
+
+### 待办
+- 桌面端**需重新编译**才能获得删除按钮（新增了 Rust 命令）；兼容列已让读取即时恢复。
+  按约定不代跑编译，等指令。
+
+---
+
 ## 2026-09-15（修：清空字段保存后仍保留旧值 —— 客户名清不掉）
 
 ### 修复

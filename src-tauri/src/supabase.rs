@@ -1296,19 +1296,25 @@ impl SupabaseClient {
     }
 
     /// 读取包装箱标签产品模板（box_label_preset，含 QAD 编码与打印类型）。
-    /// 模板为非敏感产品信息，量小且低频——用 quick 客户端（短超时），失败由前端回退内置模板。
+    ///
+    /// 注意：本表的时间列是 **snake_case** 的 `created_at` / `updated_at`，
+    /// 与 `agent_chat_messages` 的 `"createdAt"` 不同名。曾误写 `order=createdAt.asc`，
+    /// PostgREST 直接 400（column box_label_preset.createdAt does not exist），
+    /// 前端又静默回退内置模板，表现为「保存云端后一刷新就没了」。
+    /// 用常规客户端（总超时 8s）而非 quick（3s）：这是进页面的关键数据，
+    /// 宁可多等也别静默失败退回旧模板。
     pub fn fetch_box_label_presets(&self) -> Result<Vec<Value>, String> {
         let cfg = self.cfg();
         if !cfg.is_configured() {
             return Err("Supabase 未配置".to_string());
         }
         let url = format!(
-            "{}?select=*&order=createdAt.asc",
+            "{}?select=*&order=created_at.asc",
             self.endpoint("box_label_preset")
         );
         let resp = self
             .inner
-            .quick
+            .client
             .get(url)
             .headers(self.headers())
             .send()
@@ -1394,6 +1400,48 @@ impl SupabaseClient {
             let status = resp.status();
             let text = resp.text().unwrap_or_default();
             return Err(format!("保存包装箱模板失败: HTTP {} {}", status, text));
+        }
+        Ok(())
+    }
+
+    /// 删除包装箱标签产品模板（云端 box_label_preset，按 id 精确删除）。
+    ///
+    /// 用 `Prefer: return=representation` 拿回被删行：RLS 的 delete 策略不匹配时
+    /// PostgREST 会静默返回 204（0 行），只看状态码会把「没删掉」误报成成功。
+    pub fn delete_box_label_preset(&self, id: &str) -> Result<(), String> {
+        let cfg = self.cfg();
+        if !cfg.is_configured() {
+            return Err("Supabase 未配置".to_string());
+        }
+        let id = id.trim();
+        if id.is_empty() {
+            return Err("模板 id 为空，无法删除".to_string());
+        }
+        let url = format!(
+            "{}?id=eq.{}",
+            self.endpoint("box_label_preset"),
+            url_encode(id)
+        );
+        let mut headers = self.headers();
+        headers.insert(
+            reqwest::header::HeaderName::from_static("prefer"),
+            reqwest::header::HeaderValue::from_static("return=representation"),
+        );
+        let resp = self
+            .inner
+            .client
+            .delete(url)
+            .headers(headers)
+            .send()
+            .map_err(|e| format!("删除包装箱模板失败: {}", e))?;
+        if !self.ok(&resp) {
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            return Err(format!("删除包装箱模板失败: HTTP {} {}", status, text));
+        }
+        let rows: Vec<Value> = resp.json().unwrap_or_default();
+        if rows.is_empty() {
+            return Err("云端未删除任何记录（模板可能已不存在，或当前账号无删除权限）".to_string());
         }
         Ok(())
     }
