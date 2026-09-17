@@ -18,11 +18,20 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
+# 2026-09-17 修：PowerShell 5.1 会把**原生命令写到 stderr 的任何输出**记成 NativeCommandError
+# （npm / wrangler 都会在正常工作时往 stderr 打进度与警告）。与本脚本开头的
+# $ErrorActionPreference = "Stop" 叠加后，脚本会在第一条原生命令刚开始输出时就被判失败中断 ——
+# 现象是 **exit 1、日志停在 vite 的 chunk 列表，后面「部署到 Cloudflare Pages」一行都没有**，
+# 而构建其实已经完成、部署压根没跑（被误当成"部署成功/失败"过）。
+# 处理：调用原生命令期间放宽错误策略，成败一律以 $LASTEXITCODE 为准（同 build_desktop.ps1）。
+$ErrorActionPreference = "Continue"
+
 # 1. 构建（注入 .env.web 中的 Supabase URL + publishable key）
 Write-Output "[deploy-web] 构建 PC Web（mode=web，注入 Supabase env）..."
 Set-Location $root
 npm run build:web
-if ($LASTEXITCODE -ne 0) { Write-Error "build:web 失败"; exit 1 }
+$buildExit = $LASTEXITCODE
+if ($buildExit -ne 0) { Write-Error "build:web 失败（退出码 $buildExit）"; exit $buildExit }
 
 # 2. 部署到 CF Pages（项目名 mold-pc-web）
 $distDir = Join-Path $root "dist"
@@ -39,12 +48,21 @@ if (-not (Test-Path $wranglerCmd)) {
 }
 if (Test-Path $wranglerCmd) {
   Write-Output "[deploy-web] 使用本地 wrangler：$wranglerCmd"
-  & $wranglerCmd pages deploy $distDir --project-name mold-pc-web --branch main --commit-dirty=true
+  # 合并 stderr 进 stdout：wrangler 正常工作时也往 stderr 打进度，直接调用会在日志里留下
+  # 一条无上下文的 PowerShell 错误横幅（Continue 模式下不中断，但容易误读成失败）。
+  & $wranglerCmd pages deploy $distDir --project-name mold-pc-web --branch main --commit-dirty=true 2>&1 |
+    ForEach-Object { "$_" }
 } else {
   Write-Warning "[deploy-web] 未找到本地 wrangler，回退 npx（需联网下载，可能较慢）"
-  npx wrangler pages deploy $distDir --project-name mold-pc-web --branch main --commit-dirty=true
+  npx wrangler pages deploy $distDir --project-name mold-pc-web --branch main --commit-dirty=true 2>&1 |
+    ForEach-Object { "$_" }
 }
-if ($LASTEXITCODE -ne 0) { Write-Error "wrangler pages deploy 失败（请先在 CF Dashboard 创建 mold-pc-web Pages 项目）"; exit 1 }
+$wranglerExit = $LASTEXITCODE
+if ($wranglerExit -ne 0) {
+  Write-Error "wrangler pages deploy 失败（退出码 $wranglerExit）"
+  Write-Output "[deploy-web] 请确认：CF Dashboard 已创建 mold-pc-web 项目；CLOUDFLARE_API_TOKEN / ACCOUNT_ID 可读"
+  exit $wranglerExit
+}
 
 Write-Output "[deploy-web] 完成。访问：https://pc.cy.thefish.icu（备用：https://cyweb.thefish.icu）"
 Write-Output "[deploy-web] 若首次使用：请在 CF Dashboard → Pages → mold-pc-web → Custom domains 绑定 pc.cy.thefish.icu / cyweb.thefish.icu"

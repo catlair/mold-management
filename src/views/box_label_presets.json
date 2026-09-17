@@ -1,6 +1,6 @@
 [
   {
-    "source": "4.2X13三价兰白包装箱标识",
+    "source": "出厂内置",
     "type": "包装箱标识",
     "name_spec": "十字槽自攻螺钉Screw      st4.2X13(白色)",
     "repo_no": "CHCQP00264",
@@ -9,6 +9,19 @@
     "min_pack_qty": "2500PCS",
     "inner_pack_qty": "4（袋）",
     "pack_qty": "10000PCS",
+    "company": "重庆超艺贸易有限公司",
+    "print_type": "qrcode"
+  },
+  {
+    "source": "出厂内置",
+    "type": "包装箱标识",
+    "name_spec": "SCREW       st4.8X13",
+    "repo_no": "CHCQP00307",
+    "qad_code": "711258",
+    "batch_no": "20260904",
+    "min_pack_qty": "1000PCS",
+    "inner_pack_qty": "5（袋）",
+    "pack_qty": "5000PCS",
     "company": "重庆超艺贸易有限公司",
     "print_type": "qrcode"
   }

@@ -24,7 +24,7 @@
     "verify:version": "node scripts/verify-version-sequence.mjs",
     "verify:boxlabel-qr": "node scripts/verify-boxlabel-qr-sync.mjs",
     "verify:boxlabel-qty": "node scripts/verify-boxlabel-qty-derive.mjs",
-    "verify:boxlabel-preset": "node scripts/verify-boxlabel-preset-cloud.mjs",
+    "verify:boxlabel-local-presets": "node scripts/verify-boxlabel-local-presets.mjs",
     "verify:clear-field": "node scripts/verify-clear-field-fix.mjs",
     "prune:storage": "node scripts/prune-supabase-storage.mjs",
     "prune:storage:dry": "node scripts/prune-supabase-storage.mjs --dry-run"

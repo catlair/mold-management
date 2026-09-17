@@ -85,12 +85,19 @@ if ($gradleSrc -notmatch "keystoreProperties") {
 # ---------- 构建 ----------
 Push-Location (Join-Path $root "mobile-web")
 try {
+    # 2026-09-17 修（同 build_desktop.ps1 / deploy-web.ps1）：PowerShell 5.1 会把原生命令写往 stderr
+    # 的任何输出记成 NativeCommandError，与脚本开头的 $ErrorActionPreference="Stop" 叠加后，
+    # 会在 tauri/gradle 刚启动输出时就中断脚本（构建子进程其实仍在跑）。成败以 $LASTEXITCODE 为准。
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     if ($Debug) {
         & $npx tauri android build --apk --target $Target --debug
     } else {
         & $npx tauri android build --apk --target $Target
     }
-    if ($LASTEXITCODE -ne 0) { Write-Error "tauri android build 失败（exit $LASTEXITCODE）" }
+    $buildExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($buildExit -ne 0) { Write-Error "tauri android build 失败（exit $buildExit）" }
 } finally {
     Pop-Location
 }

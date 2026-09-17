@@ -22,6 +22,12 @@ if (-not (Test-Path $mobileWeb)) {
   exit 1
 }
 
+# 2026-09-17 修（同 deploy-web.ps1 / build_desktop.ps1）：PowerShell 5.1 会把原生命令写往 stderr
+# 的任何输出记成 NativeCommandError，与 $ErrorActionPreference="Stop" 叠加后会在 npm/wrangler
+# 刚开始输出时就把脚本打断（现象：exit 1，日志停在构建中途，部署其实没跑）。
+# 处理：调用原生命令期间放宽错误策略，成败一律以 $LASTEXITCODE 为准。
+$ErrorActionPreference = "Continue"
+
 # 1. 构建 mobile-web（vite --mode web 读取 .env.web 注入 Supabase URL + publishable key）
 Write-Output "[deploy-mobile-web] 构建 mobile-web（注入 .env.web 中的 Supabase env）..."
 Set-Location $mobileWeb
@@ -44,10 +50,10 @@ Set-Location $workerDir
 $wranglerCmd = Join-Path $mobileWeb "node_modules\.bin\wrangler.cmd"
 if (Test-Path $wranglerCmd) {
   Write-Output "[deploy-mobile-web] 使用本地 wrangler：$wranglerCmd"
-  & $wranglerCmd deploy --config wrangler.toml
+  & $wranglerCmd deploy --config wrangler.toml 2>&1 | ForEach-Object { "$_" }
 } else {
   Write-Warning "[deploy-mobile-web] 未找到本地 wrangler，回退 npx（需联网下载，可能较慢）"
-  npx wrangler deploy --config wrangler.toml
+  npx wrangler deploy --config wrangler.toml 2>&1 | ForEach-Object { "$_" }
 }
 if ($LASTEXITCODE -ne 0) {
   Write-Error "wrangler deploy 失败（请先 npx wrangler login）"

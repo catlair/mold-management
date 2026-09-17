@@ -7,6 +7,47 @@
 
 ---
 
+## 2026-09-17（标签打印：产品模板改为**只存本机**，不再上云）
+
+### 背景
+昨天为修「保存云端后刷新就没了 / 保存云端不能删除」把云端模板链路补全了；但云端这条路本身
+没必要——**标签模板只有本机在用**，跨端同步带来的是凭据、RLS、列名大小写、静默失败一整串
+故障面（昨天的线上事故正源于此）。主人定规：**标签只存储本地，不上云**。
+
+### 变更
+- 新增 `src/utils/boxLabelPresetStore.ts`：模板存储的纯函数实现（注入式 storage，无 Vue/Tauri 依赖）。
+  - 键 `box-label-presets-v1`；**首次使用**（本机从未写过）用出厂内置模板初始化并立刻落盘，
+    因此用户把模板删空后内置模板**不会复活**；
+  - 保存按**品号** upsert（同品号覆盖、改品号即新增），删除按品号；
+  - 兼容云端驼峰字段名（`repoNo`/`nameSpec`/`qadCode`…），便于日后从别处导入；
+  - 写盘失败（隐私模式 / 配额满）返回 `false`，由调用方显式报错，不静默成功。
+- `src/views/BoxLabel.vue`：
+  - 移除全部云端读写（`list_/save_/delete_box_label_preset` 命令与 `box_label_preset` 直连），
+    不再 import `invoke` / Supabase 客户端；
+  - 对话框去掉「云端未加载 → 内置兜底」告警与「刷新」按钮，改为一行「模板仅保存在本机，不上传云端」；
+  - **每一行模板都可删除**（原先只有带云端 id 的行才有删除入口），tooltip「删除该模板（仅本机）」；
+  - 「存为模板」图标 `cloud-upload` → `save`；提示文案标注「（仅本机）」。
+- 内置种子模板由 1 条增至 2 条（把原先在云端的两条录为**出厂内置**，切本地后不会丢）：
+  `CHCQP00264`（st4.2X13 白色）、`CHCQP00307`（st4.8X13）；首条仍是 `CHCQP00264`，
+  新增/清空标签的默认值取自首条。
+- **云端残留**：`box_label_preset` 表与 Rust 三命令**保留未删**（已发布的 0.2.44 桌面端仍在调用它们），
+  仅前端不再使用；云端现存 2 条记录未动（要清可另行处理）。
+- 验证：`scripts/verify-boxlabel-local-presets.mjs`（`npm run verify:boxlabel-local-presets`）——
+  源码不变量 + 存储模块行为单测（含删空不复活、损坏数据、写盘失败、驼峰兼容、序列化往返），
+  **53 项断言全过**；旧的 `verify-boxlabel-preset-cloud.mjs` 已删除。
+- 顺带修一个老坑：`deploy-web.ps1` / `deploy-mobile-web.ps1` / `build-mobile-tauri.ps1` 与
+  `build_desktop.ps1` 同病 —— PowerShell 5.1 把原生命令的 stderr 输出记为 NativeCommandError，
+  与 `$ErrorActionPreference="Stop"` 叠加后脚本在构建/部署刚开始输出时就被中断（现象：**exit 1、
+  日志停在 vite chunk 列表、部署其实压根没跑**）。已统一改为「调用原生命令期间放宽错误策略 +
+  以 `$LASTEXITCODE` 判定」，并把 wrangler 的 stderr 合并进日志（避免留下无上下文的错误横幅）。
+
+### 交付
+- 桌面 Web 端（pc.cy.thefish.icu）已部署：线上 `BoxLabel-DmcI9kSP.js` 已确认无任何云端调用、
+  含本机存储键与「仅保存在本机」提示。
+- **桌面端需重新编译**才能拿到本次改动（前端内嵌 exe）；未获指令前不动编译。
+
+---
+
 ## 2026-09-17（规则定稿：版本号 = 全局单序列，发布端取「全局最新 + 1」，未发布端保持原号）
 
 ### 背景

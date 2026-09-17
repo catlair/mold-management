@@ -46,7 +46,7 @@
               从模板填充
             </t-button>
             <t-button @click="saveRowAsPreset(row)" theme="warning" variant="outline" size="small" :loading="savingPreset">
-              <template #icon><t-icon name="cloud-upload" /></template>
+              <template #icon><t-icon name="save" /></template>
               存为模板
             </t-button>
             <t-button @click="removeRow(rIndex)" theme="danger" variant="outline" size="small" :disabled="rows.length <= 1">
@@ -121,11 +121,7 @@
       width="min(92vw, 560px)"
     >
       <div class="preset-dialog-body">
-        <t-alert
-          v-if="presetSource === 'fallback'"
-          theme="warning"
-          :message="`云端模板未加载，当前显示内置兜底模板：${presetLoadError || '云端不可达或未登录'}`"
-        />
+        <div class="preset-hint">模板仅保存在本机，不上传云端。</div>
         <t-input
           v-model="presetKeyword"
           placeholder="输入产品名称 / 品号 / 规格关键字搜索"
@@ -138,7 +134,7 @@
         <div class="preset-list">
           <div
             v-for="(p, i) in filteredPresets"
-            :key="p.id || `builtin-${i}`"
+            :key="p.repo_no || `preset-${i}`"
             class="preset-item"
             @click="confirmPreset(i)"
           >
@@ -152,13 +148,12 @@
                 <span class="tag src">{{ p.source }}</span>
               </div>
             </div>
-            <t-tooltip v-if="p.id" content="从云端删除该模板">
+            <t-tooltip content="删除该模板（仅本机）">
               <t-button
                 class="preset-del"
                 theme="danger"
                 variant="text"
                 size="small"
-                :loading="deletingPresetId === p.id"
                 @click.stop="deletePreset(p)"
               >
                 <template #icon><t-icon name="delete" /></template>
@@ -169,7 +164,6 @@
         </div>
       </div>
       <template #footer>
-        <t-button variant="text" :loading="presetLoading" @click="loadPresets">刷新</t-button>
         <t-button @click="presetDialogVisible = false">关闭</t-button>
       </template>
     </t-dialog>
@@ -226,96 +220,31 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import QRCode from 'qrcode'
 import presetsData from './box_label_presets.json'
-import { isTauriEnvironment } from '../api'
-import { getSupabase as webGetSupabase } from '../api/web/supabaseClient'
 import { confirmDialog } from '../utils/dialog'
+import {
+  loadPresets as loadStoredPresets,
+  removePreset,
+  savePresets as persistPresets,
+  SOURCE_LOCAL,
+  upsertPreset,
+  type BoxLabelPreset,
+} from '../utils/boxLabelPresetStore'
 
-interface Preset {
-  /** 云端记录 id。内置兜底模板没有 id，因此不可删除 */
-  id?: string
-  source: string
-  type: string
-  name_spec: string
-  repo_no: string
-  qad_code?: string
-  batch_no: string
-  min_pack_qty: string
-  inner_pack_qty: string
-  pack_qty: string
-  company: string
-  print_type?: string
+type Preset = BoxLabelPreset
+
+// 产品模板：**只存本机**（localStorage），不上云。
+// 首次使用用内置 JSON 初始化并落盘；之后本机存储为唯一依据（删空就不会再冒出来）。
+// 云端的 box_label_preset 表与 Rust 命令保留未删（历史数据还在那边），但前端不再调用。
+const presets = ref<Preset[]>(loadStoredPresets(localStorage, presetsData as unknown[]))
+
+// 重新从本机存储读取（保存/删除后走内存更新，一般无需调用；留作外部改动后的同步入口）
+function reloadPresets() {
+  presets.value = loadStoredPresets(localStorage, presetsData as unknown[])
 }
-
-// 模板云端加载（box_label_preset 表，含 QAD 编码/打印类型）：
-// 桌面端经 Rust 命令（复用内置云端配置），Web 端直连；
-// 拉取失败（云端不可达 / 未配置 / 未登录）时回退内置 JSON，离线也能打印。
-const presets = ref<Preset[]>(presetsData as Preset[])
-/** 模板来源：cloud = 已从云端同步；fallback = 云端拉取失败，当前显示内置兜底模板 */
-const presetSource = ref<'cloud' | 'fallback'>('fallback')
-const presetLoadError = ref('')
-const presetLoading = ref(false)
-
-async function loadPresets() {
-  presetLoading.value = true
-  try {
-    let rows: Record<string, unknown>[] | null = null
-    if (isTauriEnvironment()) {
-      rows = await invoke<Record<string, unknown>[]>('list_box_label_presets')
-    } else {
-      // 本表时间列是 snake_case 的 created_at（不是 agent_chat_messages 的 "createdAt"），
-      // 写错会 400，整表读不出来。
-      const { data, error } = await webGetSupabase()
-        .from('box_label_preset')
-        .select('*')
-        .order('created_at')
-      if (error) throw new Error(error.message)
-      rows = (data ?? []) as Record<string, unknown>[]
-    }
-    // 只有「压根没拿到数组」才算失败。拿到空数组说明云端确实一条模板都没有，
-    // 此时应以云端为准——否则删光模板后内置兜底模板又会冒出来。
-    if (!Array.isArray(rows)) throw new Error('云端返回的数据格式异常')
-    const mapped: Preset[] = rows.map((r) => ({
-      id: String(r.id ?? ''),
-      source: '云端模板',
-      type: '包装箱标识',
-      name_spec: String(r.nameSpec ?? ''),
-      repo_no: String(r.repoNo ?? ''),
-      qad_code: String(r.qadCode ?? ''),
-      batch_no: String(r.batchNo ?? ''),
-      min_pack_qty: Number(r.minPackQty ?? 0) > 0 ? `${r.minPackQty}PCS` : '',
-      inner_pack_qty:
-        Number(r.innerPackQty ?? 0) > 0 ? `${r.innerPackQty}（${r.innerPackUnit || '袋'}）` : '',
-      pack_qty: Number(r.packQty ?? 0) > 0 ? `${r.packQty}PCS` : '',
-      company: String(r.company ?? ''),
-      print_type: String(r.printType ?? 'qrcode'),
-    }))
-    // 历史行缺 QAD 编码：只从内置模板库里取**同品号**的记录回填。
-    // 不跨品号兜底——借别的品号的 QAD 编码会打错标签。
-    const lib = presetsData as Preset[]
-    for (const p of mapped) {
-      if (p.qad_code) continue
-      const hit = lib.find(x => x.repo_no && x.repo_no === p.repo_no && x.qad_code)
-      if (hit?.qad_code) p.qad_code = hit.qad_code
-    }
-    presets.value = mapped
-    presetSource.value = 'cloud'
-    presetLoadError.value = ''
-  } catch (error) {
-    // 不再静默吞异常：云端模板读取失败曾因 catch 里什么都不做而长期无人察觉
-    // （表现为「保存云端后一刷新就没了」）。这里记录原因并在对话框里显式提示。
-    presetLoadError.value = error instanceof Error ? error.message : String(error)
-    presetSource.value = 'fallback'
-    console.warn('[BoxLabel] 云端模板加载失败，已回退内置模板：', presetLoadError.value)
-  } finally {
-    presetLoading.value = false
-  }
-}
-onMounted(loadPresets)
 
 function parseQty(v: string): number {
   if (!v) return 0
@@ -527,55 +456,20 @@ function confirmPreset(presetIndex: number) {
   MessagePlugin.success(`已填充：${preset.name_spec}`)
 }
 
-// 保存当前标签卡为云端模板（按品号 upsert：已有该品号则更新，否则新建）
+// 保存当前标签卡为本机模板（按品号 upsert：已有该品号则覆盖，否则新增）
 const savingPreset = ref(false)
-const deletingPresetId = ref('')
-async function saveRowAsPreset(row: BoxLabelRow) {
+function saveRowAsPreset(row: BoxLabelRow) {
   if (!row.repo_no) {
     MessagePlugin.warning('品号为空，无法保存模板')
     return
   }
   savingPreset.value = true
   try {
-    const payload = {
-      repoNo: row.repo_no,
-      nameSpec: row.name_spec,
-      qadCode: row.qad_code,
-      batchNo: row.batch_no,
-      minPackQty: row.min_pack_qty,
-      innerPackQty: row.inner_pack_qty,
-      innerPackUnit: row.inner_pack_unit,
-      packQty: row.pack_qty,
-      company: companyName.value,
-      printType: 'qrcode',
-      updated_at: new Date().toISOString(),
-    }
-    if (isTauriEnvironment()) {
-      await invoke('save_box_label_preset', { preset: payload })
-    } else {
-      const client = webGetSupabase()
-      const { data, error } = await client
-        .from('box_label_preset')
-        .select('id')
-        .eq('repoNo', row.repo_no)
-        .limit(1)
-      if (error) throw new Error(error.message)
-      if (data && data.length > 0) {
-        const { error: upErr } = await client.from('box_label_preset').update(payload).eq('id', (data[0] as { id: string }).id)
-        if (upErr) throw new Error(upErr.message)
-      } else {
-        const { error: insErr } = await client.from('box_label_preset').insert(payload)
-        if (insErr) throw new Error(insErr.message)
-      }
-    }
-    // 先就地更新本地列表（云端拉取失败时也能立刻看到），再从云端重取一次补齐 id
-    const existing = presets.value.find(x => x.repo_no === row.repo_no)
-    const mapped: Preset = {
-      id: existing?.id ?? '',
-      source: '云端模板',
+    const preset: Preset = {
+      source: SOURCE_LOCAL,
       type: '包装箱标识',
       name_spec: row.name_spec,
-      repo_no: row.repo_no,
+      repo_no: row.repo_no.trim(),
       qad_code: row.qad_code,
       batch_no: row.batch_no,
       min_pack_qty: row.min_pack_qty ? `${row.min_pack_qty}PCS` : '',
@@ -583,60 +477,45 @@ async function saveRowAsPreset(row: BoxLabelRow) {
       pack_qty: row.pack_qty ? `${row.pack_qty}PCS` : '',
       company: companyName.value,
       print_type: 'qrcode',
+      savedAt: new Date().toISOString(),
     }
-    if (existing) Object.assign(existing, mapped)
-    else presets.value.push(mapped)
-    await loadPresets()
-    MessagePlugin.success(`已保存模板：${row.repo_no}`)
-  } catch (error) {
-    MessagePlugin.error('保存模板失败：' + (error instanceof Error ? error.message : String(error)))
+    const next = upsertPreset(presets.value, preset)
+    if (!persistPresets(localStorage, next)) {
+      // 写盘失败（隐私模式 / 配额满）必须让用户知道，否则界面看着成功、刷新就没了
+      MessagePlugin.error('保存模板失败：本机存储写入被拒绝（可能是浏览器隐私模式或存储空间已满）')
+      return
+    }
+    presets.value = next
+    MessagePlugin.success(`已保存模板（仅本机）：${row.repo_no}`)
   } finally {
     savingPreset.value = false
   }
 }
 
-// 删除云端模板。内置兜底模板没有 id（它根本不在云端），故不提供删除入口。
+// 删除本机模板。删除只影响当前这台机器 / 这个浏览器。
 async function deletePreset(preset: Preset) {
-  const id = preset.id
-  if (!id) {
-    MessagePlugin.warning('该模板是内置兜底模板，未同步到云端，无法删除')
-    return
-  }
   try {
     await confirmDialog({
-      header: '删除云端模板',
-      body: `确定删除「${preset.name_spec || preset.repo_no}」？删除后其它端也将不再显示该模板。`,
+      header: '删除模板',
+      body: `确定删除「${preset.name_spec || preset.repo_no}」？模板只保存在本机，删除后无法恢复（其它机器不受影响）。`,
       theme: 'warning',
       confirmText: '删除',
     })
   } catch {
     return // 用户取消
   }
-  deletingPresetId.value = id
-  try {
-    if (isTauriEnvironment()) {
-      await invoke('delete_box_label_preset', { id })
-    } else {
-      // 用 .select('id') 取回被删行：RLS 不匹配时 PostgREST 静默返回 0 行，
-      // 只看 error 会把「没删掉」误报成成功。
-      const { data, error } = await webGetSupabase()
-        .from('box_label_preset')
-        .delete()
-        .eq('id', id)
-        .select('id')
-      if (error) throw new Error(error.message)
-      if (!data || data.length === 0) {
-        throw new Error('云端未删除任何记录（模板可能已不存在，或当前账号无删除权限）')
-      }
-    }
-    const idx = presets.value.findIndex(x => x.id === id)
-    if (idx >= 0) presets.value.splice(idx, 1)
-    MessagePlugin.success(`已删除模板：${preset.repo_no || preset.name_spec}`)
-  } catch (error) {
-    MessagePlugin.error('删除模板失败：' + (error instanceof Error ? error.message : String(error)))
-  } finally {
-    deletingPresetId.value = ''
+  const next = removePreset(presets.value, preset.repo_no)
+  if (next.length === presets.value.length) {
+    MessagePlugin.warning('该模板已不存在，列表已刷新')
+    reloadPresets()
+    return
   }
+  if (!persistPresets(localStorage, next)) {
+    MessagePlugin.error('删除失败：本机存储写入被拒绝，模板未被删除')
+    return
+  }
+  presets.value = next
+  MessagePlugin.success(`已删除模板：${preset.repo_no || preset.name_spec}`)
 }
 
 /// 今日日期（YYYY-MM-DD）：送货时间默认值
@@ -999,5 +878,6 @@ function buildPrintHtml(): string {
   border-radius: 4px;
 }
 .preset-item-meta .tag.src { color: rgba(64, 158, 255, 0.9); }
+.preset-hint { font-size: 12px; color: var(--text-muted); }
 .preset-empty { padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px; }
 </style>
