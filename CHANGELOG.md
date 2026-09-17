@@ -7,6 +7,35 @@
 
 ---
 
+## 2026-09-17（规则修订：版本号改为分组独立，不再「四端恒等」）
+
+### 背景
+上一轮为交付桌面端云端模板删除，把「四端版本号统一」一并推到 0.2.44，并建议移动端一起重打 APK —— 这是错的。
+移动端本轮**没有任何功能变化**：没有变化就不该升号，更不该重新打包。强行凑齐版本号只会让
+「源码里的版本号」与「实际交付物」脱节（移动端源码写着 0.2.44，而线上 APK 仍是 0.2.43）。
+
+### 变更
+- `scripts/sync-version.mjs` 重写为**分组 SSOT**：
+  - desktop 组 = 桌面端 + 桌面 Web 端，权威源 = 根 `package.json`
+  - mobile 组 = 移动 App + 移动 Web 端，权威源 = `mobile-web/package.json`
+  - 组间**不要求相等**；`--check` 校验各组组内一致（`--group desktop` 可只查桌面组）。
+  - `--set` **默认只动 desktop 组**（避免「顺手」把没改动的那端一起升号）；移动端须显式
+    `--group mobile`，两组齐升用 `--group all`。
+- 移动端版本号回退 **0.2.44 → 0.2.43**（与线上 APK / `tauri-mobile.json` 对齐）：
+  `mobile-web/package.json`、`mobile-web/src-tauri/tauri.conf.json`、`.../Cargo.toml`、`.../Cargo.lock`
+  （`gen/android/app/tauri.properties` 为生成物，同步回退但已 gitignore）。
+- `package.json` scripts：新增 `version:check:desktop` / `version:set:mobile` / `version:set:all`；
+  `prebuild:app` / `prebuild:web` 改挂 `version:check:desktop`（移动端漂移不再阻断桌面构建）。
+- 文档与注释同步：`README.md`、`docs/launch-and-build.md`（发版前清单改为分组表）、
+  `docs/mobile-stack-2026-09-03.md`、`vite.config.ts`、`mobile-web/vite.config.ts`、
+  `src/utils/version.ts`、`publish-hot-update.ps1` / `publish-pc-hot-update.ps1` 注释。
+
+### 判据
+`node scripts/sync-version.mjs --check` → 两组各自组内一致即通过：
+桌面端 `0.2.44`、移动端 `0.2.43`，**同时成立**。
+
+---
+
 ## 2026-09-16（修：标签打印「保存云端后刷新就没了」+ 补云端模板删除）
 
 ### 修复
@@ -50,7 +79,8 @@
   源码不变量 + **真实云端存/读/删闭环**（临时行自动清理），25 项断言全通过。
 
 ### 交付（v0.2.44）
-- 四端版本号统一升至 **0.2.44**（`sync-version.mjs`，9 个定义点）。
+- 版本号：**桌面端 0.2.44**（`sync-version.mjs`，desktop 组 4 个定义点）；移动端本次无改动，
+  保持 **0.2.43**（不升号、不重新打包）。
 - 桌面端**已重新编译**（0.2.43 的安装包没有删除按钮——它是新增 Rust 命令，前端页面又内嵌在 exe 里，
   只能靠重打包交付）；兼容列让旧版读取即时恢复，但删除必须升级到本版。
 - 判据（不用看日志，看界面即可区分新旧）：本版模板对话框底部是「刷新 / 关闭」，

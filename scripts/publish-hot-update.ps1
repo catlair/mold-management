@@ -8,7 +8,7 @@
 # 说明：
 #   - Version：热更 bundle 版本，**必须严格大于当前 App 壳版本**（脚本第 0b 步会硬校验）。
 #     水位线机制与 PC 端一致：manifest.version <= max_version_seen（初值 = 壳内置前端版本）即被拒。
-#     壳版本号即四端统一版本号（权威源 = 根 package.json，由 scripts/sync-version.mjs 派生同步）。
+#     壳版本号即移动端版本号（mobile 组权威源 = mobile-web/package.json，由 scripts/sync-version.mjs 派生同步）。
 #   - MinShell：最低壳版本门槛（低于此版本的壳忽略该 bundle，等 APK 更新）；
 #     省略时自动取当前壳版本（读 mobile-web/src-tauri/tauri.conf.json），不要再手工硬编码
 #   - 依赖：hot-update-sign（cargo install tauri-plugin-hot-update --features cli）

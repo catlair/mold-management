@@ -8,7 +8,7 @@
 # 说明：
 #   - Version：热更 bundle 版本，**必须严格大于当前壳版本**（脚本第 0b 步会硬校验），
 #     建议按 <次版本递增> 单调往上走：壳 0.2.43 → bundle 0.2.44 → 0.2.45 → …
-#     壳版本号即四端统一版本号（权威源 = 根 package.json，由 scripts/sync-version.mjs 派生同步）。
+#     壳版本号即桌面端版本号（desktop 组权威源 = 根 package.json，由 scripts/sync-version.mjs 派生同步）。
 #     ⚠ 绝不可写成 0.2.8-1 / 0.2.8-2 这种「壳版本 + prerelease 后缀」：
 #       semver 里 prerelease 排在正式版之前，0.2.8-2 < 0.2.8，客户端水位线
 #       （= max(壳内置前端版本, 已提交 OTA 版本)）会把它永久判为「已是最新」，

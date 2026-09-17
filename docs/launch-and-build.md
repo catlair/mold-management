@@ -144,16 +144,15 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
    npm run version:check           # 仅校验；漂移即非零退出（已前置挂在 build:app / build:web）
    ```
 
-   派生定义点共 7 个（**禁止手工编辑，改了会被下次同步覆盖 / 校验报错**）：
-   `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src/utils/version.ts`（浏览器回退常量）、
-   `mobile-web/package.json`、`mobile-web/src-tauri/tauri.conf.json`、
-   `mobile-web/src-tauri/Cargo.toml`、`mobile-web/src-tauri/gen/android/app/tauri.properties`
-   （Android `versionName`/`versionCode`，`versionCode = minor*1000 + patch`）。
+   派生点**禁止手工编辑**（改了会被下次同步覆盖 / 校验报错）；Android
+   `versionCode = minor*1000 + patch`（0.2.43 → 2043）。
 
+   - `build:app` / `build:web` 前置只校验 **desktop 组**（`npm run version:check:desktop`），
+     移动端漂移不会阻断桌面构建。
    - 桌面 Web 端（pc.cy.thefish.icu）与移动 Web 端（cy.thefish.icu）的界面版本号分别来自
-     构建期注入的 `__APP_VERSION__`（根版本号）与 `mobile-web/package.json`，随上表自动生效。
-   - **热更 bundle 版本不参与统一**：`tauri-plugin-hot-update` 要求 bundle 版本**严格大于壳版本**，
-     故热更号必然高于统一版本号，由 `publish-pc-hot-update.ps1` / `publish-hot-update.ps1` 单独指定。
+     构建期注入的 `__APP_VERSION__`（根 package.json）与 `mobile-web/package.json`。
+   - **热更 bundle 版本不参与本脚本**：`tauri-plugin-hot-update` 要求 bundle 版本**严格大于壳版本**，
+     故热更号必然高于所属端版本号，由 `publish-pc-hot-update.ps1` / `publish-hot-update.ps1` 单独指定。
    - 另需同步 `CHANGELOG.md`。
 2. `build_desktop.ps1` 现注入 5 个 SUPABASE 变量（publishable 优先、secret 兼容回退），确认 `.dev` 值为最新。
 3. 跑一遍第 2 节的编译验证 + 冒烟测试。

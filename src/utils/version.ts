@@ -5,12 +5,12 @@ import { isTauriEnvironment } from '../api'
 
 // vite.config.ts 通过 define 注入的 git 短哈希（如 a1b2c3d）。
 declare const __GIT_HASH__: string
-// vite.config.ts 通过 define 注入的四端统一版本号（源自根 package.json）。
+// vite.config.ts 通过 define 注入的桌面端版本号（源自根 package.json）。
 declare const __APP_VERSION__: string
 
 // 浏览器预览/桌面 Web 端的静态版本号。
 // ⚠️ 由 `node scripts/sync-version.mjs` 从根 package.json 派生写入，**请勿手工编辑**；
-// 校验一致性：`npm run version:check`（四端漂移会以非零退出码报警）。
+// 校验一致性：`npm run version:check:desktop`（桌面组漂移会以非零退出码报警）。
 export const FALLBACK_VERSION = '0.2.44'
 
 // 构建期注入值优先（与根 package.json 恒等），常量仅作 define 缺失时的兜底。

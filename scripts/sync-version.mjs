@@ -1,24 +1,35 @@
 #!/usr/bin/env node
 /**
- * 四端版本号单一来源同步器（SSOT）
+ * 版本号同步器（分组 SSOT）
  * ---------------------------------------------------------------------------
- * 本项目为四端架构，各端版本号**必须恒等**（自 v0.1.7 起的既定契约）：
+ * 本项目为四端架构：
  *   1) 桌面端       Tauri 2 + Vue 3            src/ + src-tauri/
- *   2) 桌面 Web 端  Vue 3（pc.cy.thefish.icu）  src/（--mode web）+ src-tauri/ 之外的注入点
+ *   2) 桌面 Web 端  Vue 3（pc.cy.thefish.icu）  src/（--mode web）
  *   3) 移动 App     Tauri 2 Android            mobile-web/（前端）+ mobile-web/src-tauri/（壳）
  *   4) 移动 Web 端  Vue 3 PWA（cy.thefish.icu） mobile-web/（--mode web）
  *
- * 权威源（唯一可手改的地方）：**根 package.json 的 `version` 字段**。
- * 其余 9 个定义点全部由本脚本派生写入，禁止手工编辑（否则再次漂移，2026-09-15 即因此
- * 出现「PC 端 0.2.8 vs 移动端 0.2.42」的严重落后）。
+ * **分组独立版本号（2026-09-17 起的规则）**
+ *   - desktop 组 = 桌面端 + 桌面 Web 端，权威源 = 根 `package.json`
+ *   - mobile  组 = 移动 App + 移动 Web 端，权威源 = `mobile-web/package.json`
+ *
+ *   组内所有派生点由本脚本派生写入，**禁止手工编辑**；**组间不要求相等**。
+ *
+ *   为什么不再「四端恒等」：桌面端与移动端交付方式不同、节奏独立——桌面端改一个按钮
+ *   就要重编译 exe 再走更新通道，移动端要打 APK 才能变更。为「凑齐版本号」把没改动的
+ *   那一端一起升号（甚至一起打包）是没有意义的。**版本号语义 = 该端上一次实际交付的版本**；
+ *   没有功能变化就不升号、不打包。
+ *   （历史：桌面端 0.2.44 交付云端模板删除时，移动端无改动 → 移动端保持 0.2.43。）
  *
  * 用法：
- *   node scripts/sync-version.mjs                # 按根版本号写入全部派生点（幂等）
- *   node scripts/sync-version.mjs --check        # 只校验，不一致列出差异并以退出码 1 结束
- *   node scripts/sync-version.mjs --set 0.2.44   # 设置新的四端统一版本号并同步
+ *   node scripts/sync-version.mjs                       # 两组各自按本组权威源同步（幂等）
+ *   node scripts/sync-version.mjs --check                # 只校验两组组内一致性，不一致 exit 1
+ *   node scripts/sync-version.mjs --set 0.2.45           # 只升 **desktop 组**（默认；移动端不动）
+ *   node scripts/sync-version.mjs --set 0.2.45 --group mobile   # 只升移动端
+ *   node scripts/sync-version.mjs --set 0.2.45 --group all      # 两组同时升
+ *   （`--check` 默认查全部组；`--check --group desktop` 只查桌面组，用于桌面构建门禁）
  *
- * 注意：**热更 bundle 版本不参与四端统一**。tauri-plugin-hot-update 的水位线规则要求
- * `bundle 版本 严格大于 壳版本`，因此热更号必然高于统一版本号，由
+ * 注意：**热更 bundle 版本不参与本脚本**。tauri-plugin-hot-update 的水位线规则要求
+ * `bundle 版本 严格大于 壳版本`，因此热更号必然高于所属端版本号，由
  * scripts/publish-pc-hot-update.ps1 / publish-hot-update.ps1 单独指定。
  * ---------------------------------------------------------------------------
  */
@@ -28,11 +39,10 @@ import { dirname, join, relative } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** 根 package.json —— 唯一权威源 */
-const SSOT = 'package.json'
-
 /**
- * 派生写入点。kind 决定替换策略：
+ * 端组定义。每组的 `ssot` 是该组唯一可手改的权威源，`targets` 全部由脚本派生。
+ *
+ * kind 决定替换策略：
  *  - json    ：替换文件内**首个** `"version": "x.y.z"`（各文件 version 均在最前面，安全）
  *  - cargo   ：仅替换 `[package]` 段内的 version（绝不能碰 [dependencies] 里的 version）
  *  - tsconst ：替换 `export const FALLBACK_VERSION = '...'`
@@ -41,32 +51,45 @@ const SSOT = 'package.json'
  *              平时由 cargo 编译顺带刷新，但移动端长期不编译就会滞留旧号——纳入契约才能查出来）
  *  - optional：文件不存在时静默跳过（生成物，首次构建前可能没有）
  */
-const TARGETS = [
-  { kind: 'json', file: 'src-tauri/tauri.conf.json', label: '桌面端壳（Tauri Windows）' },
-  { kind: 'cargo', file: 'src-tauri/Cargo.toml', label: '桌面端壳（Cargo）' },
-  { kind: 'tsconst', file: 'src/utils/version.ts', label: '桌面 Web 端（浏览器回退常量）' },
-  { kind: 'json', file: 'mobile-web/package.json', label: '移动 Web 端 + 移动 App 前端' },
-  { kind: 'json', file: 'mobile-web/src-tauri/tauri.conf.json', label: '移动 App 壳（Tauri Android）' },
-  { kind: 'cargo', file: 'mobile-web/src-tauri/Cargo.toml', label: '移动 App 壳（Cargo）' },
+const GROUPS = [
   {
-    kind: 'android',
-    file: 'mobile-web/src-tauri/gen/android/app/tauri.properties',
-    label: '移动 App（Android 原生清单）',
-    optional: true,
+    id: 'desktop',
+    label: '桌面端 + 桌面 Web 端',
+    ssot: 'package.json',
+    targets: [
+      { kind: 'json', file: 'src-tauri/tauri.conf.json', label: '桌面端壳（Tauri Windows）' },
+      { kind: 'cargo', file: 'src-tauri/Cargo.toml', label: '桌面端壳（Cargo）' },
+      { kind: 'tsconst', file: 'src/utils/version.ts', label: '桌面 Web 端（浏览器回退常量）' },
+      {
+        kind: 'cargolock',
+        file: 'src-tauri/Cargo.lock',
+        pkg: 'mold-management',
+        label: '桌面端锁文件（Cargo.lock）',
+        optional: true,
+      },
+    ],
   },
   {
-    kind: 'cargolock',
-    file: 'src-tauri/Cargo.lock',
-    pkg: 'mold-management',
-    label: '桌面端锁文件（Cargo.lock）',
-    optional: true,
-  },
-  {
-    kind: 'cargolock',
-    file: 'mobile-web/src-tauri/Cargo.lock',
-    pkg: 'mold-mobile',
-    label: '移动 App 锁文件（Cargo.lock）',
-    optional: true,
+    id: 'mobile',
+    label: '移动 App + 移动 Web 端',
+    ssot: 'mobile-web/package.json',
+    targets: [
+      { kind: 'json', file: 'mobile-web/src-tauri/tauri.conf.json', label: '移动 App 壳（Tauri Android）' },
+      { kind: 'cargo', file: 'mobile-web/src-tauri/Cargo.toml', label: '移动 App 壳（Cargo）' },
+      {
+        kind: 'android',
+        file: 'mobile-web/src-tauri/gen/android/app/tauri.properties',
+        label: '移动 App（Android 原生清单）',
+        optional: true,
+      },
+      {
+        kind: 'cargolock',
+        file: 'mobile-web/src-tauri/Cargo.lock',
+        pkg: 'mold-mobile',
+        label: '移动 App 锁文件（Cargo.lock）',
+        optional: true,
+      },
+    ],
   },
 ]
 
@@ -154,96 +177,159 @@ function readVersion(target, text) {
 // ------------------------------- 入参解析 -------------------------------
 const argv = process.argv.slice(2)
 const checkOnly = argv.includes('--check')
-const setIdx = argv.indexOf('--set')
-const newVersion = setIdx >= 0 ? argv[setIdx + 1] : null
 
-if (setIdx >= 0 && (!newVersion || !SEMVER.test(newVersion))) {
-  console.error(`[version] --set 需要合法 semver（如 0.2.44），收到：${newVersion ?? '(空)'}`)
+/** 取 `flag` 之后的第一个「非 -- 开头」参数作为其值（允许 --set 与 --group 任意先后） */
+function valueOf(flag) {
+  const i = argv.indexOf(flag)
+  if (i < 0) return null
+  for (let j = i + 1; j < argv.length; j++) {
+    if (!argv[j].startsWith('--')) return argv[j]
+  }
+  return null
+}
+
+const newVersion = valueOf('--set')
+const groupIdx = argv.indexOf('--group')
+// 默认组：**升号默认只动 desktop 组**（避免「顺手」把没改动的那端一起升号/打包）；
+// 而 `--check` 是只读的，默认查全部组更有用。
+const defaultGroup = argv.includes('--set') && !checkOnly ? 'desktop' : 'all'
+const groupArg = groupIdx >= 0 ? (valueOf('--group') ?? '') : defaultGroup
+
+if (argv.includes('--set') && (!newVersion || !SEMVER.test(newVersion))) {
+  console.error(`[version] --set 需要合法 semver（如 0.2.45），收到：${newVersion ?? '(空)'}`)
   process.exit(2)
 }
 
-// ------------------------------- 写入权威源 -------------------------------
-if (newVersion && !checkOnly) {
-  const ssotPath = join(ROOT, SSOT)
-  const text = readFileSync(ssotPath, 'utf8')
-  const { next, found } = rewrite({ kind: 'json' }, text, newVersion)
-  if (!found) {
-    console.error(`[version] 无法在 ${SSOT} 定位 version 字段`)
-    process.exit(2)
-  }
-  writeFileSync(ssotPath, next, 'utf8')
-  console.log(`[version] 权威源 ${SSOT} → ${newVersion}`)
-}
-
-const version = readVersion({ kind: 'json' }, readFileSync(join(ROOT, SSOT), 'utf8'))
-if (!version) {
-  console.error(`[version] 无法从 ${SSOT} 读取版本号`)
-  process.exit(2)
-}
-if (!SEMVER.test(version)) {
-  console.error(`[version] 权威源版本号「${version}」不是 x.y.z 形式（Android/tarball 均依赖此格式）`)
+const known = GROUPS.map((g) => g.id)
+if (groupArg !== 'all' && !known.includes(groupArg)) {
+  console.error(`[version] --group 只能是 ${known.join(' | ')} | all，收到：${groupArg || '(空)'}`)
   process.exit(2)
 }
 
-// ------------------------------- 校验 / 同步 -------------------------------
-const drifted = []
-const changed = []
-const skipped = []
-
-for (const target of TARGETS) {
-  const abs = join(ROOT, target.file)
-  if (!existsSync(abs)) {
-    if (target.optional) {
-      skipped.push(`${target.file}（不存在，跳过）`)
-      continue
-    }
-    drifted.push(`${target.file} —— 文件缺失`)
-    continue
-  }
-
-  const text = readFileSync(abs, 'utf8')
-  const current = readVersion(target, text)
-
-  if (current === version) continue
-
-  if (checkOnly) {
-    drifted.push(`${target.file}  ${current ?? '(未找到)'} → 应为 ${version}   [${target.label}]`)
-    continue
-  }
-
-  const { next, found } = rewrite(target, text, version)
-  if (!found) {
-    drifted.push(`${target.file} —— 无法定位版本字段（结构与脚本预期不符）`)
-    continue
-  }
-  writeFileSync(abs, next, 'utf8')
-  changed.push(`${target.file}  ${current ?? '(未找到)'} → ${version}   [${target.label}]`)
-}
+const selected = groupArg === 'all' ? GROUPS : GROUPS.filter((g) => g.id === groupArg)
 
 const rel = (p) => relative(ROOT, p).replace(/\\/g, '/')
 
-if (checkOnly) {
-  if (drifted.length === 0) {
-    console.log(`[version] ✅ 四端版本号一致：${version}（共 ${TARGETS.length} 个定义点校验通过）`)
-    process.exit(0)
+// ------------------------------- 逐组处理 -------------------------------
+const summary = []
+let anyProblem = false
+
+for (const group of selected) {
+  const ssotAbs = join(ROOT, group.ssot)
+  const drifted = []
+  const changed = []
+  const skipped = []
+
+  if (!existsSync(ssotAbs)) {
+    console.error(`[version] ❌ ${group.label}：权威源 ${group.ssot} 不存在`)
+    anyProblem = true
+    summary.push({ group, version: null, changed, drifted: [`${group.ssot} —— 文件缺失`], skipped })
+    continue
   }
-  console.error(`[version] ❌ 四端版本号不一致（权威 ${rel(join(ROOT, SSOT))} = ${version}）：`)
-  for (const d of drifted) console.error(`  · ${d}`)
-  console.error('[version] 修复：node scripts/sync-version.mjs')
+
+  // 1) 写入权威源
+  if (newVersion && !checkOnly) {
+    const text = readFileSync(ssotAbs, 'utf8')
+    const { next, found } = rewrite({ kind: 'json' }, text, newVersion)
+    if (!found) {
+      console.error(`[version] ❌ ${group.label}：无法在 ${group.ssot} 定位 version 字段`)
+      anyProblem = true
+      continue
+    }
+    writeFileSync(ssotAbs, next, 'utf8')
+    console.log(`[version] ${group.label}：权威源 ${group.ssot} → ${newVersion}`)
+  }
+
+  // 2) 读回权威源版本号
+  const version = readVersion({ kind: 'json' }, readFileSync(ssotAbs, 'utf8'))
+  if (!version) {
+    console.error(`[version] ❌ ${group.label}：无法从 ${group.ssot} 读取版本号`)
+    anyProblem = true
+    continue
+  }
+  if (!SEMVER.test(version)) {
+    console.error(`[version] ❌ ${group.label}：权威源版本号「${version}」不是 x.y.z 形式（Android/tarball 均依赖此格式）`)
+    anyProblem = true
+    continue
+  }
+
+  // 3) 组内派生点校验 / 同步
+  for (const target of group.targets) {
+    const abs = join(ROOT, target.file)
+    if (!existsSync(abs)) {
+      if (target.optional) {
+        skipped.push(`${target.file}（不存在，跳过）`)
+        continue
+      }
+      drifted.push(`${target.file} —— 文件缺失`)
+      continue
+    }
+
+    const text = readFileSync(abs, 'utf8')
+    const current = readVersion(target, text)
+
+    if (current === version) continue
+
+    if (checkOnly) {
+      drifted.push(`${target.file}  ${current ?? '(未找到)'} → 应为 ${version}   [${target.label}]`)
+      continue
+    }
+
+    const { next, found } = rewrite(target, text, version)
+    if (!found) {
+      drifted.push(`${target.file} —— 无法定位版本字段（结构与脚本预期不符）`)
+      continue
+    }
+    writeFileSync(abs, next, 'utf8')
+    changed.push(`${target.file}  ${current ?? '(未找到)'} → ${version}   [${target.label}]`)
+  }
+
+  if (drifted.length > 0) anyProblem = true
+  summary.push({ group, version, changed, drifted, skipped })
+}
+
+// ------------------------------- 汇总输出 -------------------------------
+if (checkOnly) {
+  let ok = true
+  for (const s of summary) {
+    if (!s.version) {
+      ok = false
+      continue
+    }
+    if (s.drifted.length === 0) {
+      console.log(`[version] ✅ ${s.group.label}：组内一致 = ${s.version}`)
+    } else {
+      ok = false
+      console.error(`[version] ❌ ${s.group.label}（权威 ${s.group.ssot} = ${s.version}）组内不一致：`)
+      for (const d of s.drifted) console.error(`  · ${d}`)
+    }
+  }
+  if (ok) process.exit(0)
+  console.error(`[version] 修复：node scripts/sync-version.mjs`)
   process.exit(1)
 }
 
-console.log(`[version] 四端统一版本号：${version}`)
-if (changed.length === 0) {
-  console.log('[version] ✅ 所有定义点已一致，无需改动')
-} else {
-  for (const c of changed) console.log(`  · ${c}`)
-  console.log(`[version] 已同步 ${changed.length} 个定义点`)
+console.log('[version] 当前版本号：')
+for (const s of summary) {
+  console.log(`  · ${s.group.label} = ${s.version ?? '(未知)'}   ← ${s.group.ssot}`)
 }
-for (const s of skipped) console.log(`  · 跳过 ${s}`)
-if (drifted.length > 0) {
+for (const s of summary) {
+  if (s.changed.length === 0) {
+    console.log(`[version] ✅ ${s.group.label}：组内定义点已一致，无需改动`)
+  } else {
+    for (const c of s.changed) console.log(`  · ${c}`)
+    console.log(`[version] ${s.group.label}：已同步 ${s.changed.length} 个定义点`)
+  }
+  for (const k of s.skipped) console.log(`  · 跳过 ${k}`)
+}
+if (groupArg !== 'all') {
+  const others = GROUPS.filter((g) => g.id !== groupArg).map((g) => g.label)
+  console.log(`[version] 提示：本次只处理「${selected.map((g) => g.label).join('、')}」；未改动：${others.join('、')}（需要请加 --group all）。`)
+}
+console.log('[version] 提示：热更 bundle 版本需严格大于所属端版本，由 publish-*-hot-update.ps1 单独指定（不参与本脚本）。')
+
+if (anyProblem) {
   console.error('[version] ⚠️ 以下定义点未能自动同步，请手工处理：')
-  for (const d of drifted) console.error(`  · ${d}`)
+  for (const s of summary) for (const d of s.drifted) console.error(`  · ${d}`)
   process.exit(1)
 }
-console.log('[version] 提示：热更 bundle 版本需严格大于壳版本，由 publish-*-hot-update.ps1 单独指定（不参与四端统一）。')

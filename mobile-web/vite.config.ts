@@ -11,7 +11,9 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 // 与 PC 端 src/vite.config.ts 保持同一姿势（规避方式已验证）。
 const require = createRequire(import.meta.url)
 const wasmPlugin = require('vite-plugin-wasm') as unknown as () => unknown
-// 应用版本号：More 页「关于/检查更新」展示（四端统一版本语义，与 tauri.conf.json 保持一致）
+// 移动端版本号（mobile 组）：权威源 = 本工程 package.json，与移动 App 壳
+// （src-tauri/tauri.conf.json）由 scripts/sync-version.mjs --group mobile 派生同步。
+// 注：与桌面端是两组独立版本号，不必相等。
 const pkg = require('./package.json') as { version: string }
 
 // https://vite.dev/config/

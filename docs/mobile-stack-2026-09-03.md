@@ -66,12 +66,14 @@ powershell -ExecutionPolicy Bypass -File scripts/publish-hot-update.ps1 -Version
 powershell -ExecutionPolicy Bypass -File scripts/publish-mobile-tauri.ps1 -Notes "更新说明"
 ```
 
-版本号不在此处手工同步：四端统一版本号的**唯一权威源是根 `package.json` 的 `version`**，
-移动端两个派生点（`mobile-web/package.json`、`mobile-web/src-tauri/tauri.conf.json`）由
-`npm run version:sync` 自动写入；漂移校验 `npm run version:check`。详见
+版本号按**分组独立**：移动端（mobile 组）的权威源是 `mobile-web/package.json` 的 `version`，
+移动端两个派生点（`mobile-web/src-tauri/tauri.conf.json`、`mobile-web/src-tauri/Cargo.toml`，
+另有 Android `tauri.properties` 与 `Cargo.lock`）由
+`npm run version:sync`（或 `npm run version:set:mobile -- X.Y.Z`）写入；漂移校验 `npm run version:check`。
+**桌面端是另一组**，权威源为根 `package.json`，两组不要求相等。详见
 `docs/launch-and-build.md` 的「发版前清单」。
 APK 壳内嵌版本即 APK 版本；OTA 热更 bundle 版本须**严格大于壳版本**（水位线机制），
-故不参与四端统一，由 `publish-hot-update.ps1 -Version` 单独指定。
+故不参与本脚本，由 `publish-hot-update.ps1 -Version` 单独指定。
 
 ## 更新渠道（App 内）
 

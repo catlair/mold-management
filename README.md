@@ -28,7 +28,7 @@
 
 - **云端是唯一真源**，各端维护本地副本（桌面端为 SQLite，Web/移动端为 IndexedDB）。
 - **同步方向**：云端 → 本地（启动增量拉取 `updated_at > 水位` + 首次全量）；本地录入 → 云端（写透，失败入 outbox 重试队列）。
-- **版本号**：四端统一（见 `CHANGELOG.md`），当前移动端 v0.2.15。
+- **版本号分组独立**（见 `CHANGELOG.md`、`docs/launch-and-build.md`）：desktop 组（桌面端 + 桌面 Web）权威源 = 根 `package.json`，mobile 组（移动 App + 移动 Web）权威源 = `mobile-web/package.json`，组内由 `scripts/sync-version.mjs` 派生同步，**组间不要求相等**。当前：桌面端 v0.2.44 / 移动端 v0.2.43。
 - 移动端登录/同步统一走 CF 代理（`cy.thefish.icu/api/supabase`），不直连 `supabase.co`。
 
 ## 目录结构
