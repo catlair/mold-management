@@ -23,9 +23,9 @@ function getGitHash(): string {
 const BUILD_TIME = JSON.stringify(new Date().toISOString())
 const GIT_HASH = JSON.stringify(getGitHash())
 
-// 桌面端版本号（desktop 组）：权威源为**根 package.json 的 version**（scripts/sync-version.mjs
-// 负责派生同步到 src-tauri/* 与 src/utils/version.ts）。移动端是**另一组**，权威源为
-// mobile-web/package.json，两组独立演进、不要求相等。
+// 桌面端版本号（发布单元：桌面端 + 桌面 Web 端）：权威源 = 根 package.json 的 version，
+// 由 scripts/sync-version.mjs 派生同步到 src-tauri/* 等定义点。移动端是另一个发布单元，
+// 有各自权威源（mobile-web/package.json），号可以不同 —— 版本号走全局单序列，见 docs/launch-and-build.md。
 // 这里注入给桌面 Web 端（浏览器分支，无 Tauri getVersion 可用）显示真实版本，避免硬编码漂移。
 const APP_VERSION = JSON.stringify((require('./package.json') as { version: string }).version)
 

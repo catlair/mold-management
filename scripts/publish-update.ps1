@@ -9,6 +9,7 @@
 #   1. 已用 build_desktop.ps1 构建（产物 src-tauri\target\release\bundle\nsis\螺丝管理_<ver>_x64-setup.exe + .sig）
 #   2. 根目录 .dev 含 SUPABASE_URL / SUPABASE_ACCESS_TOKEN
 #   3. （可选）移动端 APK：mold_mobile\build\app\outputs\flutter-apk\app-release.apk，或 -ApkPath 指定
+#   4. 版本号已升到「全局最新 + 1」：npm run version:bump（桌面端）—— 脚本会硬校验，不通过直接退出
 param(
     [string]$Notes = "",
     [string]$ApkPath = "",
@@ -66,6 +67,29 @@ if (-not $version) {
     exit 1
 }
 Write-Output "[publish] 版本 $version，项目 ref $ref"
+
+# ---------- 0b. 版本序列硬校验（发布端必须持有「全局最新」号） ----------
+# 全局单序列规则（2026-09-17 定稿）：发布某端时该端取「全局最新 + 1」；没发布的端保持原号。
+# 因此发布这一刻，本端必须正好是全局最新号 —— 否则说明这个号已被另一端发布时用掉、或本端忘了升号，
+# 继续发就会与序列里已发过的版本撞号。拦在这里，别发出去才发现。
+$nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($nodeExe) {
+    # node 往 stderr 打的提示会被 PowerShell 记为错误，配合本脚本开头 $ErrorActionPreference="Stop"
+    # 会在校验刚启动时把脚本带走（构建脚本踩过同一个坑），故临时放宽。
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    # node 输出 UTF-8；控制台默认代码页（GBK）会把中文提示显示成乱码
+    try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+    & $nodeExe (Join-Path $root "scripts\sync-version.mjs") --require-latest --group desktop
+    $verSeqOk = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $prevEap
+    if (-not $verSeqOk) {
+        Write-Error "版本号序列校验未通过：先 npm run version:bump（桌面端升到「全局最新 + 1」）再发布"
+        exit 1
+    }
+} else {
+    Write-Warning "[publish] 未找到 node.exe，跳过版本号序列校验"
+}
 
 # ---------- 获取 Storage 写入密钥 ----------
 # 首选新版 secret key（SUPABASE_SECRET_KEY，sb_secret_ 前缀）：可直接作 Storage 凭据，

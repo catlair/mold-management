@@ -1,11 +1,13 @@
 {
   "name": "mold-mobile-web",
   "private": true,
-  "version": "0.2.43",
+  "version": "0.2.44",
   "type": "module",
   "scripts": {
     "dev": "vite --mode web",
+    "prebuild": "node ../scripts/sync-version.mjs --check --group mobile",
     "build": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build --mode web",
+    "prebuild:tauri": "node ../scripts/sync-version.mjs --check --group mobile",
     "build:tauri": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build --mode tauri",
     "preview": "npm run build && wrangler dev",
     "tauri": "tauri",

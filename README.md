@@ -28,7 +28,12 @@
 
 - **云端是唯一真源**，各端维护本地副本（桌面端为 SQLite，Web/移动端为 IndexedDB）。
 - **同步方向**：云端 → 本地（启动增量拉取 `updated_at > 水位` + 首次全量）；本地录入 → 云端（写透，失败入 outbox 重试队列）。
-- **版本号分组独立**（见 `CHANGELOG.md`、`docs/launch-and-build.md`）：desktop 组（桌面端 + 桌面 Web）权威源 = 根 `package.json`，mobile 组（移动 App + 移动 Web）权威源 = `mobile-web/package.json`，组内由 `scripts/sync-version.mjs` 派生同步，**组间不要求相等**。当前：桌面端 v0.2.44 / 移动端 v0.2.43。
+- **版本号 = 一个全局递增序列，分端分发**（见 `CHANGELOG.md`、`docs/launch-and-build.md`）：
+  发布（= 实际交付）某一端时，该端取**「全局最新 + 1」**（全局最新 = 各端当前版本的最大值）；
+  **没参与本次发布的端保持原号**，所以各端号可以不同 —— 多端同时发布则共用同一个新号。
+  每端内部（一份前端 + 一个壳 + 锁文件等 5 个定义点）由 `scripts/sync-version.mjs` 派生同步，
+  `npm run version:check` 保证**每一端各自组内自洽**；升号用 `npm run version:bump[:mobile|:all]`。
+  号只在发布时前进，**不因为另一端号更小就去补号，也不因此重新打包**。当前：桌面端 v0.2.44 / 移动端 v0.2.44。
 - 移动端登录/同步统一走 CF 代理（`cy.thefish.icu/api/supabase`），不直连 `supabase.co`。
 
 ## 目录结构

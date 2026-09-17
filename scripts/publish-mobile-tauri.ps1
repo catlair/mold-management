@@ -6,6 +6,7 @@
 #
 # 分享链接：https://cy.thefish.icu/updates/mold-management-tauri-arm64-<版本>.apk
 # 前置条件：根目录 .dev 含 SUPABASE_URL / SUPABASE_ACCESS_TOKEN
+# 版本号：发布前先 npm run version:bump:mobile（移动端升到「全局最新 + 1」）—— 脚本会硬校验。
 param(
     [string]$ApkPath = "",
     [string]$Notes = ""
@@ -45,6 +46,29 @@ $version = $conf.version
 if (-not $version) {
     Write-Error "无法读取 mobile-web/src-tauri/tauri.conf.json 版本号"
     exit 1
+}
+
+# ---------- 版本序列硬校验（发布端必须持有「全局最新」号） ----------
+# 全局单序列规则（2026-09-17 定稿）：发布某端时该端取「全局最新 + 1」；没发布的端保持原号。
+# 因此发布这一刻，移动端必须正好是全局最新号 —— 否则说明这个号已被桌面端发布时用掉、或忘了升号，
+# 继续发就会与序列里已发过的版本撞号。拦在这里，别发出去才发现。
+$nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($nodeExe) {
+    # node 往 stderr 打的提示会被 PowerShell 记为错误，配合本脚本开头 $ErrorActionPreference="Stop"
+    # 会在校验刚启动时把脚本带走（构建脚本踩过同一个坑），故临时放宽。
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    # node 输出 UTF-8；控制台默认代码页（GBK）会把中文提示显示成乱码
+    try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+    & $nodeExe (Join-Path $root "scripts\sync-version.mjs") --require-latest --group mobile
+    $verSeqOk = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $prevEap
+    if (-not $verSeqOk) {
+        Write-Error "版本号序列校验未通过：先 npm run version:bump:mobile（移动端升到「全局最新 + 1」）再发布"
+        exit 1
+    }
+} else {
+    Write-Warning "[publish-mobile] 未找到 node.exe，跳过版本号序列校验"
 }
 
 # ---------- 定位 APK（默认签名 release 产物） ----------

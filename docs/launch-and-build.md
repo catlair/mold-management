@@ -136,34 +136,43 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 
 ### 发版前清单
 
-1. **版本号（分组独立，两组不要求相等）**：
+1. **版本号（全局单序列 + 分端分发）**：
 
-   两组各有唯一权威源，组内派生点由 `scripts/sync-version.mjs` 派生写入：
+   四端架构，但发布单元是**两个**：桌面端（桌面端 exe/安装包 + 桌面 Web 端，共用一份 `src/` 前端）
+   与移动端（移动 App APK + 移动 Web 端，共用一份 `mobile-web/` 前端）。
 
-   | 组 | 覆盖 | 权威源 | 组内派生点 |
+   | 发布单元 | 覆盖 | 权威源（唯一可读处） | 派生定义点 |
    | --- | --- | --- | --- |
-   | desktop | 桌面端 + 桌面 Web 端 | 根 `package.json` | `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/utils/version.ts` |
-   | mobile | 移动 App + 移动 Web 端 | `mobile-web/package.json` | `mobile-web/src-tauri/tauri.conf.json`、`.../Cargo.toml`、`.../Cargo.lock`、`.../gen/android/app/tauri.properties` |
+   | 桌面端 | 桌面端 + 桌面 Web 端（pc.cy.thefish.icu） | 根 `package.json` | `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/utils/version.ts` |
+   | 移动端 | 移动 App + 移动 Web 端（cy.thefish.icu） | `mobile-web/package.json` | `mobile-web/src-tauri/tauri.conf.json`、`.../Cargo.toml`、`.../Cargo.lock`、`.../gen/android/app/tauri.properties` |
 
    ```powershell
-   npm run version:set -- 0.2.45         # 只升 desktop 组（默认；移动端不动）
-   npm run version:set:mobile -- 0.2.44  # 只升 mobile 组（有实际交付、确要重打 APK 时才升）
-   npm run version:set:all -- 0.2.45     # 两组一起升
-   npm run version:sync                  # 按各组权威源重写派生点（幂等，不改号）
-   npm run version:check                 # 校验两组组内一致；漂移即非零退出
+   npm run version:bump               # 发布桌面端：取「全局最新 + 1」（默认只动桌面端）
+   npm run version:bump:mobile        # 发布移动端：取「全局最新 + 1」（桌面端保持原号）
+   npm run version:bump:all           # 两端同时发布：共用同一个新号
+   npm run version:sync               # 按各端权威源重写其派生点（幂等，不改号）
+   npm run version:check              # 校验各端组内自洽（:desktop / :mobile 可只查一端）
+   npm run verify:version             # 离线验证序列规则（临时目录跑真实脚本，70 项断言）
    ```
 
-   **规则：版本号 = 该端上一次实际交付的版本；没有功能变化就不升号、不重新打包。**
-   桌面端改一个按钮就要重编译 exe，移动端要重打 APK，交付方式与节奏不同，不必凑成同一个号。
+   **规则（2026-09-17 定稿）**：
+   - 版本号来自**同一个全局递增序列**；发布某端 = 该端取「全局最新 + 1」。
+     例：桌面 0.3.99 / 移动 0.3.98 → 发布移动端 → 移动 **0.3.100**，桌面仍 0.3.99；
+     随后发布桌面端 → 桌面 **0.3.101**，移动仍 0.3.100。两端同时发布则都取 0.3.100。
+   - **没参与本次发布的端保持原号**，各端号不同是正常的（不存在「漂移」一说）；
+     只有**某一端内部各定义点不一致**才是漂移，`--check` 查的就是这个。
+   - 号只在发布时前进：不因为「另一端号更小」去补号，也不因此重新打包。
+   - 「全局最新」= 各端版本号的最大值。`publish-update.ps1` / `publish-mobile-tauri.ps1` 会
+     硬校验**本次要发布的那一端正好持有全局最新号**，否则先 `version:bump` 再发（防撞号）。
 
    派生点**禁止手工编辑**（改了会被下次同步覆盖 / 校验报错）；Android
-   `versionCode = minor*1000 + patch`（0.2.43 → 2043）。
+   `versionCode = minor*1000 + patch`（0.3.100 → 3100）。
 
-   - `build:app` / `build:web` 前置只校验 **desktop 组**（`npm run version:check:desktop`），
-     移动端漂移不会阻断桌面构建。
+   - `build:app` / `build:web` 前置校验 **desktop 端**（`npm run version:check:desktop`）；
+     `mobile-web` 的 `build` / `build:tauri` 前置校验 **mobile 端**。
    - 桌面 Web 端（pc.cy.thefish.icu）与移动 Web 端（cy.thefish.icu）的界面版本号分别来自
-     构建期注入的 `__APP_VERSION__`（根 package.json）与 `mobile-web/package.json`。
-   - **热更 bundle 版本不参与本脚本**：`tauri-plugin-hot-update` 要求 bundle 版本**严格大于壳版本**，
+     构建期注入的 `__APP_VERSION__`（根 package.json）与 `mobile-web/package.json`，随同步自动生效。
+   - **热更 bundle 版本不参与本序列**：`tauri-plugin-hot-update` 要求 bundle 版本**严格大于壳版本**，
      故热更号必然高于所属端版本号，由 `publish-pc-hot-update.ps1` / `publish-hot-update.ps1` 单独指定。
    - 另需同步 `CHANGELOG.md`。
 2. `build_desktop.ps1` 现注入 5 个 SUPABASE 变量（publishable 优先、secret 兼容回退），确认 `.dev` 值为最新。

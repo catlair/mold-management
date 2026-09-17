@@ -1,38 +1,57 @@
 # 更新日志
 
 本项目为四端架构：**桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）、**移动 App**（Tauri Android，`mobile-web/src-tauri/`）、**移动 Web 端**（Vue3 PWA，`mobile-web/`，cy.thefish.icu）、**桌面 Web 端**（Vue PC Web，pc.cy.thefish.icu，备用 cyweb.thefish.icu）。
-**版本号分组独立（2026-09-17 起）**：desktop 组（桌面端 + 桌面 Web 端，权威源 = 根 `package.json`）与 mobile 组（移动 App + 移动 Web 端，权威源 = `mobile-web/package.json`）各自演进，**组间不要求相等** —— 版本号语义是「该端上一次实际交付的版本」，没有功能变化就不升号、不重新打包。**Flutter 移动端（APK/PWA）已于 2026-09-03 退役**（见 docs/mobile-stack-2026-09-03.md）。
+**版本号 = 一个全局递增序列，分端分发（2026-09-17 定稿）**：发布（= 实际交付）某一端时，该端取**「全局最新 + 1」**（全局最新 = 各端当前版本的最大值）；**没参与本次发布的端保持原号**，所以各端号可以不同，多端同时发布则共用同一个新号。每端内部的定义点由 `scripts/sync-version.mjs` 派生同步，`npm run version:check` 只校验**每一端组内自洽**（「各端必须相等」的旧契约已废止）。**Flutter 移动端（APK/PWA）已于 2026-09-03 退役**（见 docs/mobile-stack-2026-09-03.md）。
 
 版本格式：`vX.Y.Z`。
 
 ---
 
-## 2026-09-17（规则修订：版本号改为分组独立，不再「四端恒等」）
+## 2026-09-17（规则定稿：版本号 = 全局单序列，发布端取「全局最新 + 1」，未发布端保持原号）
 
 ### 背景
-上一轮为交付桌面端云端模板删除，把「四端版本号统一」一并推到 0.2.44，并建议移动端一起重打 APK —— 这是错的。
-移动端本轮**没有任何功能变化**：没有变化就不该升号，更不该重新打包。强行凑齐版本号只会让
-「源码里的版本号」与「实际交付物」脱节（移动端源码写着 0.2.44，而线上 APK 仍是 0.2.43）。
+围绕「版本号该怎么升」来回折腾了三轮，根子在我把「统一」理解错了：
+- 第一轮：为交付桌面端删除功能，把四端一起升到 0.2.44，还建议移动端一起重打 APK —— 移动端毫无功能
+  变化，不该升号也不该重打包。
+- 第二轮：改成「两组各自独立演进」，又走偏 —— 那样桌面与移动各有一条序列，迟早出现**两个端各自
+  消耗掉同一个号**（谁也说不清 0.3.100 是桌面发的还是移动发的），也允许把版本号往回退。
+
+### 规则（定稿）
+**版本号来自同一个全局递增序列，按发布单元分发：**
+
+| 场景 | 结果 |
+| --- | --- |
+| 桌面 0.3.99 / 移动 0.3.98 → 发布移动端 | 移动 **0.3.100**，桌面仍 **0.3.99** |
+| 随后发布桌面端 | 桌面 **0.3.101**，移动仍 **0.3.100** |
+| 只发布桌面端（0.3.99 / 0.3.98） | 桌面 **0.3.100**，移动仍 **0.3.98** |
+| 两端同时发布（都 0.3.99） | 两端都是 **0.3.100**（共用同一个新号） |
+
+- 发布（= **实际交付**）才升号；**没参与本次发布的端保持原号** —— 各端号不同是常态，不是漂移。
+- 「全局最新」= 各端当前版本的最大值（最近一次发布消耗掉的那个号）。
+- 只有**某一端内部各定义点不一致**才算漂移，`--check` 查的就是这个；「各端必须相等」的旧契约废止。
+- 号只前进不后退：不允许把某端版本号改回序列里已用过的号。
 
 ### 变更
-- `scripts/sync-version.mjs` 重写为**分组 SSOT**：
-  - desktop 组 = 桌面端 + 桌面 Web 端，权威源 = 根 `package.json`
-  - mobile 组 = 移动 App + 移动 Web 端，权威源 = `mobile-web/package.json`
-  - 组间**不要求相等**；`--check` 校验各组组内一致（`--group desktop` 可只查桌面组）。
-  - `--set` **默认只动 desktop 组**（避免「顺手」把没改动的那端一起升号）；移动端须显式
-    `--group mobile`，两组齐升用 `--group all`。
-- 移动端版本号回退 **0.2.44 → 0.2.43**（与线上 APK / `tauri-mobile.json` 对齐）：
-  `mobile-web/package.json`、`mobile-web/src-tauri/tauri.conf.json`、`.../Cargo.toml`、`.../Cargo.lock`
-  （`gen/android/app/tauri.properties` 为生成物，同步回退但已 gitignore）。
-- `package.json` scripts：新增 `version:check:desktop` / `version:set:mobile` / `version:set:all`；
-  `prebuild:app` / `prebuild:web` 改挂 `version:check:desktop`（移动端漂移不再阻断桌面构建）。
-- 文档与注释同步：`README.md`、`docs/launch-and-build.md`（发版前清单改为分组表）、
-  `docs/mobile-stack-2026-09-03.md`、`vite.config.ts`、`mobile-web/vite.config.ts`、
-  `src/utils/version.ts`、`publish-hot-update.ps1` / `publish-pc-hot-update.ps1` 注释。
+- `scripts/sync-version.mjs` 重写：
+  - 发布单元收敛为两个：**桌面端**（桌面 exe/安装包 + 桌面 Web，共用一份 `src/`）与
+    **移动端**（移动 App APK + 移动 Web，共用一份 `mobile-web/`），各自权威源 + 4 个派生点。
+  - `--bump [--group desktop|mobile|all]`：取「全局最新 + 1」写入目标端（默认桌面端）；
+    `--set` 仍保留但**拒绝 ≤ 全局最新的号**（除非 `--force`）；`--dry-run` 只看不落盘。
+  - `--check [--group …]`：校验各端组内自洽；`--require-latest`：发布前硬校验本端持有全局最新号。
+- `package.json`：`version:bump` / `:mobile` / `:all`、`version:check[:desktop|:mobile]`、`version:sync`、
+  `version:set`、`verify:version`；`prebuild:app` / `prebuild:web` 挂 `version:check:desktop`；
+  `mobile-web` 的 `build` / `build:tauri` 前置 `version:check:mobile`。
+- `publish-update.ps1` / `publish-mobile-tauri.ps1`：上传前硬校验「本次发布的这一端正好持有全局最新号」，
+  不通过直接退出（防撞号）；node 写 stderr 会被 PS 误判为错误，已按 build 脚本同样方式放宽。
+- 新增 `scripts/verify-version-sequence.mjs`（`npm run verify:version`）：在临时目录搭最小四端副本，
+  用真实脚本跑发布动作，覆盖上表全部场景 + 依赖版本不被误改 + sync 修复漂移，**70 项断言全通过**。
+- 文档与注释同步：`README.md`、本文件、`docs/launch-and-build.md`（发版前清单改为发布单元表）、
+  `docs/mobile-stack-2026-09-03.md`、`vite.config.ts`、`mobile-web/vite.config.ts`、`src/utils/version.ts`、
+  `publish-hot-update.ps1` / `publish-pc-hot-update.ps1` 注释。
 
 ### 判据
-`node scripts/sync-version.mjs --check` → 两组各自组内一致即通过：
-桌面端 `0.2.44`、移动端 `0.2.43`，**同时成立**。
+- `node scripts/sync-version.mjs --check` → 桌面端 0.2.44（5 个定义点一致）/ 移动端 0.2.44（5 个定义点一致）。
+- `npm run verify:version` → 70 项断言全通过（含 0.3.99/0.3.98 → 0.3.100 → 0.3.101 的完整序列）。
 
 ---
 
@@ -79,8 +98,8 @@
   源码不变量 + **真实云端存/读/删闭环**（临时行自动清理），25 项断言全通过。
 
 ### 交付（v0.2.44）
-- 版本号：**桌面端 0.2.44**（`sync-version.mjs`，desktop 组 4 个定义点）；移动端本次无改动，
-  保持 **0.2.43**（不升号、不重新打包）。
+- 版本号：**发布桌面端 → 取「全局最新 + 1」= 0.2.44**（`npm run version:bump`，桌面端 5 个定义点）。
+  移动端本次无功能变化，**不升号、不重新打包**（线上 APK 仍为 0.2.43）。
 - 桌面端**已重新编译**（0.2.43 的安装包没有删除按钮——它是新增 Rust 命令，前端页面又内嵌在 exe 里，
   只能靠重打包交付）；兼容列让旧版读取即时恢复，但删除必须升级到本版。
 - 判据（不用看日志，看界面即可区分新旧）：本版模板对话框底部是「刷新 / 关闭」，
