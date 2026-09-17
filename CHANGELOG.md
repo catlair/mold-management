@@ -1,7 +1,7 @@
 # 更新日志
 
 本项目为四端架构：**桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）、**移动 App**（Tauri Android，`mobile-web/src-tauri/`）、**移动 Web 端**（Vue3 PWA，`mobile-web/`，cy.thefish.icu）、**桌面 Web 端**（Vue PC Web，pc.cy.thefish.icu，备用 cyweb.thefish.icu）。
-自 v0.1.7 起各端版本号保持一致；**Flutter 移动端（APK/PWA）已于 2026-09-03 退役**（见 docs/mobile-stack-2026-09-03.md）。
+**版本号分组独立（2026-09-17 起）**：desktop 组（桌面端 + 桌面 Web 端，权威源 = 根 `package.json`）与 mobile 组（移动 App + 移动 Web 端，权威源 = `mobile-web/package.json`）各自演进，**组间不要求相等** —— 版本号语义是「该端上一次实际交付的版本」，没有功能变化就不升号、不重新打包。**Flutter 移动端（APK/PWA）已于 2026-09-03 退役**（见 docs/mobile-stack-2026-09-03.md）。
 
 版本格式：`vX.Y.Z`。
 

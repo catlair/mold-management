@@ -136,13 +136,25 @@ powershell -ExecutionPolicy Bypass -File build_desktop.ps1
 
 ### 发版前清单
 
-1. **版本号统一（唯一权威源 = 根 `package.json` 的 `version`）**：
+1. **版本号（分组独立，两组不要求相等）**：
+
+   两组各有唯一权威源，组内派生点由 `scripts/sync-version.mjs` 派生写入：
+
+   | 组 | 覆盖 | 权威源 | 组内派生点 |
+   | --- | --- | --- | --- |
+   | desktop | 桌面端 + 桌面 Web 端 | 根 `package.json` | `src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/utils/version.ts` |
+   | mobile | 移动 App + 移动 Web 端 | `mobile-web/package.json` | `mobile-web/src-tauri/tauri.conf.json`、`.../Cargo.toml`、`.../Cargo.lock`、`.../gen/android/app/tauri.properties` |
 
    ```powershell
-   npm run version:set -- 0.2.44   # 设置新的四端统一版本号，并同步全部派生定义点
-   npm run version:sync            # 仅按根版本号重写派生点（幂等，不改号）
-   npm run version:check           # 仅校验；漂移即非零退出（已前置挂在 build:app / build:web）
+   npm run version:set -- 0.2.45         # 只升 desktop 组（默认；移动端不动）
+   npm run version:set:mobile -- 0.2.44  # 只升 mobile 组（有实际交付、确要重打 APK 时才升）
+   npm run version:set:all -- 0.2.45     # 两组一起升
+   npm run version:sync                  # 按各组权威源重写派生点（幂等，不改号）
+   npm run version:check                 # 校验两组组内一致；漂移即非零退出
    ```
+
+   **规则：版本号 = 该端上一次实际交付的版本；没有功能变化就不升号、不重新打包。**
+   桌面端改一个按钮就要重编译 exe，移动端要重打 APK，交付方式与节奏不同，不必凑成同一个号。
 
    派生点**禁止手工编辑**（改了会被下次同步覆盖 / 校验报错）；Android
    `versionCode = minor*1000 + patch`（0.2.43 → 2043）。
