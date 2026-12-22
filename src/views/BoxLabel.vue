@@ -779,14 +779,14 @@ function buildPrintHtml(): string {
     .label td.company { text-align: center; font-size: 10pt; height: 6.5mm; white-space: nowrap; }
     .label td.name-val { font-size: 9pt; text-align: center; word-break: break-all; }
     /* qr-img 放在 qr-cell 内：随单元格垂直居中（vertical-align: middle + text-align: center），
-       8px 内边距让二维码比满格略小、四周留白，object-fit: contain 保持等比 */
+       5.5px 内边距让二维码比满格略小、四周留白，object-fit: contain 保持等比 */
     .label .qr-img {
       position: absolute;
       inset: 0;
       margin: auto;
       width: calc(100% - 2px);
       height: calc(100% - 2px);
-      padding: 8px;
+      padding: 5.5px;
       box-sizing: border-box;
       object-fit: contain;
     }
@@ -913,7 +913,7 @@ function buildPrintHtml(): string {
   margin: auto;
   width: calc(100% - 2px);
   height: calc(100% - 2px);
-  padding: 8px;
+  padding: 5.5px;
   box-sizing: border-box;
   object-fit: contain;
 }
