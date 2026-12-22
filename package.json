@@ -9,7 +9,7 @@
     "prebuild:app": "npm run version:check:desktop",
     "build:app": "npx tauri build",
     "preview": "vite preview",
-    "tauri": "tauri dev",
+    "tauri": "tauri",
     "version:check": "node scripts/sync-version.mjs --check",
     "version:check:desktop": "node scripts/sync-version.mjs --check --group desktop",
     "version:sync": "node scripts/sync-version.mjs",
