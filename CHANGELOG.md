@@ -1,9 +1,20 @@
 # 更新日志
 
-本项目为四端架构：**桌面端**（Tauri 2 + Vue 3，`src/`、`src-tauri/`）、**移动 App**（Tauri Android，`mobile-web/src-tauri/`）、**移动 Web 端**（Vue3 PWA，`mobile-web/`，cy.thefish.icu）、**桌面 Web 端**（Vue PC Web，pc.cy.thefish.icu，备用 cyweb.thefish.icu）。
-**版本号 = 一个全局递增序列，分端分发（2026-09-17 定稿）**：发布（= 实际交付）某一端时，该端取**「全局最新 + 1」**（全局最新 = 各端当前版本的最大值）；**没参与本次发布的端保持原号**，所以各端号可以不同，多端同时发布则共用同一个新号。每端内部的定义点由 `scripts/sync-version.mjs` 派生同步，`npm run version:check` 只校验**每一端组内自洽**（「各端必须相等」的旧契约已废止）。**Flutter 移动端（APK/PWA）已于 2026-09-03 退役**（见 docs/mobile-stack-2026-09-03.md）。
+纯本地桌面单机版（Tauri 2 + Vue 3，`src/`、`src-tauri/`）。所有云端同步（Supabase）、WebDAV、移动端/Web 端已于 2026-12-22 从仓库移除；更早条目为云端架构时期的历史记录。
 
 版本格式：`vX.Y.Z`。
+
+---
+
+## 移除 Supabase 与云端相关代码（2026-12-22）
+
+- 删除 `supabase/`（schema / 迁移 / RLS / 云函数）与所有 Supabase 运维脚本（backup / migrate / prune / publish / deploy / 校验）
+- 删除 `mobile-web/`（依赖 Supabase 的移动 App / PWA / Cloudflare Worker 代理）与 `mold_mobile/` 残留构建产物
+- `shared/` 仅保留桌面端使用的纯工具（导出列定义、冲头命名、搜索归一化），移除共享 API 层（`shared/src/api/`）与 `@supabase/supabase-js` peer 依赖
+- 删除 Supabase 相关 agent skills、开发记忆/计划与文档；重写 README、架构文档、构建文档为纯本地版
+- 清理 `package.json`：移除 `prune:storage*`、移动端版本脚本、`tauri-plugin-hot-update-api` 依赖；`scripts/sync-version.mjs` 收敛为仅桌面端
+- 移除跟踪的运行时数据（`data/attachments/`）；`.gitignore` 忽略之
+- `build_desktop.ps1` 不再注入任何云端/更新签名环境变量
 
 ---
 

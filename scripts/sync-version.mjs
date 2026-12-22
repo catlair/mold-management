@@ -2,11 +2,9 @@
 /**
  * 版本号：全局单序列 + 分端分发
  * ---------------------------------------------------------------------------
- * 四端架构，但**发布单元只有两个**：
- *   桌面端 = 桌面端（Tauri Windows 安装包 / exe）+ 桌面 Web 端（pc.cy.thefish.icu）
- *            —— 同一份 src/ 前端 + src-tauri/ 壳
- *   移动端 = 移动 App（Tauri Android APK）+ 移动 Web 端（cy.thefish.icu）
- *            —— 同一份 mobile-web/ 前端 + mobile-web/src-tauri/ 壳
+ * 纯本地桌面单机版（发布单元只有桌面端）：
+ *   桌面端 = 桌面端（Tauri Windows 安装包 / exe）
+ *            —— src/ 前端 + src-tauri/ 壳
  *
  * 规则（2026-09-17 主人定稿）：
  *
@@ -27,18 +25,11 @@
  *
  * 用法：
  *   node scripts/sync-version.mjs                                   # 按各端权威源重写其定义点（幂等，不改号）
- *   node scripts/sync-version.mjs --check                           # 校验两端组内自洽（发布前必跑）
- *   node scripts/sync-version.mjs --check --group mobile            # 只查移动端
- *   node scripts/sync-version.mjs --bump                            # 发布桌面端：全局最新 + 1（默认组）
- *   node scripts/sync-version.mjs --bump --group mobile             # 发布移动端
- *   node scripts/sync-version.mjs --bump --group all                # 两端共用同一个新号（同时发布）
- *   node scripts/sync-version.mjs --require-latest --group desktop  # 发布前硬校验（发布脚本内部调用）
- *   node scripts/sync-version.mjs --set 0.3.101 [--group …]         # 手工指定号（一般不用；≤ 全局最新会被拒）
+ *   node scripts/sync-version.mjs --check                           # 校验桌面端组内自洽（发布前必跑）
+ *   node scripts/sync-version.mjs --bump                            # 发布桌面端：全局最新 + 1
+ *   node scripts/sync-version.mjs --require-latest --group desktop  # 发布前硬校验
+ *   node scripts/sync-version.mjs --set 0.3.101                     # 手工指定号（一般不用；≤ 全局最新会被拒）
  *   任意模式可加 --dry-run 只看结果不落盘。
- *
- * 注意：**热更 bundle 版本不参与本序列**。tauri-plugin-hot-update 的水位线规则要求
- * `bundle 版本 严格大于 壳版本`，故热更号必然高于所属端版本号，由
- * scripts/publish-pc-hot-update.ps1 / publish-hot-update.ps1 单独指定。
  * ---------------------------------------------------------------------------
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -83,10 +74,10 @@ export function globalLatest(versions) {
 export const ENDS = {
   desktop: {
     label: '桌面端',
-    covers: '桌面端（Tauri Windows）+ 桌面 Web 端（pc.cy.thefish.icu）',
+    covers: '桌面端（Tauri Windows）',
     canonical: 'package.json',
     points: [
-      { kind: 'json', file: 'package.json', label: '桌面端 + 桌面 Web 端（权威源）' },
+      { kind: 'json', file: 'package.json', label: '桌面端（权威源）' },
       { kind: 'json', file: 'src-tauri/tauri.conf.json', label: '桌面端壳（Tauri Windows）' },
       { kind: 'cargo', file: 'src-tauri/Cargo.toml', label: '桌面端壳（Cargo）' },
       {
@@ -96,30 +87,7 @@ export const ENDS = {
         label: '桌面端锁文件（Cargo.lock）',
         optional: true,
       },
-      { kind: 'tsconst', file: 'src/utils/version.ts', label: '桌面 Web 端（浏览器回退常量）', optional: true },
-    ],
-  },
-  mobile: {
-    label: '移动端',
-    covers: '移动 App（Tauri Android APK）+ 移动 Web 端（cy.thefish.icu）',
-    canonical: 'mobile-web/package.json',
-    points: [
-      { kind: 'json', file: 'mobile-web/package.json', label: '移动 App + 移动 Web 端（权威源）' },
-      { kind: 'json', file: 'mobile-web/src-tauri/tauri.conf.json', label: '移动 App 壳（Tauri Android）' },
-      { kind: 'cargo', file: 'mobile-web/src-tauri/Cargo.toml', label: '移动 App 壳（Cargo）' },
-      {
-        kind: 'cargolock',
-        file: 'mobile-web/src-tauri/Cargo.lock',
-        pkg: 'mold-mobile',
-        label: '移动 App 锁文件（Cargo.lock）',
-        optional: true,
-      },
-      {
-        kind: 'android',
-        file: 'mobile-web/src-tauri/gen/android/app/tauri.properties',
-        label: '移动 App（Android 原生清单，生成物）',
-        optional: true,
-      },
+      { kind: 'tsconst', file: 'src/utils/version.ts', label: '版本回退常量', optional: true },
     ],
   },
 }
@@ -277,7 +245,7 @@ function main() {
   const groups = groupArg === 'all' ? END_NAMES : [groupArg]
   for (const g of groups) {
     if (!ENDS[g]) {
-      console.error(`[version] --group 只接受 desktop | mobile | all，收到：${groupArg}`)
+      console.error(`[version] --group 只接受 desktop，收到：${groupArg}`)
       process.exit(2)
     }
   }
@@ -301,7 +269,7 @@ function main() {
 
   const latest = globalLatest(states.map((s) => s.version))
   const targetStates = states.filter((s) => groups.includes(s.name))
-  const scopeText = groupArg === 'all' ? '两端' : `${ENDS[groupArg].label}`
+  const scopeText = `${ENDS[groupArg].label}`
 
   // ---- check：组内自洽 + 号不超全局最新 ----
   if (mode === 'check') {
@@ -366,7 +334,7 @@ function main() {
           states.map((s) => `${s.end.label} ${s.version}`).join(' / ') +
           '）—— 该号已在序列里用掉，会造成撞号。',
       )
-      console.error('[version] 升号请用：npm run version:bump[:mobile|:all]；确要回退/修正旧号，加 --force。')
+      console.error('[version] 升号请用：npm run version:bump；确要回退/修正旧号，加 --force。')
       process.exit(1)
     }
     newVersion = setVersion

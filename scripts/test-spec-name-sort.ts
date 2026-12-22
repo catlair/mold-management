@@ -1,8 +1,6 @@
 /**
  * 螺丝规格 / 牙板 打印排序单元测试。
- * 真实数据来自云端 Supabase（scripts/real-screw-names.json、scripts/real-die-names.json），
- * 由 scripts/pull-real-names.mjs 拉取。运行：
- *   node scripts/pull-real-names.mjs            # 拉取螺丝规格+牙板名称
+ * 真实数据快照存于 scripts/real-screw-names.json、scripts/real-die-names.json。运行：
  *   node --experimental-strip-types scripts/test-spec-name-sort.ts
  */
 import { readFileSync } from 'node:fs'

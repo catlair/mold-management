@@ -1,7 +1,7 @@
 /**
  * 标签打印 · 产品模板存储 —— **仅本机（localStorage），不上云**。
  *
- * 历史：模板一度走云端（Supabase `box_label_preset` 表 + Rust 命令
+ * 历史：模板一度走云端（`box_label_preset` 表 + Rust 命令
  * `list_box_label_presets` / `save_box_label_preset` / `delete_box_label_preset`）。
  * 2026-09-17 主人定规「标签只存储本地，不上云」，故改为单机存储：
  *   - 首次使用（本机从未写过）用**出厂内置模板**初始化一次，并立刻落盘；

@@ -1,5 +1,5 @@
 //! 应用配置：Config / AppState、Agent 配置结构、加载保存与凭据解析。
-//! 桌面端为纯本地应用：不包含任何云端同步（Supabase）或 WebDAV 配置。
+//! 桌面端为纯本地应用：不包含任何云端同步配置。
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;

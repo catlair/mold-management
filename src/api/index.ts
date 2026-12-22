@@ -1,5 +1,5 @@
 // 桌面端数据层（纯本地）：所有读写走 Tauri invoke → Rust 本地 SQLite。
-// 本版本已去网络化：无 Supabase 云端同步、无 WebDAV、无自动更新，也不存在浏览器分支。
+// 本版本已去网络化：无云端同步、无 WebDAV、无自动更新，也不存在浏览器分支。
 import { invoke } from '@tauri-apps/api/core'
 
 // 纯桌面应用：始终运行在 Tauri 环境（保留该判断以兼容既有分支代码）。
