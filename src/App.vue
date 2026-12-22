@@ -67,10 +67,6 @@
             <template #icon><t-icon name="ticket" /></template>
             包装箱标识
           </t-menu-item>
-          <t-menu-item value="/agent" to="/agent">
-            <template #icon><t-icon name="chat" /></template>
-            AI 助手
-          </t-menu-item>
         </t-submenu>
       </t-menu>
       <ThemeToggle :collapsed="isCollapse" />
@@ -87,9 +83,7 @@
     <t-content class="app-main">
       <router-view v-slot="{ Component }">
         <transition name="fade-slide" mode="out-in">
-          <keep-alive include="Agent">
-            <component :is="Component" />
-          </keep-alive>
+          <component :is="Component" />
         </transition>
       </router-view>
     </t-content>

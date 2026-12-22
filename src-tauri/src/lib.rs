@@ -1,18 +1,14 @@
-mod agent;
 mod attachments;
 mod backup;
 mod data_package;
 mod db;
 mod excel;
 mod log;
-mod secret_store;
 mod storage;
 mod app_config;
 mod records;
 mod excel_io;
 mod backup_mgr;
-mod agent_exec;
-mod agent_cmds;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -166,20 +162,6 @@ pub fn run() {
             records::set_die_machine_types,
             records::get_punch_specs,
             records::set_punch_specs,
-            agent_cmds::compare_excel,
-            agent_cmds::agent_analyze_excel,
-            agent_cmds::get_agent_config,
-            agent_cmds::set_agent_config,
-            agent_cmds::agent_chat,
-            agent_exec::apply_agent_change,
-            agent_exec::apply_agent_changes,
-            agent_cmds::get_agent_knowledge,
-            agent_cmds::add_agent_knowledge,
-            agent_cmds::remove_agent_knowledge,
-            agent_cmds::remove_agent_knowledge_entry,
-            agent_cmds::get_agent_conversation,
-            agent_cmds::append_agent_conversation,
-            agent_cmds::clear_agent_conversation,
             records::list_screw_attachments,
             records::get_screw_attachment_counts,
             records::import_screw_attachment,

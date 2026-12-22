@@ -7,7 +7,7 @@
 - **唯一真源**：本机 SQLite 数据库（`.db` 文件，默认路径见「设置 → 数据与备份 → 数据文件配置」）。
 - 业务表：螺丝规格 / 冲头 / 牙板 / 皮带 / 主模具 / 剪刀 / 上冲 各自的信息表、入库/领用记录、关联表与库存汇总表。
 - 操作日志：写入同一 SQLite 数据库的 `operation_log` 表（保留 365 天 / 最多 5 万条），仅本机可查。
-- 系统设置：`allow_delete`、`die_machine_types`、`punch_specs` 等存 SQLite 系统设置表；`config.json` 存路径、备份、AI 配置等本机配置（位于配置目录，Windows 为 `%APPDATA%\mold-management\`）。
+- 系统设置：`allow_delete`、`die_machine_types`、`punch_specs` 等存 SQLite 系统设置表；`config.json` 存路径、备份等本机配置（位于配置目录，Windows 为 `%APPDATA%\mold-management\`）。
 
 ## 附件
 
@@ -26,11 +26,6 @@
 - 按保留份数自动清理旧备份；锁定备份不参与清理。
 - 恢复备份前会自动备份当前数据；恢复后需重启应用生效。
 - 导入完整数据包 / Excel 前也会自动创建联合备份。
-
-## AI 助手
-
-- 业务上下文由本机 SQLite 组装后发给用户配置的 LLM 接口（唯一网络出口，Key 存系统凭据库）。
-- 会话消息存 `config.json` 同目录 `agent_conversations/<会话>.json`（单会话上限 500 条）；知识库与跨会话记忆存 `config.json`。
 
 ## 数据导入导出
 

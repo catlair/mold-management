@@ -6,6 +6,17 @@
 
 ---
 
+## 移除 AI 助手（2026-12-22）
+
+- 删除前端 AI 助手页 `src/views/Agent.vue`、路由 `/agent`、侧边栏入口、各业务页「问 AI」按钮（7 个页面）
+- 删除 Rust 后端 `agent.rs` / `agent_cmds.rs` / `agent_exec.rs` / `secret_store.rs` 及全部 agent 相关 Tauri 命令
+- 清理 `app_config.rs` 中 Agent 配置结构、内置服务商预设、记忆/知识库字段；`Config` 仅保留路径/备份/设置
+- 移除依赖：`reqwest`（Rust）、`keyring`（Rust 各平台）、`marked`（前端）；删除 `src/utils/markdown.ts`、`src/config/zenModels.ts`
+- 清理 `excel.rs` 中仅供 AI 使用的 Excel 差异对比代码
+- 桌面端现为完全离线应用：无任何网络请求出口
+
+---
+
 ## 移除 Supabase 与云端相关代码（2026-12-22）
 
 - 删除 `supabase/`（schema / 迁移 / RLS / 云函数）与所有 Supabase 运维脚本（backup / migrate / prune / publish / deploy / 校验）

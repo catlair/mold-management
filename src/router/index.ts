@@ -43,11 +43,6 @@ const router = createRouter({
       component: () => import('../views/UpperPunch.vue')
     },
     {
-      path: '/agent',
-      name: 'Agent',
-      component: () => import('../views/Agent.vue')
-    },
-    {
       path: '/configuration-management',
       name: 'ConfigurationManagement',
       component: () => import('../views/PageManagement.vue')

@@ -8,10 +8,6 @@
             <span>牙板管理</span>
           </div>
           <div class="header-right">
-            <t-button variant="outline" @click="askAgent">
-              <template #icon><t-icon name="chat" /></template>
-              问 AI
-            </t-button>
             <t-button @click="openPrint">
               <template #icon><t-icon name="print" /></template>
               打印
@@ -354,7 +350,6 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
-import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { dieApi, dieOrderApi, dieUseApi, dieLinkApi, screwSpecApi, stockCalcApi, dieMachineTypeApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
@@ -419,10 +414,6 @@ const activeTab = ref('info')
 const dieList = ref<any[]>([])
 const tableSearch = ref('')
 
-const router = useRouter()
-const askAgent = () => {
-  router.push({ path: '/agent', query: { from: '牙板管理', table: '牙板信息表', filter: tableSearch.value, tab: activeTab.value } })
-}
 const { highlightId } = useHighlight(dieList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])

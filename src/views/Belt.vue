@@ -8,10 +8,6 @@
             <span>皮带管理</span>
           </div>
           <div class="header-right">
-            <t-button variant="outline" @click="askAgent">
-              <template #icon><t-icon name="chat" /></template>
-              问 AI
-            </t-button>
             <t-button theme="primary" @click="handleAdd">
               <template #icon><t-icon name="add" /></template>
               添加皮带
@@ -212,7 +208,6 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
-import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { beltApi, beltOrderApi, beltUseApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
@@ -238,10 +233,6 @@ const activeTab = ref('info')
 const beltList = ref<any[]>([])
 const tableSearch = ref('')
 
-const router = useRouter()
-const askAgent = () => {
-  router.push({ path: '/agent', query: { from: '皮带管理', table: '皮带信息表', filter: tableSearch.value, tab: activeTab.value } })
-}
 const { highlightId } = useHighlight(beltList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])

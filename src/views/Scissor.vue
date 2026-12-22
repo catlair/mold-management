@@ -8,10 +8,6 @@
             <span>剪刀管理</span>
           </div>
           <div class="header-right">
-            <t-button variant="outline" @click="askAgent">
-              <template #icon><t-icon name="chat" /></template>
-              问 AI
-            </t-button>
             <t-button theme="primary" @click="handleAdd">
               <template #icon><t-icon name="add" /></template>
               添加剪刀
@@ -273,7 +269,6 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
-import { useRouter } from 'vue-router'
 import type { FormInstanceFunctions, FormProps } from 'tdesign-vue-next'
 import { scissorApi, scissorOrderApi, scissorUseApi, scissorLinkApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
@@ -299,10 +294,6 @@ const activeTab = ref('info')
 const scissorList = ref<any[]>([])
 const tableSearch = ref('')
 
-const router = useRouter()
-const askAgent = () => {
-  router.push({ path: '/agent', query: { from: '剪刀管理', table: '剪刀信息表', filter: tableSearch.value, tab: activeTab.value } })
-}
 const { highlightId } = useHighlight(scissorList)
 const orderList = ref<any[]>([])
 const useList = ref<any[]>([])
