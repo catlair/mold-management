@@ -46,6 +46,9 @@ jobs:
           releaseBody: '桌面端 Windows 安装包（NSIS）。纯本地版本：数据仅存本机。'
           releaseDraft: false
           prerelease: false
+          # 安装包源文件名为中文「螺丝管理_…」，GitHub 上传时会把非 ASCII 字符去掉变成 "_0.2.x…"，
+          # 这里显式指定 ASCII 资产名。
+          releaseAssetNamePattern: 'mold-management_[version]_[arch][setup].[ext]'
 
       - name: Upload installer artifact
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
