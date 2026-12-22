@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.local
+.env.local
+.env.web
+*.tsbuildinfo
+*.err
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+!.env.example

@@ -160,6 +160,8 @@ pub fn run() {
             backup_mgr::restore_backup,
             records::get_allow_delete,
             records::set_allow_delete,
+            records::get_offline_mode,
+            records::set_offline_mode,
             records::get_die_machine_types,
             records::set_die_machine_types,
             records::get_punch_specs,
@@ -182,6 +184,8 @@ pub fn run() {
             records::get_screw_attachment_counts,
             records::import_screw_attachment,
             records::read_screw_attachment,
+            records::get_screw_attachment_path,
+            records::read_screw_attachment_raw,
             records::update_screw_attachment,
             records::delete_screw_attachment,
         ])

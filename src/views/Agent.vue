@@ -431,7 +431,7 @@ const currentProfile = computed(() => profiles.value.find(p => p.id === active.v
 const editVisible = ref(false)
 const editingId = ref('')
 const editingKeyConfigured = ref(false)
-const editForm = reactive({ name: '', kind: 'builtin' as 'builtin' | 'custom', provider: 'opencode-zen', format: 'openai', endpoint: '', model: 'deepseek-v4-flash-free', apiKey: '' })
+const editForm = reactive({ name: '', kind: 'builtin' as 'builtin' | 'custom', provider: 'opencode-zen', format: 'openai', endpoint: '', model: 'hy3-free', apiKey: '' })
 const pendingKeys = new Map<string, string>()
 
 const builtinLabel = (value: string) => builtins.value.find(b => b.value === value)?.label ?? value
@@ -462,7 +462,7 @@ const openAdd = () => {
     provider: defaultProvider,
     format: 'openai',
     endpoint: '',
-    model: zenFreeModels.value[0]?.id || 'deepseek-v4-flash-free',
+    model: zenFreeModels.value[0]?.id || 'hy3-free',
     apiKey: '',
   })
   editVisible.value = true
@@ -480,7 +480,7 @@ const openEdit = (p: AgentProfileView) => {
 const onKindChange = () => {
   if (editForm.kind === 'builtin') {
     editForm.provider = 'opencode-zen-free'
-    editForm.model = zenFreeModels.value[0]?.id || 'deepseek-v4-flash-free'
+    editForm.model = zenFreeModels.value[0]?.id || 'hy3-free'
     editForm.format = 'openai'
     editForm.apiKey = ''
   } else {

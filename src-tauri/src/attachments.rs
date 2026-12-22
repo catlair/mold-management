@@ -63,7 +63,7 @@ pub fn validate_root(root: &Path) -> Result<(), String> {
     }
     let attachments = load_index(root)?;
     for attachment in &attachments {
-        // 云端同步来的条目文件采用懒下载，首次打开前不在盘上是正常状态，跳过；
+        // 文件缺失的旧条目容忍跳过（不因个别文件被移动而拒绝整个附件目录）；
         // 但路径越界（索引被注入了 ../ 之类）仍是硬错误。
         match resolve_stored_path(root, &attachment.relative_path) {
             Ok(_) => {}
@@ -332,18 +332,52 @@ pub fn import(
     Ok(attachment)
 }
 
-pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
+/// 解析附件元数据与本地文件绝对路径。read_content / content_path 共用。纯本地：文件缺失即报错。
+fn resolve_attachment_file(
+    data_file_path: &str,
+    attachment_id: &str,
+) -> Result<(ScrewAttachment, PathBuf), String> {
     let root = attachment_root(data_file_path)?;
     let index = load_index(&root)?;
     let attachment = index
         .into_iter()
         .find(|item| item.id == attachment_id)
         .ok_or_else(|| "附件记录不存在".to_string())?;
-    // 纯本地：附件二进制始终在本地附件目录，缺失即报错（无云端懒下载）。
     let path = resolve_stored_path(&root, &attachment.relative_path)?;
+    Ok((attachment, path))
+}
+
+pub fn read_content(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
+    let (attachment, path) = resolve_attachment_file(data_file_path, attachment_id)?;
     let bytes = fs::read(path).map_err(|e| format!("读取附件失败: {e}"))?;
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(json!({ "attachment": attachment, "data": data }))
+}
+
+/// 读取附件原始字节（配合 read_screw_attachment_raw 经 tauri::ipc::Response 传输，
+/// 不做 base64/JSON 序列化，避免大文件卡顿）。
+pub fn read_bytes(
+    data_file_path: &str,
+    attachment_id: &str,
+) -> Result<(ScrewAttachment, Vec<u8>), String> {
+    let (attachment, path) = resolve_attachment_file(data_file_path, attachment_id)?;
+    let bytes = fs::read(path).map_err(|e| format!("读取附件失败: {e}"))?;
+    Ok((attachment, bytes))
+}
+
+/// 返回附件元数据与本地文件**绝对路径**（不做 base64）。
+/// 前端经 Tauri asset 协议（convertFileSrc）直读文件，避免大图 base64 过 IPC 导致 WebView 卡顿/无响应。
+/// 注意：不要返回 canonicalize() 的 `\\?\E:\...` 形式——asset 协议/scope 匹配对 UNC 前缀路径会失败，
+/// 这里用「root.join(relative_path)」的普通绝对路径（canonical 结果仅用于存在性/越界校验）。
+/// 调用方（records::get_screw_attachment_path）负责把该路径加入 asset 协议运行时白名单。
+pub fn content_path(data_file_path: &str, attachment_id: &str) -> Result<Value, String> {
+    let (attachment, _canonical) = resolve_attachment_file(data_file_path, attachment_id)?;
+    let root = attachment_root(data_file_path)?;
+    let plain = root.join(&attachment.relative_path);
+    Ok(json!({
+        "attachment": attachment,
+        "localPath": plain.to_string_lossy(),
+    }))
 }
 
 pub fn update(

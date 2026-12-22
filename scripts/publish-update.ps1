@@ -9,12 +9,23 @@
 #   1. 已用 build_desktop.ps1 构建（产物 src-tauri\target\release\bundle\nsis\螺丝管理_<ver>_x64-setup.exe + .sig）
 #   2. 根目录 .dev 含 SUPABASE_URL / SUPABASE_ACCESS_TOKEN
 #   3. （可选）移动端 APK：mold_mobile\build\app\outputs\flutter-apk\app-release.apk，或 -ApkPath 指定
+#   4. 版本号已升到「全局最新 + 1」：npm run version:bump（桌面端）—— 脚本会硬校验，不通过直接退出
 param(
     [string]$Notes = "",
-    [string]$ApkPath = ""
+    [string]$ApkPath = "",
+    # 更新说明也可经 UTF-8 文件传入（推荐）：命令行直接传中文在部分环境会被错误转码进清单
+    [string]$NotesFile = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($NotesFile) {
+    if (-not (Test-Path $NotesFile)) {
+        Write-Error "-NotesFile 指定的文件不存在：$NotesFile"
+        exit 1
+    }
+    $Notes = [System.IO.File]::ReadAllText($NotesFile).Trim()
+}
 
 $root = Split-Path -Parent $PSScriptRoot
 $devFile = Join-Path $root ".dev"
@@ -32,8 +43,13 @@ function Get-DevValue($name) {
 }
 $supabaseUrl = Get-DevValue "SUPABASE_URL"
 $accessToken = Get-DevValue "SUPABASE_ACCESS_TOKEN"
-if (-not $supabaseUrl -or -not $accessToken) {
-    Write-Error ".dev 缺少 SUPABASE_URL 或 SUPABASE_ACCESS_TOKEN"
+if (-not $supabaseUrl) {
+    Write-Error ".dev 缺少 SUPABASE_URL"
+    exit 1
+}
+# 仅在回退到 Management API 时才需要 ACCESS_TOKEN（有 SUPABASE_SECRET_KEY 则用不到）
+if (-not (Get-DevValue "SUPABASE_SECRET_KEY") -and -not $accessToken) {
+    Write-Error ".dev 缺少 SUPABASE_SECRET_KEY 与 SUPABASE_ACCESS_TOKEN（至少需其一）"
     exit 1
 }
 $ref = ($supabaseUrl -replace '^https://([^.]+)\.supabase\.co.*$', '$1')
@@ -52,32 +68,60 @@ if (-not $version) {
 }
 Write-Output "[publish] 版本 $version，项目 ref $ref"
 
-# ---------- 获取 legacy service_role JWT ----------
-# 新格式 SUPABASE_SECRET_KEY（sb_secret_ 前缀）不能作为 Storage REST Bearer（报 Invalid Compact JWS），
-# 因此从 Management API 动态获取 legacy service_role JWT 用于上传。
-$keysResp = curl.exe -s "https://api.supabase.com/v1/projects/$ref/api-keys" -H "Authorization: Bearer $accessToken"
-$keys = $keysResp | ConvertFrom-Json
-$svcKey = ($keys | Where-Object { $_.type -eq "legacy" -and $_.name -eq "service_role" }).api_key
-if (-not $svcKey) {
-    Write-Error "未找到 legacy service_role key（Management API api-keys）"
-    exit 1
+# ---------- 0b. 版本序列硬校验（发布端必须持有「全局最新」号） ----------
+# 全局单序列规则（2026-09-17 定稿）：发布某端时该端取「全局最新 + 1」；没发布的端保持原号。
+# 因此发布这一刻，本端必须正好是全局最新号 —— 否则说明这个号已被另一端发布时用掉、或本端忘了升号，
+# 继续发就会与序列里已发过的版本撞号。拦在这里，别发出去才发现。
+$nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($nodeExe) {
+    # node 往 stderr 打的提示会被 PowerShell 记为错误，配合本脚本开头 $ErrorActionPreference="Stop"
+    # 会在校验刚启动时把脚本带走（构建脚本踩过同一个坑），故临时放宽。
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    # node 输出 UTF-8；控制台默认代码页（GBK）会把中文提示显示成乱码
+    try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+    & $nodeExe (Join-Path $root "scripts\sync-version.mjs") --require-latest --group desktop
+    $verSeqOk = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $prevEap
+    if (-not $verSeqOk) {
+        Write-Error "版本号序列校验未通过：先 npm run version:bump（桌面端升到「全局最新 + 1」）再发布"
+        exit 1
+    }
+} else {
+    Write-Warning "[publish] 未找到 node.exe，跳过版本号序列校验"
 }
-Write-Output "[publish] 已获取 legacy service_role key（用于 Storage 上传）"
+
+# ---------- 获取 Storage 写入密钥 ----------
+# 首选新版 secret key（SUPABASE_SECRET_KEY，sb_secret_ 前缀）：可直接作 Storage 凭据，
+# 但必须同时放进 apikey 与 Authorization 两个头；只带 Authorization 会 403 Invalid Compact JWS。
+# 次选 legacy service_role JWT：经 Management API api-keys 换取（需有效的 SUPABASE_ACCESS_TOKEN）。
+# 注：本机 curl.exe 到 supabase 域名 TLS 握手失败（HTTP 000），统一用 Invoke-RestMethod/.NET 栈。
+$svcKey = Get-DevValue "SUPABASE_SECRET_KEY"
+if ($svcKey) {
+    Write-Output "[publish] 使用 .dev 的 SUPABASE_SECRET_KEY（新版 secret key）"
+} else {
+    $keys = Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$ref/api-keys" `
+        -Headers @{ Authorization = "Bearer $accessToken" } -TimeoutSec 30
+    $svcKey = ($keys | Where-Object { $_.type -eq "legacy" -and $_.name -eq "service_role" }).api_key
+    if (-not $svcKey) {
+        Write-Error "未找到 legacy service_role key（Management API api-keys）"
+        exit 1
+    }
+    Write-Output "[publish] 已获取 legacy service_role key（用于 Storage 上传）"
+}
 
 # ---------- 幂等创建公开 bucket ----------
+# bucket 已存在则无操作；Management API 不可达仅警告不阻断（上传步骤会硬失败暴露真实问题）
 $sql = "insert into storage.buckets (id, name, public) values ('mold-updates', 'mold-updates', true) on conflict (id) do nothing;"
 $sqlBody = (@{ query = $sql } | ConvertTo-Json -Compress)
-# 写入临时文件再 -d "@file"，避免 PowerShell 把内联 JSON 的双引号剥离导致 400
-$sqlFile = Join-Path $env:TEMP "mold-bucket-sql.json"
-[System.IO.File]::WriteAllText($sqlFile, $sqlBody, (New-Object System.Text.UTF8Encoding($false)))
-$bucketResp = curl.exe -s -w "`n%{http_code}" -X POST "https://api.supabase.com/v1/projects/$ref/database/query" `
-    -H "Authorization: Bearer $accessToken" -H "Content-Type: application/json" -d "@$sqlFile"
-$bucketCode = ($bucketResp -split "`n")[-1]
-if ($bucketCode -ne "201" -and $bucketCode -ne "200") {
-    Write-Error "创建 bucket 失败（HTTP $bucketCode）：$bucketResp"
-    exit 1
+try {
+    Invoke-RestMethod -Uri "https://api.supabase.com/v1/projects/$ref/database/query" -Method Post `
+        -Headers @{ Authorization = "Bearer $accessToken" } -ContentType "application/json" `
+        -Body $sqlBody -TimeoutSec 30 | Out-Null
+    Write-Output "[publish] bucket mold-updates 就绪（public）"
+} catch {
+    Write-Warning "bucket 创建请求失败（桶已存在则无碍）：$($_.Exception.Message)"
 }
-Write-Output "[publish] bucket mold-updates 就绪（public）"
 
 # ---------- 定位桌面安装包与签名 ----------
 $nsisDir = Join-Path $root "src-tauri\target\release\bundle\nsis"
@@ -98,7 +142,10 @@ Write-Output "[publish] 安装包：$($setupExe.Name)，签名已读取（$($sig
 
 # ---------- 预计算 APK 文件名（早于 update.json，使其可带顶层 apkUrl） ----------
 $defaultApkPath = Join-Path $root "mold_mobile\build\app\outputs\flutter-apk\app-release.apk"
-$exeUrlName = "mold-management-setup-$version-x64.exe"
+# 安装包对象名带内容哈希：exe 在 CF 边缘是 immutable 长缓存，覆盖同名对象边缘不会失效，
+# 每次构建哈希不同 → URL 必然不同 → 天然绕开旧缓存（update.json 每次回源，始终指向最新 URL）。
+$exeHash8 = (Get-FileHash $setupExe.FullName -Algorithm SHA256).Hash.Substring(0, 8).ToLower()
+$exeUrlName = "mold-management-setup-$version-$exeHash8-x64.exe"
 $apkUrlName = ""
 $apkExists = $false
 if ($ApkPath) {
@@ -147,19 +194,17 @@ if ($apkExists) {
     Write-Warning "未找到 APK（未显式指定 -ApkPath），仅发布桌面端（mobile.json 不上传）"
 }
 
-# ---------- 上传函数 ----------
+# ---------- 上传函数（.NET 栈：本机 curl.exe 到 supabase 域 TLS 失败） ----------
 function Upload-Object([string]$ObjectPath, [string]$LocalFile, [int]$CacheControl, [string]$ContentType) {
-    $out = curl.exe -s -w "`n%{http_code}" -X POST "$supabaseUrl/storage/v1/object/mold-updates/$ObjectPath" `
-        -H "Authorization: Bearer $svcKey" `
-        -H "Content-Type: $ContentType" `
-        -H "x-upsert: true" `
-        -H "cache-control: max-age=$CacheControl" `
-        --data-binary "@$LocalFile"
-    $code = ($out -split "`n")[-1]
-    if ($code -ne "200" -and $code -ne "201") {
-        Write-Error "上传 $ObjectPath 失败（HTTP $code）：$out"
-    }
-    Write-Output "[publish] 已上传 $ObjectPath（HTTP $code）"
+    $resp = Invoke-WebRequest -Uri "$supabaseUrl/storage/v1/object/mold-updates/$ObjectPath" -Method Post `
+        -Headers @{
+            Authorization   = "Bearer $svcKey"
+            apikey          = $svcKey
+            "x-upsert"      = "true"
+            "cache-control" = "max-age=$CacheControl"
+        } `
+        -ContentType $ContentType -InFile $LocalFile -UseBasicParsing -TimeoutSec 600
+    Write-Output "[publish] 已上传 $ObjectPath（HTTP $($resp.StatusCode)）"
 }
 
 # ---------- 上传桌面端产物 ----------

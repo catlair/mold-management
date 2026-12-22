@@ -167,7 +167,7 @@ pub(crate) fn build_agent_context(
     }
     // 跨会话记忆：最近 8 条问答摘要。
     let recent_memory: Vec<&String> = memory.iter().rev().take(8).collect();
-    // 知识库：主人确认沉淀的业务知识条目（跨会话、跨电脑生效，随 WebDAV 同步）。
+    // 知识库：主人确认沉淀的业务知识条目（跨会话生效，仅存本机 config）。
     serde_json::to_string(&json!({
         "schema": schema,
         "data": data,
@@ -268,7 +268,7 @@ pub(crate) fn builtin_agent_providers() -> Value {
         {"value":"openai","label":"OpenAI","model":"gpt-4.1-mini","protocol":"openai","needsApiKey":true},
         {"value":"glm","label":"智谱 GLM","model":"glm-4-flash-250414","protocol":"openai","needsApiKey":true},
         {"value":"anthropic","label":"Claude Code","model":"claude-sonnet-4-6","protocol":"anthropic","needsApiKey":true},
-        {"value":"opencode-zen-free","label":"OpenCode Zen（免费）","model":"deepseek-v4-flash-free","protocol":"openai","needsApiKey":false},
+        {"value":"opencode-zen-free","label":"OpenCode Zen（免费）","model":"hy3-free","protocol":"openai","needsApiKey":false},
         {"value":"opencode-zen","label":"OpenCode Zen（需 Key）","model":"deepseek-v4-flash","protocol":"openai","needsApiKey":true},
         {"value":"qwen","label":"通义千问","model":"qwen-plus","protocol":"openai","needsApiKey":true},
         {"value":"gemini","label":"Gemini","model":"gemini-3.6-flash","protocol":"gemini","needsApiKey":true}

@@ -14,9 +14,11 @@
         <t-button :disabled="!pageAnnotations.length" @click="clearPage"><template #icon><t-icon name="delete" /></template>清除本页</t-button>
       </div>
       <div class="toolbar-group viewer-controls">
-        <t-button shape="square" @click="zoom = Math.max(0.5, zoom - 0.1)"><template #icon><t-icon name="zoom-out" /></template></t-button>
+        <t-tooltip content="平移：手型拖拽，或任意工具下按住鼠标中键拖拽"><t-button :theme="panMode ? 'primary' : 'default'" shape="square" @click="panMode = !panMode"><template #icon><t-icon name="move" /></template></t-button></t-tooltip>
+        <t-button shape="square" :disabled="zoom === 1 && panX === 0 && panY === 0" title="复位缩放与平移（双击画布区亦可）" @click="resetView"><template #icon><t-icon name="focus" /></template></t-button>
+        <t-button shape="square" @click="zoom = Math.max(MIN_ZOOM, zoom - 0.15)"><template #icon><t-icon name="zoom-out" /></template></t-button>
         <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
-        <t-button shape="square" @click="zoom = Math.min(2.5, zoom + 0.1)"><template #icon><t-icon name="zoom-in" /></template></t-button>
+        <t-button shape="square" @click="zoom = Math.min(MAX_ZOOM, zoom + 0.15)"><template #icon><t-icon name="zoom-in" /></template></t-button>
         <template v-if="isPdf">
           <t-divider layout="vertical" />
           <t-button shape="square" :disabled="pageNumber <= 1" @click="pageNumber--"><template #icon><t-icon name="arrow-left" /></template></t-button>
@@ -27,15 +29,25 @@
       </div>
     </div>
 
-    <div class="canvas-viewport" :class="{ 'is-drawing': !readonly }">
+    <div
+      ref="viewportRef"
+      class="canvas-viewport"
+      :class="{ 'is-drawing': !readonly, 'is-pan-mode': panMode }"
+      @wheel.prevent="handleWheel"
+      @pointerdown="handleViewportPointerDown"
+      @pointermove="handleViewportPointerMove"
+      @pointerup="handleViewportPointerUp"
+      @pointercancel="handleViewportPointerUp"
+      @dblclick="resetView"
+    >
       <div v-if="loading" class="canvas-state"><t-icon class="is-loading" name="loading" /><span>正在加载附件</span></div>
       <div v-else-if="error" class="canvas-state is-error"><t-icon name="error-circle-filled" /><span>{{ error }}</span></div>
-      <div v-show="!error" class="canvas-stage" :style="stageStyle" :aria-busy="loading">
+      <div v-show="!error" ref="stageRef" class="canvas-stage" :style="stageStyle" :aria-busy="loading">
         <canvas ref="contentCanvasRef" class="content-canvas" />
         <canvas
           ref="annotationCanvasRef"
           class="annotation-canvas"
-          :class="{ 'is-readonly': readonly || !showAnnotations }"
+          :class="{ 'is-readonly': readonly || !showAnnotations, 'is-pan': panMode }"
           @pointerdown="handlePointerDown"
           @pointermove="handlePointerMove"
           @pointerup="handlePointerUp"
@@ -50,6 +62,22 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { promptDialog } from '../utils/dialog'
 import type { AttachmentAnnotation, AttachmentContent, AnnotationTool } from '../api'
+
+// pdfjs 预热：模块与 worker 提前加载。首次打开 PDF 时才 dynamic import 的话，
+// 大模块的解析会阻塞主线程，加载动画根本画不出来（表现为容器白屏无提示）。
+let pdfjsPromise: Promise<any> | null = null
+function ensurePdfjs(): Promise<any> {
+  if (!pdfjsPromise) {
+    pdfjsPromise = (async () => {
+      const pdfjs = await import('pdfjs-dist')
+      const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
+      pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+      return pdfjs
+    })()
+  }
+  return pdfjsPromise
+}
+void ensurePdfjs().catch(() => {})
 
 
 
@@ -72,18 +100,47 @@ const tool = ref<AnnotationTool>('pen')
 const color = ref('#ef4444')
 const strokeWidth = ref(4)
 const zoom = ref(1)
+const panMode = ref(false)
+const panX = ref(0)
+const panY = ref(0)
+const viewportRef = ref<HTMLDivElement | null>(null)
+const stageRef = ref<HTMLDivElement | null>(null)
+const MIN_ZOOM = 0.2
+const MAX_ZOOM = 5
 const pageNumber = ref(1)
 const pageCount = ref(1)
 const showAnnotations = ref(true)
 const baseWidth = ref(900)
 const baseHeight = ref(600)
 let pdfDocument: any = null
+let currentRenderTask: any = null
+let loadSeq = 0
 let currentDraft: AttachmentAnnotation | null = null
+
+/** 取消进行中的 pdfjs 页面渲染：切换附件/页码时立即释放主线程，避免新旧渲染并发卡死。 */
+function cancelRender() {
+  try {
+    currentRenderTask?.cancel()
+  } catch {
+    /* 已完成/已取消 */
+  }
+  currentRenderTask = null
+}
 
 const isPdf = computed(() => props.content?.attachment.mimeType === 'application/pdf')
 const pageAnnotations = computed(() => props.modelValue.filter(item => item.page === pageNumber.value))
 const canUndo = computed(() => pageAnnotations.value.length > 0)
-const stageStyle = computed(() => ({ width: `${baseWidth.value * zoom.value}px`, height: `${baseHeight.value * zoom.value}px` }))
+const stageStyle = computed(() => ({
+  width: `${baseWidth.value * zoom.value}px`,
+  height: `${baseHeight.value * zoom.value}px`,
+  transform: `translate(${panX.value}px, ${panY.value}px)`,
+}))
+
+function resetView() {
+  zoom.value = 1
+  panX.value = 0
+  panY.value = 0
+}
 
 function base64Bytes(value: string) {
   const binary = atob(value)
@@ -91,27 +148,41 @@ function base64Bytes(value: string) {
 }
 
 async function loadContent() {
+  // 序号守卫：快速切换附件时，旧加载的所有后续步骤全部作废——
+  // 否则旧渲染与新渲染并发写同一画布（主线程占死→程序无响应，最后写完的胜出→显示旧内容）
+  const token = ++loadSeq
+  cancelRender()
   error.value = ''
   pdfDocument = null
   pageNumber.value = 1
   pageCount.value = 1
+  resetView()
   if (!props.content) return
   loading.value = true
   try {
     if (isPdf.value) {
-      const pdfjs = await import('pdfjs-dist')
-      const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url')
-      pdfjs.GlobalWorkerOptions.workerSrc = worker.default
-      pdfDocument = await pdfjs.getDocument({ data: base64Bytes(props.content.data) }).promise
+      const pdfjs = await ensurePdfjs()
+      if (token !== loadSeq) return
+      // 桌面端：二进制 IPC 直传的原始字节（不经 base64 巨串）；Web 端回退 base64
+      const bytes = props.content.rawBytes
+        ? new Uint8Array(props.content.rawBytes)
+        : base64Bytes(props.content.data)
+      if (token !== loadSeq) return
+      pdfDocument = await pdfjs.getDocument({ data: bytes }).promise
+      if (token !== loadSeq) {
+        pdfDocument?.destroy?.()
+        pdfDocument = null
+        return
+      }
       pageCount.value = pdfDocument.numPages
-      await renderPdfPage()
+      await renderPdfPage(token)
     } else {
-      await renderImage()
+      await renderImage(token)
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '附件加载失败'
+    if (token === loadSeq) error.value = cause instanceof Error ? cause.message : '附件加载失败'
   } finally {
-    loading.value = false
+    if (token === loadSeq) loading.value = false
   }
 }
 
@@ -126,34 +197,120 @@ async function prepareCanvases(width: number, height: number) {
   }
 }
 
-async function renderImage() {
+async function renderImage(token = loadSeq) {
   if (!props.content) return
   const image = new Image()
-  image.src = `data:${props.content.attachment.mimeType};base64,${props.content.data}`
-  await image.decode()
+  if (props.content.rawBytes) {
+    // 桌面端：Blob URL 解码（浏览器异步解码，不经 base64 巨串）
+    const blob = new Blob([props.content.rawBytes], {
+      type: props.content.attachment.mimeType || 'application/octet-stream',
+    })
+    const url = URL.createObjectURL(blob)
+    try {
+      image.src = url
+      await image.decode()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } else {
+    image.src = `data:${props.content.attachment.mimeType};base64,${props.content.data}`
+    await image.decode()
+  }
+  if (token !== loadSeq) return
   const maxWidth = 1100
   const scale = Math.min(1, maxWidth / image.naturalWidth)
   await prepareCanvases(image.naturalWidth * scale, image.naturalHeight * scale)
+  if (token !== loadSeq) return
   contentCanvasRef.value?.getContext('2d')?.drawImage(image, 0, 0, baseWidth.value, baseHeight.value)
   drawAnnotations()
 }
 
-async function renderPdfPage() {
+async function renderPdfPage(token = loadSeq) {
   if (!pdfDocument) return
   loading.value = true
   try {
+    cancelRender()
     const page = await pdfDocument.getPage(pageNumber.value)
+    if (token !== loadSeq) return
     const initial = page.getViewport({ scale: 1 })
     const scale = Math.min(1.6, 1000 / initial.width)
     const viewport = page.getViewport({ scale })
     await prepareCanvases(viewport.width, viewport.height)
+    if (token !== loadSeq) return
     const canvas = contentCanvasRef.value
     const context = canvas?.getContext('2d')
-    if (canvas && context) await page.render({ canvasContext: context, viewport }).promise
+    if (canvas && context) {
+      const task = page.render({ canvasContext: context, viewport })
+      currentRenderTask = task
+      try {
+        await task.promise
+      } catch (renderError) {
+        // 切换附件/页码触发的主动取消不是错误，静默吞掉
+        const cancelled =
+          (renderError as { name?: string })?.name === 'RenderingCancelledException' ||
+          String((renderError as { message?: string })?.message ?? '').includes('cancel')
+        if (!cancelled) throw renderError
+        return
+      } finally {
+        if (currentRenderTask === task) currentRenderTask = null
+      }
+    }
+    if (token !== loadSeq) return
     drawAnnotations()
   } finally {
-    loading.value = false
+    if (token === loadSeq) loading.value = false
   }
+}
+
+// ---------- 视图缩放 / 平移 ----------
+
+let panSession: { pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | null = null
+let wheelToken = 0
+
+function handleViewportPointerDown(event: PointerEvent) {
+  // 鼠标中键在任意工具下都可平移；左键仅手型工具下平移（否则交给标注绘制）
+  const wantsPan = event.button === 1 || (event.button === 0 && panMode.value)
+  if (!wantsPan) return
+  const el = viewportRef.value
+  if (!el) return
+  el.setPointerCapture(event.pointerId)
+  panSession = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, baseX: panX.value, baseY: panY.value }
+  event.preventDefault()
+}
+
+function handleViewportPointerMove(event: PointerEvent) {
+  if (!panSession || event.pointerId !== panSession.pointerId) return
+  panX.value = panSession.baseX + (event.clientX - panSession.startX)
+  panY.value = panSession.baseY + (event.clientY - panSession.startY)
+}
+
+function handleViewportPointerUp(event: PointerEvent) {
+  if (!panSession || event.pointerId !== panSession.pointerId) return
+  viewportRef.value?.releasePointerCapture(event.pointerId)
+  panSession = null
+}
+
+/** 滚轮缩放（以光标为锚点）：量测旧状态 → 应用新 zoom → 布局后反推平移量，保证光标下的内容点不动。 */
+async function handleWheel(event: WheelEvent) {
+  const stage = stageRef.value
+  if (!stage || !props.content) return
+  const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
+  const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * factor))
+  if (next === zoom.value) return
+  const prevZoom = zoom.value
+  const prevPanX = panX.value
+  const prevPanY = panY.value
+  const rect = stage.getBoundingClientRect()
+  const contentX = (event.clientX - rect.left) / prevZoom
+  const contentY = (event.clientY - rect.top) / prevZoom
+  zoom.value = next
+  const token = ++wheelToken
+  await nextTick()
+  // 连续滚动时只应用最后一次的计算（旧事件结果作废）
+  if (token !== wheelToken || !stage.isConnected) return
+  const rect2 = stage.getBoundingClientRect()
+  panX.value = prevPanX + (event.clientX - rect2.left) - contentX * next
+  panY.value = prevPanY + (event.clientY - rect2.top) - contentY * next
 }
 
 function normalizedPoint(event: PointerEvent) {
@@ -166,6 +323,8 @@ function normalizedPoint(event: PointerEvent) {
 
 async function handlePointerDown(event: PointerEvent) {
   if (props.readonly || !showAnnotations.value || !annotationCanvasRef.value) return
+  // 仅左键绘制；中键留给平移，右键留给浏览器菜单
+  if (event.button !== 0) return
   annotationCanvasRef.value.setPointerCapture(event.pointerId)
   const point = normalizedPoint(event)
   if (tool.value === 'text') {
@@ -266,7 +425,7 @@ function drawAnnotations(draft?: AttachmentAnnotation) {
 }
 
 watch(() => props.content?.attachment.id, loadContent, { immediate: true })
-watch(pageNumber, () => { if (isPdf.value) renderPdfPage() })
+watch(pageNumber, () => { if (isPdf.value) renderPdfPage(loadSeq) })
 watch(() => props.modelValue, () => drawAnnotations(), { deep: true })
 watch(showAnnotations, () => drawAnnotations())
 watch(zoom, () => nextTick(() => drawAnnotations()))
@@ -295,7 +454,11 @@ async function exportRenderedPng() {
 }
 
 defineExpose({ exportRenderedPng })
-onBeforeUnmount(() => { pdfDocument?.destroy?.() })
+onBeforeUnmount(() => {
+  loadSeq++
+  cancelRender()
+  pdfDocument?.destroy?.()
+})
 </script>
 
 <style scoped>
@@ -314,6 +477,9 @@ onBeforeUnmount(() => { pdfDocument?.destroy?.() })
 .content-canvas, .annotation-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .annotation-canvas { touch-action: none; cursor: crosshair; }
 .annotation-canvas.is-readonly { pointer-events: none; cursor: default; }
+.annotation-canvas.is-pan { pointer-events: none; }
+.canvas-viewport.is-pan-mode { cursor: grab; }
+.canvas-viewport.is-pan-mode:active { cursor: grabbing; }
 .canvas-state { position: absolute; inset: 0; z-index: 2; min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); }
 .canvas-state .t-icon { font-size: 28px; }
 .canvas-state .is-loading { animation: canvas-spin 0.8s linear infinite; }

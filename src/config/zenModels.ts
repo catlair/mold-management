@@ -55,6 +55,13 @@ export const ZEN_MODEL_PRESETS: ZenModelView[] = [
     ['gemini-3-flash', 'Gemini 3 Flash'],
   ]),
   ...models('openai', [
+    // 免费模型排前且实测可用（2026-08-30 实测：deepseek-v4-flash-free 上游已下线不可用）
+    ['hy3-free', 'Hy3 Free', true],
+    ['mimo-v2.5-free', 'MiMo-V2.5 Free', true],
+    ['nemotron-3-ultra-free', 'Nemotron 3 Ultra Free', true],
+    ['laguna-s-2.1-free', 'Laguna S 2.1 Free', true],
+    ['ling-3.0-flash-fin-free', 'Ling-3.0-flash-fin Free', true],
+    ['deepseek-v4-flash-free', 'DeepSeek V4 Flash Free', true],
     ['deepseek-v4-pro', 'DeepSeek V4 Pro'],
     ['deepseek-v4-flash', 'DeepSeek V4 Flash'],
     ['minimax-m3', 'MiniMax M3'],
@@ -67,14 +74,6 @@ export const ZEN_MODEL_PRESETS: ZenModelView[] = [
     ['kimi-k2.6', 'Kimi K2.6'],
     ['kimi-k2.7-code', 'Kimi K2.7 Code'],
     ['kimi-k3', 'Kimi K3'],
-    ['big-pickle', 'Big Pickle', true],
-    ['mimo-v2.5-free', 'MiMo-V2.5 Free', true],
-    ['laguna-s-2.1-free', 'Laguna S 2.1 Free', true],
-    ['ling-3.0-tiny-free', 'Ling-3.0-tiny Free', true],
-    ['longcat-2.0-free', 'LongCat-2.0 Free', true],
-    ['north-mini-code-free', 'North Mini Code Free', true],
-    ['nemotron-3-ultra-free', 'Nemotron 3 Ultra Free', true],
-    ['deepseek-v4-flash-free', 'DeepSeek V4 Flash Free', true],
   ]),
 ]
 

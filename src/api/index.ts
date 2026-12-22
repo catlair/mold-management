@@ -38,7 +38,10 @@ export interface ScrewAttachment {
 
 export interface AttachmentContent {
   attachment: ScrewAttachment
+  /** base64 内容（兼容保留）。桌面端优先使用 rawBytes（二进制 IPC 直读，避免大文件过 JSON/base64 卡顿）。 */
   data: string
+  /** 桌面端：附件原始字节（tauri::ipc::Response 裸二进制直传）。 */
+  rawBytes?: ArrayBuffer
 }
 
 // 创建通用 CRUD API：Tauri invoke 本地 SQLite。
@@ -144,7 +147,15 @@ export const screwAttachmentApi = {
   importFile: async (_screwSpecId: string, _file: File): Promise<ScrewAttachment> => {
     throw new Error('桌面应用请通过系统文件选择器导入附件')
   },
-  read: (attachmentId: string) => invoke<AttachmentContent>('read_screw_attachment', { attachmentId }),
+  read: async (attachmentId: string): Promise<AttachmentContent> => {
+    // 元数据（轻量 JSON）与正文（裸二进制 IPC）分开取：正文不经 JSON/base64 序列化，
+    // 大图/PDF 不再产生巨型字符串卡死 WebView
+    const meta = await invoke<{ attachment: ScrewAttachment }>('get_screw_attachment_path', {
+      attachmentId,
+    })
+    const rawBytes = await invoke<ArrayBuffer>('read_screw_attachment_raw', { attachmentId })
+    return { attachment: meta.attachment, data: '', rawBytes }
+  },
   update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
     invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),
   remove: (attachmentId: string) => invoke<boolean>('delete_screw_attachment', { attachmentId }),
@@ -242,6 +253,12 @@ export const backupApi = {
   toggleLock: (index: number | string) => invoke<{ success: boolean; locked: boolean }>('toggle_backup_lock', { index }),
   deleteBackup: async () => ({ success: false, message: '请在备份目录中管理备份文件' }),
   restore: (backupPath: string) => invoke<{ success: boolean }>('restore_backup', { backupPath }),
+}
+
+// 离线模式开关（本机偏好；纯本地版本下仅作为设置项保留）
+export const offlineModeApi = {
+  get: () => invoke<boolean>('get_offline_mode'),
+  set: (offline: boolean) => invoke<{ success: boolean; offline: boolean }>('set_offline_mode', { offline }),
 }
 
 // 删除权限 API（本地 SQLite system 设置）

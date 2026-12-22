@@ -45,6 +45,10 @@
               <template #icon><t-icon name="folder-open" /></template>
               从模板填充
             </t-button>
+            <t-button @click="saveRowAsPreset(row)" theme="warning" variant="outline" size="small" :loading="savingPreset">
+              <template #icon><t-icon name="save" /></template>
+              存为模板
+            </t-button>
             <t-button @click="removeRow(rIndex)" theme="danger" variant="outline" size="small" :disabled="rows.length <= 1">
               <template #icon><t-icon name="delete" /></template>
               删除
@@ -54,40 +58,57 @@
         <div class="card-body">
           <div class="field-row field-row-full">
             <label class="field-label">名称及规格</label>
-            <t-input v-model="row.name_spec" placeholder="如 十字槽自攻螺钉Screw st4.2X13(白色)" size="small" />
+            <t-input v-model="row.name_spec" placeholder="十字槽自攻螺钉Screw st4.2X13(白色)" size="large" />
           </div>
           <div class="field-row">
             <label class="field-label">品号</label>
-            <t-input v-model="row.repo_no" placeholder="如 CHCQP00264" size="small" />
+            <t-input v-model="row.repo_no" placeholder="CHCQP00264" size="large" />
+          </div>
+          <div class="field-row">
+            <label class="field-label">QAD 编码</label>
+            <t-input v-model="row.qad_code" placeholder="711179" size="large" />
           </div>
           <div class="field-row">
             <label class="field-label">生产批号</label>
-            <t-input v-model="row.batch_no" placeholder="如 20260702" size="small" />
+            <t-input v-model="row.batch_no" placeholder="20260702" size="large" />
+          </div>
+          <div class="field-row">
+            <label class="field-label">送货时间</label>
+            <t-date-picker v-model="row.delivery_date" value-type="YYYY-MM-DD" size="large" class="date-input" />
           </div>
           <div class="field-row">
             <label class="field-label">最小包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="small" :theme="'column'" class="num-input" />
+              <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="large" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">内包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="small" :theme="'column'" class="num-input" />
-              <t-input v-model="row.inner_pack_unit" placeholder="袋" size="small" style="width: 56px" />
+              <t-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="large" :theme="'column'" class="num-input" />
+              <t-input v-model="row.inner_pack_unit" placeholder="袋" size="large" style="width: 64px" />
             </div>
           </div>
           <div class="field-row">
             <label class="field-label">包装数量</label>
             <div class="input-with-unit">
-              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="small" :theme="'column'" class="num-input" />
+              <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="large" :theme="'column'" class="num-input" />
               <span class="unit">PCS</span>
             </div>
+            <p v-if="expectedPackQty(row) > 0" class="qty-formula" :class="{ warn: !isPackQtyAuto(row) }">
+              <template v-if="isPackQtyAuto(row)">
+                {{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} × {{ row.min_pack_qty }} = {{ expectedPackQty(row) }} PCS（自动）
+              </template>
+              <template v-else>
+                与构成不符：{{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} × {{ row.min_pack_qty }} = {{ expectedPackQty(row) }} PCS
+                <span class="qty-fix" role="button" tabindex="0" @click="applyExpectedPackQty(row)">按构成修正</span>
+              </template>
+            </p>
           </div>
           <div class="field-row">
             <label class="field-label">打印数量</label>
-            <t-input-number v-model="row.qty" :min="1" :max="999" size="small" :theme="'column'" class="num-input" />
+            <t-input-number v-model="row.qty" :min="1" :max="999" size="large" :theme="'column'" class="num-input" />
           </div>
         </div>
       </div>
@@ -100,6 +121,7 @@
       width="min(92vw, 560px)"
     >
       <div class="preset-dialog-body">
+        <div class="preset-hint">模板仅保存在本机，不上传云端。</div>
         <t-input
           v-model="presetKeyword"
           placeholder="输入产品名称 / 品号 / 规格关键字搜索"
@@ -112,23 +134,37 @@
         <div class="preset-list">
           <div
             v-for="(p, i) in filteredPresets"
-            :key="i"
+            :key="p.repo_no || `preset-${i}`"
             class="preset-item"
             @click="confirmPreset(i)"
           >
-            <div class="preset-item-name">{{ p.name_spec }}</div>
-            <div class="preset-item-meta">
-              <span v-if="p.repo_no" class="tag">品号 {{ p.repo_no }}</span>
-              <span v-if="p.batch_no" class="tag">批号 {{ p.batch_no }}</span>
-              <span v-if="p.min_pack_qty" class="tag">数量 {{ p.min_pack_qty }}</span>
-              <span class="tag src">{{ p.source }}</span>
+            <div class="preset-item-main">
+              <div class="preset-item-name">{{ p.name_spec }}</div>
+              <div class="preset-item-meta">
+                <span v-if="p.repo_no" class="tag">品号 {{ p.repo_no }}</span>
+                <span v-if="p.qad_code" class="tag">QAD {{ p.qad_code }}</span>
+                <span v-if="p.batch_no" class="tag">批号 {{ p.batch_no }}</span>
+                <span v-if="p.min_pack_qty" class="tag">数量 {{ p.min_pack_qty }}</span>
+                <span class="tag src">{{ p.source }}</span>
+              </div>
             </div>
+            <t-tooltip content="删除该模板（仅本机）">
+              <t-button
+                class="preset-del"
+                theme="danger"
+                variant="text"
+                size="small"
+                @click.stop="deletePreset(p)"
+              >
+                <template #icon><t-icon name="delete" /></template>
+              </t-button>
+            </t-tooltip>
           </div>
           <div v-if="filteredPresets.length === 0" class="preset-empty">未找到匹配的产品模板</div>
         </div>
       </div>
       <template #footer>
-        <t-button @click="presetDialogVisible = false">取消</t-button>
+        <t-button @click="presetDialogVisible = false">关闭</t-button>
       </template>
     </t-dialog>
 
@@ -188,20 +224,27 @@ import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import QRCode from 'qrcode'
 import presetsData from './box_label_presets.json'
+import { confirmDialog } from '../utils/dialog'
+import {
+  loadPresets as loadStoredPresets,
+  removePreset,
+  savePresets as persistPresets,
+  SOURCE_LOCAL,
+  upsertPreset,
+  type BoxLabelPreset,
+} from '../utils/boxLabelPresetStore'
 
-interface Preset {
-  source: string
-  type: string
-  name_spec: string
-  repo_no: string
-  batch_no: string
-  min_pack_qty: string
-  inner_pack_qty: string
-  pack_qty: string
-  company: string
+type Preset = BoxLabelPreset
+
+// 产品模板：**只存本机**（localStorage），不上云。
+// 首次使用用内置 JSON 初始化并落盘；之后本机存储为唯一依据（删空就不会再冒出来）。
+// 云端的 box_label_preset 表与 Rust 命令保留未删（历史数据还在那边），但前端不再调用。
+const presets = ref<Preset[]>(loadStoredPresets(localStorage, presetsData as unknown[]))
+
+// 重新从本机存储读取（保存/删除后走内存更新，一般无需调用；留作外部改动后的同步入口）
+function reloadPresets() {
+  presets.value = loadStoredPresets(localStorage, presetsData as unknown[])
 }
-
-const presets = presetsData as Preset[]
 
 function parseQty(v: string): number {
   if (!v) return 0
@@ -221,13 +264,41 @@ function parseInner(v: string): { qty: number; unit: string } {
 interface BoxLabelRow {
   name_spec: string
   repo_no: string
+  qad_code: string
   batch_no: string
+  delivery_date: string
   min_pack_qty: number
   inner_pack_qty: number
   inner_pack_unit: string
   pack_qty: number
   qty: number
 }
+
+// ---- 包装数量的推导规则 ----------------------------------------------------
+// 每箱总数量（包装数量）= 包数（内包装数量）× 单包数量（最小包装数量）。
+// 标签上印的总数必须与实物装箱构成一致，否则标签总数与实际装箱对不上账，
+// 因此包装数量不作为一个独立手填字段，而是由构成推导（见下方 watch 与 UI 提示）。
+function expectedPackQty(row: Pick<BoxLabelRow, 'min_pack_qty' | 'inner_pack_qty'>): number {
+  const perPack = Math.max(0, Math.floor(Number(row.min_pack_qty) || 0))
+  const packs = Math.max(0, Math.floor(Number(row.inner_pack_qty) || 0))
+  if (perPack <= 0 || packs <= 0) return 0
+  return perPack * packs
+}
+
+/// 包装数量当前是否与构成一致（即自动推导值）。
+function isPackQtyAuto(row: BoxLabelRow): boolean {
+  const expected = expectedPackQty(row)
+  return expected > 0 && Number(row.pack_qty) === expected
+}
+
+/// 按构成修正某行的包装数量。
+function applyExpectedPackQty(row: BoxLabelRow) {
+  const expected = expectedPackQty(row)
+  if (expected > 0) row.pack_qty = expected
+}
+
+// 打印数量默认值：一页 A4 排 10 张标签（5 行 × 2 列），默认按整页出。
+const DEFAULT_PRINT_QTY = 10
 
 const STORAGE_KEY = 'box-label-form-v2'
 
@@ -254,22 +325,67 @@ const companyCode = ref(persisted?.companyCode ?? '02001')
 const companyName = ref(persisted?.companyName ?? '重庆超艺贸易有限公司')
 
 function blankRow(): BoxLabelRow {
+  // 所有字段直接带默认值（取自产品模板，当前为 CHCQP00264），
+  // 新增/清空后即为可打印状态，而不是空输入框
+  const p = presets.value.find(item => item.type === '包装箱标识') ?? presets.value[0]
+  const inner = p ? parseInner(p.inner_pack_qty || p.min_pack_qty) : null
+  const perPack = p?.min_pack_qty ? parseQty(p.min_pack_qty) : 2500
+  const packs = inner?.qty || 4
+  const expected = perPack * packs
   return {
-    name_spec: '',
-    repo_no: '',
-    batch_no: '',
-    min_pack_qty: 2500,
-    inner_pack_qty: 4,
-    inner_pack_unit: '袋',
-    pack_qty: 10000,
-    qty: 1,
+    name_spec: p?.name_spec || '',
+    repo_no: p?.repo_no || '',
+    qad_code: p?.qad_code || '',
+    batch_no: p?.batch_no || '',
+    delivery_date: todayStr(),
+    min_pack_qty: perPack,
+    inner_pack_qty: packs,
+    inner_pack_unit: inner?.unit || '袋',
+    // 包装数量由「包数 × 单包数量」推导；仅当构成缺失时才回退模板的 packQty
+    pack_qty: expected > 0 ? expected : (p?.pack_qty ? parseQty(p.pack_qty) : perPack),
+    qty: DEFAULT_PRINT_QTY,
   }
 }
 
-const rows = reactive<BoxLabelRow[]>(
-  persisted?.rows && persisted.rows.length > 0
-    ? persisted.rows.map(r => ({ ...blankRow(), ...r, qty: r.qty ?? 1 }))
-    : [blankRow()]
+function buildInitialRows(): BoxLabelRow[] {
+  if (!persisted?.rows || persisted.rows.length === 0) return [blankRow()]
+  // 历史持久化数据里若「包装数量」与「包数 × 单包数量」不符，按构成校正
+  // （原手填总数会让标签总数与实物装箱对不上，正是标签总数对不上的根因）
+  let fixed = 0
+  const list = persisted.rows.map(r => {
+    const merged = { ...blankRow(), ...r, qty: r.qty ?? DEFAULT_PRINT_QTY }
+    const expected = expectedPackQty(merged)
+    if (expected > 0 && Number(merged.pack_qty) !== expected) {
+      fixed++
+      merged.pack_qty = expected
+    }
+    return merged
+  })
+  if (fixed > 0) {
+    console.info(`[box-label] 已按「包数 × 单包数量」校正 ${fixed} 行包装数量`)
+  }
+  return list
+}
+
+const rows = reactive<BoxLabelRow[]>(buildInitialRows())
+
+// 包装数量联动：改「包数」或「单包数量」→ 包装数量随之重算。
+// 仅当改动前该行仍与构成一致（即未经人工改写）才覆盖；人工改写过的行保留原值，
+// 由 UI 显示不一致提示交人工确认——程序不强行覆盖人工判断（业务规则由人定）。
+watch(
+  () => rows.map(r => [Number(r.min_pack_qty) || 0, Number(r.inner_pack_qty) || 0] as const),
+  (next, prev) => {
+    if (!prev || next.length !== prev.length) return
+    for (let i = 0; i < next.length; i++) {
+      const row = rows[i]
+      const before = prev[i]
+      if (!row || !before) continue
+      const oldExpected = before[0] * before[1]
+      if (oldExpected > 0 && Number(row.pack_qty) === oldExpected) {
+        applyExpectedPackQty(row)
+      }
+    }
+  }
 )
 
 function addRow() {
@@ -295,22 +411,25 @@ const presetKeyword = ref('')
 
 const filteredPresets = computed(() => {
   const kw = presetKeyword.value.trim().toLowerCase()
-  if (!kw) return presets
-  return presets.filter(p => {
-    return [p.name_spec, p.repo_no, p.batch_no, p.source].some(v => v && v.toLowerCase().includes(kw))
+  if (!kw) return presets.value
+  return presets.value.filter(p => {
+    return [p.name_spec, p.repo_no, p.qad_code, p.batch_no, p.source]
+      .some(v => v && v.toLowerCase().includes(kw))
   })
 })
 
 function fillRowFromPreset(row: BoxLabelRow, preset: Preset) {
   row.name_spec = preset.name_spec || row.name_spec
   row.repo_no = preset.repo_no || row.repo_no
+  row.qad_code = preset.qad_code || row.qad_code
   row.batch_no = preset.batch_no || row.batch_no
   if (preset.min_pack_qty) row.min_pack_qty = parseQty(preset.min_pack_qty)
   const inner = parseInner(preset.inner_pack_qty || preset.min_pack_qty)
   row.inner_pack_qty = inner.qty
   row.inner_pack_unit = inner.unit
-  if (preset.pack_qty) row.pack_qty = parseQty(preset.pack_qty)
-  else row.pack_qty = row.min_pack_qty
+  // 包装数量随「包数 × 单包数量」推导；构成缺失时才回退模板值
+  const expected = expectedPackQty(row)
+  row.pack_qty = expected > 0 ? expected : (preset.pack_qty ? parseQty(preset.pack_qty) : row.min_pack_qty)
   if (preset.company) companyName.value = preset.company
 }
 
@@ -337,34 +456,120 @@ function confirmPreset(presetIndex: number) {
   MessagePlugin.success(`已填充：${preset.name_spec}`)
 }
 
-function compactBatch(no: string): string {
-  return String(no ?? '').trim().replace(/[-/]/g, '')
+// 保存当前标签卡为本机模板（按品号 upsert：已有该品号则覆盖，否则新增）
+const savingPreset = ref(false)
+function saveRowAsPreset(row: BoxLabelRow) {
+  if (!row.repo_no) {
+    MessagePlugin.warning('品号为空，无法保存模板')
+    return
+  }
+  savingPreset.value = true
+  try {
+    const preset: Preset = {
+      source: SOURCE_LOCAL,
+      type: '包装箱标识',
+      name_spec: row.name_spec,
+      repo_no: row.repo_no.trim(),
+      qad_code: row.qad_code,
+      batch_no: row.batch_no,
+      min_pack_qty: row.min_pack_qty ? `${row.min_pack_qty}PCS` : '',
+      inner_pack_qty: row.inner_pack_qty ? `${row.inner_pack_qty}（${row.inner_pack_unit || '袋'}）` : '',
+      pack_qty: row.pack_qty ? `${row.pack_qty}PCS` : '',
+      company: companyName.value,
+      print_type: 'qrcode',
+      savedAt: new Date().toISOString(),
+    }
+    const next = upsertPreset(presets.value, preset)
+    if (!persistPresets(localStorage, next)) {
+      // 写盘失败（隐私模式 / 配额满）必须让用户知道，否则界面看着成功、刷新就没了
+      MessagePlugin.error('保存模板失败：本机存储写入被拒绝（可能是浏览器隐私模式或存储空间已满）')
+      return
+    }
+    presets.value = next
+    MessagePlugin.success(`已保存模板（仅本机）：${row.repo_no}`)
+  } finally {
+    savingPreset.value = false
+  }
 }
 
+// 删除本机模板。删除只影响当前这台机器 / 这个浏览器。
+async function deletePreset(preset: Preset) {
+  try {
+    await confirmDialog({
+      header: '删除模板',
+      body: `确定删除「${preset.name_spec || preset.repo_no}」？模板只保存在本机，删除后无法恢复（其它机器不受影响）。`,
+      theme: 'warning',
+      confirmText: '删除',
+    })
+  } catch {
+    return // 用户取消
+  }
+  const next = removePreset(presets.value, preset.repo_no)
+  if (next.length === presets.value.length) {
+    MessagePlugin.warning('该模板已不存在，列表已刷新')
+    reloadPresets()
+    return
+  }
+  if (!persistPresets(localStorage, next)) {
+    MessagePlugin.error('删除失败：本机存储写入被拒绝，模板未被删除')
+    return
+  }
+  presets.value = next
+  MessagePlugin.success(`已删除模板：${preset.repo_no || preset.name_spec}`)
+}
+
+/// 今日日期（YYYY-MM-DD）：送货时间默认值
+function todayStr(): string {
+  const d = new Date()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+/// 二维码内容：公司编码-QAD码-送货时间(8位数字)-每箱总数量
+/// 送货时间为手动选择的送货当天日期（YYYY-MM-DD 存储，二维码内去分隔符）
 function qrContent(r: BoxLabelRow): string {
-  return `${String(companyCode.value ?? '').trim()}-${String(r.repo_no ?? '').trim()}-${compactBatch(r.batch_no)}-${r.pack_qty ?? ''}`
+  const delivery = String(r.delivery_date ?? '').replace(/[^0-9]/g, '')
+  return `${String(companyCode.value ?? '').trim()}-${String(r.qad_code ?? '').trim()}-${delivery}-${r.pack_qty ?? ''}`
 }
 
-const qrMap = shallowRef(new Map<BoxLabelRow, string>())
-function setQr(row: BoxLabelRow, url: string) {
-  if (qrMap.value.get(row) === url) return
+// 二维码缓存：**以内容字符串为键**（内容寻址），而非以行对象引用为键。
+// 历史 bug：曾用 `Map<BoxLabelRow, string>` + `if (qrOf(row)) return`，
+// 行对象引用在编辑过程中恒定不变 → 该行二维码只在首次生成，之后无论数量/品号/
+// 送货时间怎么改都永远复用旧图，表现为「标签文本 4包×2500=10000，二维码却还是旧值」。
+// 内容寻址后：内容变 → 键变 → 缓存天然失效并重新生成；内容相同的多行共享同一张图。
+const qrMap = shallowRef(new Map<string, string>())
+
+function setQr(text: string, url: string) {
+  if (qrMap.value.get(text) === url) return
   const m = new Map(qrMap.value)
-  m.set(row, url)
+  m.set(text, url)
   qrMap.value = m
 }
+
 function qrOf(row: BoxLabelRow): string | undefined {
-  return qrMap.value.get(row)
+  return qrMap.value.get(qrContent(row))
+}
+
+/** 丢弃当前表单已不再引用的二维码（内容寻址，改回原值时可再次命中缓存）。 */
+function pruneQrCache() {
+  const live = new Set(rows.map(r => qrContent(r)))
+  const m = new Map<string, string>()
+  for (const [k, v] of qrMap.value) if (live.has(k)) m.set(k, v)
+  if (m.size !== qrMap.value.size) qrMap.value = m
 }
 
 async function generateQr(row: BoxLabelRow) {
-  if (qrOf(row)) return
+  const text = qrContent(row)
+  if (qrMap.value.get(text)) return
   try {
-    const url = await QRCode.toDataURL(qrContent(row), {
-      width: 300,
-      margin: 1,
+    const url = await QRCode.toDataURL(text, {
+      width: 400,
+      margin: 0, // 静区白边压到 0，二维码在单元格内尽量占满（单元格自身留有 0.6mm 内边距）
       errorCorrectionLevel: 'M',
     })
-    setQr(row, url)
+    setQr(text, url)
+    pruneQrCache()
   } catch {
     /* skip */
   }
@@ -429,9 +634,9 @@ async function handlePrint() {
     MessagePlugin.warning('请添加标签数据')
     return
   }
-  const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.batch_no || !r.pack_qty)
+  const invalid = rows.findIndex(r => !r.name_spec || !r.repo_no || !r.qad_code || !r.batch_no || !r.delivery_date || !r.pack_qty)
   if (invalid >= 0) {
-    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/批号/包装数量不能为空`)
+    MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/QAD编码/批号/送货时间/包装数量不能为空`)
     return
   }
   printing.value = true
@@ -468,21 +673,24 @@ function escapeHtml(s: string): string {
 function buildPrintHtml(): string {
   const css = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    @page { size: A4 portrait; margin: 4mm; }
+    @page { size: A4 portrait; margin: 0mm; }
     body { font-family: '微软雅黑', 'SimSun', sans-serif; color: #000; background: #fff; }
+    /* 标签实体尺寸 97×53mm（对齐原版 97mm 并略加高）；边框颜色调淡。
+       宽度精确铺满 A4：左右外侧各 4mm，中间裁切线两侧 8mm（= 外侧两倍，中间剪开）。
+       页面用固定标签尺寸，避免浏览器打印缩放把标签吞小。 */
     .page {
-      width: 210mm; height: 297mm;
-      padding: 0;
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      grid-template-rows: repeat(5, 1fr);
-      gap: 8mm;
+      grid-template-columns: repeat(2, 97mm);
+      grid-auto-rows: 53mm;
+      gap: 5mm 8mm;
+      /* A4 高 297mm：5 行标签 + 行距 = 285mm，剩余 12mm 上下各 6mm（顶部内边距实现） */
+      padding: 6mm 4mm 0;
       page-break-after: always;
     }
     .page:last-child { page-break-after: auto; }
     .label {
       position: relative;
-      border: 0.6pt solid #000;
+      border: 0.5pt solid #999;
       background: #fff;
       overflow: hidden;
     }
@@ -495,24 +703,25 @@ function buildPrintHtml(): string {
       border-collapse: collapse; table-layout: fixed;
     }
     .label td {
-      border: 0.6pt solid #000;
+      border: 0.5pt solid #999;
       padding: 0.8mm 1.2mm;
       vertical-align: middle;
-      font-size: 9pt;
+      font-size: 9.5pt;
       overflow: hidden;
-      height: 6mm;
+      height: 6.5mm;
     }
-    .label td.a { width: 22%; font-size: 8.5pt; white-space: nowrap; text-align: left; }
+    .label td.a { width: 22%; font-size: 9pt; white-space: nowrap; text-align: left; }
     .label td.bc { text-align: center; }
-    .label td.qr-cell { width: 45%; padding: 1mm; vertical-align: middle; text-align: center; position: relative; }
-    .label td.pack { text-align: center; font-size: 10pt; }
-    .label td.company { text-align: center; font-size: 9.5pt; height: 6mm; white-space: nowrap; }
-    .label td.name-val { font-size: 8.5pt; text-align: center; word-break: break-all; }
+    .label td.qr-cell { width: 45%; padding: 0.6mm; vertical-align: middle; text-align: center; position: relative; }
+    .label td.pack { text-align: center; font-size: 10.5pt; }
+    .label td.company { text-align: center; font-size: 10pt; height: 6.5mm; white-space: nowrap; }
+    .label td.name-val { font-size: 9pt; text-align: center; word-break: break-all; }
+    /* qr-img 是 .label 的绝对定位子元素：覆盖 qr-cell 区域（右 45% 宽 × 前 5/7 高），与原版一致 */
     .label .qr-img {
       position: absolute;
-      top: 1mm; right: 1mm;
-      width: calc(45% - 2mm);
-      height: calc(5 / 7 * 100% - 2mm);
+      top: 0.4mm; right: 0.4mm;
+      width: calc(45% - 0.8mm);
+      height: calc(5 / 7 * 100% - 0.8mm);
       object-fit: contain;
     }
   `
@@ -580,24 +789,38 @@ function buildPrintHtml(): string {
 }
 .page-header h1 { margin: 0 0 6px; font-size: 22px; }
 .page-header .muted { margin: 0; color: var(--text-muted); font-size: 13px; }
-.config-form { background: var(--surface-muted); padding: 12px 16px; border-radius: 8px; display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.config-form { background: var(--surface-muted); padding: 12px 16px; border-radius: 8px; display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.config-form .form-actions { margin-left: auto; display: flex; gap: 10px; }
 .config-item { display: flex; flex-direction: column; gap: 4px; }
 .config-item .field-label { font-size: 12px; color: var(--text-muted); }
 .rows-editor { display: flex; flex-direction: column; gap: 12px; }
 .editor-toolbar { display: flex; align-items: center; justify-content: space-between; }
 .toolbar-actions { display: flex; gap: 8px; }
 .editor-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
-.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 14px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .card-actions { display: flex; gap: 8px; }
 .card-index { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.card-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
+.card-body { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 48px; }
+.field-row { max-width: 480px; }
+.field-row-full { max-width: 760px; }
 .field-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-row-full { grid-column: 1 / -1; }
 .field-label { font-size: 12px; color: var(--text-muted); }
 .input-with-unit { display: flex; align-items: center; gap: 6px; }
 .num-input { width: 100%; flex: 1; }
+.date-input { width: 100%; }
 .unit { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+/* 包装数量推导说明：一致时灰色公式，不一致时橙色告警 + 一键修正 */
+.qty-formula { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-muted); }
+.qty-formula.warn { color: #d97706; }
+.qty-formula .qty-fix {
+  margin-left: 6px;
+  color: var(--primary-color, #409eff);
+  cursor: pointer;
+  text-decoration: underline;
+  white-space: nowrap;
+}
 .preview-title { font-size: 16px; margin: 0 0 10px; color: var(--text-primary); }
 .print-preview { background: var(--card-bg); padding: 16px; border-radius: 8px; }
 .preview-pages { display: flex; flex-direction: column; gap: 16px; }
@@ -605,8 +828,8 @@ function buildPrintHtml(): string {
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: repeat(5, 1fr);
-  gap: 12px;
-  padding: 6px;
+  gap: 12px 16px;
+  padding: 0 8px;
   min-height: 900px;
 }
 
@@ -617,12 +840,12 @@ function buildPrintHtml(): string {
 .preview-label .p-a { width: 22%; text-align: left; white-space: nowrap; font-size: 10px; }
 .preview-label .p-bc { text-align: center; word-break: break-all; }
 .preview-label .p-name { font-size: 9px; }
-.preview-label .p-qr { width: 45%; padding: 2px; vertical-align: middle; text-align: center; height: auto; position: relative; }
+.preview-label .p-qr { width: 45%; padding: 1px; vertical-align: middle; text-align: center; height: auto; position: relative; }
 .preview-label .p-qr-img {
   position: absolute;
-  top: 2px; right: 2px;
-  width: calc(45% - 4px);
-  height: calc(5 / 7 * 100% - 4px);
+  top: 0.5px; right: 0.5px;
+  width: calc(45% - 1px);
+  height: calc(5 / 7 * 100% - 1px);
   object-fit: contain;
 }
 .preview-label .p-pack { text-align: center; font-size: 10px; }
@@ -632,6 +855,9 @@ function buildPrintHtml(): string {
 .preset-dialog-body { display: flex; flex-direction: column; gap: 12px; max-height: 480px; }
 .preset-list { flex: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
 .preset-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
@@ -639,6 +865,9 @@ function buildPrintHtml(): string {
 }
 .preset-item:last-child { border-bottom: none; }
 .preset-item:hover { background: var(--primary-bg, rgba(64, 158, 255, 0.08)); }
+.preset-item-main { flex: 1; min-width: 0; }
+.preset-del { flex: 0 0 auto; opacity: 0.5; }
+.preset-item:hover .preset-del { opacity: 1; }
 .preset-item-name { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
 .preset-item-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .preset-item-meta .tag {
@@ -649,5 +878,6 @@ function buildPrintHtml(): string {
   border-radius: 4px;
 }
 .preset-item-meta .tag.src { color: rgba(64, 158, 255, 0.9); }
+.preset-hint { font-size: 12px; color: var(--text-muted); }
 .preset-empty { padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px; }
 </style>

@@ -53,6 +53,7 @@ BUSINESS_TABLES = [
     "scissor_info", "scissor_in", "scissor_usage", "scissor_wire_rel", "scissor_stock",
     "upper_punch_info", "upper_punch_in", "upper_punch_usage", "upper_punch_wire_rel", "upper_punch_stock",
     "agent_chat_messages", "agent_knowledge", "agent_memory",
+    "recent_orders",
 ]
 
 

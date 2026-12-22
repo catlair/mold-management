@@ -1,6 +1,7 @@
 //! 业务数据 CRUD、操作日志、附件与系统设置命令。
 use serde_json::{json, Value};
-use tauri::State;
+use tauri::{Emitter, State};
+use std::collections::HashMap;
 
 use crate::app_config::{self, AppState};
 use crate::{attachments, db, excel, log};
@@ -75,7 +76,7 @@ pub(crate) async fn add_record(
                 .collect()
         })
         .ok_or("无效的数据格式")?;
-    // 阻塞线程执行：新增含本地 ID 分配，移出主线程避免界面卡死/无响应。
+    // 阻塞线程执行：新增含云端取号（next_id），移出主线程避免界面卡死/无响应。
     tauri::async_runtime::spawn_blocking(move || {
         let result = excel::add_row(&path, &sheet_name, &map)?;
         Ok(serde_json::to_value(result).unwrap_or(json!({})))
@@ -121,7 +122,7 @@ pub(crate) async fn update_record(
                 .collect()
         })
         .ok_or("无效的数据格式")?;
-    // 阻塞线程执行：本地写移出主线程。
+    // 阻塞线程执行：更新后后台推送云端，本地写移出主线程。
     tauri::async_runtime::spawn_blocking(move || {
         let result = excel::update_row(&path, &sheet_name, &id, &map)?;
         Ok(serde_json::to_value(result).unwrap_or(json!({})))
@@ -139,8 +140,8 @@ pub(crate) async fn delete_record(
 ) -> Result<bool, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        // 附件先行删除（附件索引为文件存储，无法与 SQLite 同事务）：
-        // 附件删除失败时在此中止，本地主记录保留，用户重试即可续删；
+        // 附件云端先行（附件索引为文件存储，无法与 SQLite 同事务）：
+        // 云端附件删除失败时在此中止，本地主记录保留，用户重试即可续删；
         // 反过来先删主行会因重试时 deleted=false 永久跳过附件清理。
         if sheet_name == "螺丝规格表" {
             attachments::delete_for_screw(&path, &id)?;
@@ -204,11 +205,16 @@ fn with_row_key(mut item: Value, prefix: &str) -> Value {
 
 
 #[tauri::command]
-pub(crate) fn clear_operation_logs(state: State<AppState>) -> Result<bool, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let conn = db::connect(&path)?;
-    log::clear_logs(&conn)?;
-    Ok(true)
+pub(crate) async fn clear_operation_logs(state: State<'_, AppState>) -> Result<bool, String> {
+    // 阻塞操作（本地 SQLite 写）移出主线程，避免界面卡顿
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        log::clear_logs(&conn)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("清空操作日志失败: {}", e))?
 }
 
 
@@ -256,9 +262,47 @@ pub(crate) fn import_screw_attachment(
 
 
 #[tauri::command]
-pub(crate) fn read_screw_attachment(state: State<AppState>, attachment_id: String) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    attachments::read_content(&path, &attachment_id)
+pub(crate) async fn read_screw_attachment(
+    state: State<'_, AppState>,
+    attachment_id: String,
+) -> Result<Value, String> {
+    // read_content 含云端懒下载（阻塞 reqwest），必须 spawn_blocking，理由同 get_screw_attachment_path
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || attachments::read_content(&file_path, &attachment_id))
+        .await
+        .map_err(|e| format!("读取附件失败: {}", e))?
+}
+
+/// 返回附件元数据（含本地路径信息，供调试；正文二进制走 read_screw_attachment_raw）。
+/// 注意：content_path 内部含云端懒下载（阻塞 reqwest，本地缺失时首次打开会下载整个附件），
+/// 必须放 spawn_blocking——同步命令跑在主线程上，直接阻塞会导致 WebView 白屏无响应
+/// （Windows 典型"程序未响应/是否结束进程"）。
+#[tauri::command]
+pub(crate) async fn get_screw_attachment_path(
+    state: State<'_, AppState>,
+    attachment_id: String,
+) -> Result<Value, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || attachments::content_path(&file_path, &attachment_id))
+        .await
+        .map_err(|e| format!("读取附件信息失败: {}", e))?
+}
+
+/// 读取附件原始字节（tauri::ipc::Response 裸二进制传输，不经 JSON/base64 序列化）。
+/// 云端懒下载（阻塞 reqwest）必须在 spawn_blocking 中执行：同步命令跑在 async 运行时上，
+/// 直接阻塞会占用运行时线程导致其它命令排队（表现为程序短暂无响应）。
+#[tauri::command]
+pub(crate) async fn read_screw_attachment_raw(
+    state: State<'_, AppState>,
+    attachment_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let file_path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_attachment, bytes) = attachments::read_bytes(&file_path, &attachment_id)?;
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| format!("读取附件失败: {}", e))?
 }
 
 
@@ -284,23 +328,31 @@ pub(crate) fn delete_screw_attachment(state: State<AppState>, attachment_id: Str
 
 
 #[tauri::command]
-pub(crate) fn calculate_stock(state: State<AppState>, stock_type: String) -> Result<Value, String> {
-    let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    if stock_type == "all" {
-        let types = ["punch", "die", "belt", "mainMold", "scissor", "upperPunch"];
-        let mut results = serde_json::Map::new();
-        for t in types {
-            let data = excel::calculate_stock(&path, t)?;
-            results.insert(
-                t.to_string(),
-                serde_json::to_value(data).unwrap_or(json!([])),
-            );
+pub(crate) async fn calculate_stock(
+    state: State<'_, AppState>,
+    stock_type: String,
+) -> Result<Value, String> {
+    // 全量库存 = 6 次全表扫描 + 重建汇总表，数据量增长后属重计算，移出主线程
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if stock_type == "all" {
+            let types = ["punch", "die", "belt", "mainMold", "scissor", "upperPunch"];
+            let mut results = serde_json::Map::new();
+            for t in types {
+                let data = excel::calculate_stock(&path, t)?;
+                results.insert(
+                    t.to_string(),
+                    serde_json::to_value(data).unwrap_or(json!([])),
+                );
+            }
+            Ok(Value::Object(results))
+        } else {
+            let data = excel::calculate_stock(&path, &stock_type)?;
+            Ok(serde_json::to_value(data).unwrap_or(json!([])))
         }
-        Ok(Value::Object(results))
-    } else {
-        let data = excel::calculate_stock(&path, &stock_type)?;
-        Ok(serde_json::to_value(data).unwrap_or(json!([])))
-    }
+    })
+    .await
+    .map_err(|e| format!("计算库存失败: {}", e))?
 }
 
 
@@ -308,6 +360,48 @@ pub(crate) fn calculate_stock(state: State<AppState>, stock_type: String) -> Res
 pub(crate) fn get_allow_delete(state: State<AppState>) -> Result<bool, String> {
     let config = state.config.lock().map_err(|e| e.to_string())?;
     Ok(config.allow_delete)
+}
+
+
+/// 读取离线模式（完全离线使用：暂停云端同步/推送/拉取与更新检查）。
+#[tauri::command]
+pub(crate) fn get_offline_mode(state: State<AppState>) -> Result<bool, String> {
+    let config = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(config.offline_mode)
+}
+
+
+/// 设置离线模式。纯本地版本下仅作为本机偏好设置保留（历史遗留开关），
+/// 自动同步/拉取/更新检查全部暂停；关闭后统一补推并恢复同步。
+#[tauri::command]
+pub(crate) fn set_offline_mode(
+    state: State<AppState>,
+    app: tauri::AppHandle,
+    offline: bool,
+) -> Result<Value, String> {
+    let mut config = state.config.lock().map_err(|e| e.to_string())?;
+    let previous = config.offline_mode;
+    config.offline_mode = offline;
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?;
+    if let Err(error) = app_config::save_config(&config_path, &config) {
+        config.offline_mode = previous;
+        return Err(error);
+    }
+    drop(config_path);
+    drop(config);
+    app_config::set_offline_mode_enabled(offline);
+    let _ = app.emit(
+        "sync-status",
+        json!({
+            "status": "skipped",
+            "message": if offline {
+                "已进入离线模式：本地照常使用，云端同步已暂停".to_string()
+            } else {
+                "已退出离线模式：本地变更将自动补推到云端".to_string()
+            },
+        }),
+    );
+    Ok(json!({ "success": true, "offline": offline }))
 }
 
 

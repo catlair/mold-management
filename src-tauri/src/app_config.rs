@@ -47,7 +47,7 @@ impl Default for AgentProfile {
             provider: AGENT_PROVIDER_OPENCODE_ZEN_FREE.to_string(),
             format: AGENT_PROTOCOL_OPENAI.to_string(),
             endpoint: String::new(),
-            model: "deepseek-v4-flash-free".to_string(),
+            model: "hy3-free".to_string(),
         }
     }
 }
@@ -455,6 +455,25 @@ pub(crate) const OPENCODE_ZEN_MODELS: &[ZenModelPreset] = &[
         protocol: AGENT_PROTOCOL_OPENAI,
         free: true,
     },
+    // 实测可用免费模型排前（2026-08-30：deepseek-v4-flash-free 上游已下线不可用）
+    ZenModelPreset {
+        id: "hy3-free",
+        label: "Hy3 Free",
+        protocol: AGENT_PROTOCOL_OPENAI,
+        free: true,
+    },
+    ZenModelPreset {
+        id: "mimo-v2.5-free",
+        label: "MiMo-V2.5 Free",
+        protocol: AGENT_PROTOCOL_OPENAI,
+        free: true,
+    },
+    ZenModelPreset {
+        id: "ling-3.0-flash-fin-free",
+        label: "Ling-3.0-flash-fin Free",
+        protocol: AGENT_PROTOCOL_OPENAI,
+        free: true,
+    },
     ZenModelPreset {
         id: "nemotron-3-ultra-free",
         label: "Nemotron 3 Ultra Free",
@@ -568,7 +587,7 @@ pub(crate) fn agent_preset(provider: &str) -> Option<AgentPreset> {
         }),
         AGENT_PROVIDER_OPENCODE_ZEN_FREE => Some(AgentPreset {
             endpoint: OPENCODE_ZEN_ENDPOINT,
-            model: "deepseek-v4-flash-free",
+            model: "hy3-free",
             protocol: AGENT_PROTOCOL_OPENAI,
             key_account: secret_store::AGENT_API_KEY,
             needs_api_key: false,
@@ -587,6 +606,10 @@ pub(crate) struct Config {
     pub(crate) backup_path: Option<String>,
     #[serde(default)]
     pub(crate) allow_delete: bool,
+    /// 离线模式：完全离线使用——暂停云端同步/拉取/推送与更新检查，数据只写本地
+    /// 纯本地版本下无实际作用（历史遗留开关），设置页开关仍可读写。
+    #[serde(default)]
+    pub(crate) offline_mode: bool,
     #[serde(default = "default_die_machine_types")]
     pub(crate) die_machine_types: Vec<String>,
     #[serde(default = "default_punch_specs")]
@@ -699,6 +722,17 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
 }
 
 
+/// 离线模式全局开关：同步线程/排水线程无锁读取（set_offline_mode 命令与启动时写入）。
+pub(crate) static OFFLINE_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn offline_mode_enabled() -> bool {
+    OFFLINE_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn set_offline_mode_enabled(on: bool) {
+    OFFLINE_MODE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn normalized_string(path: &Path) -> String {
     normalize_path(path).to_string_lossy().to_string()
 }
@@ -711,6 +745,7 @@ pub(crate) fn load_config(config_path: &Path) -> Config {
             backup_count: 10,
             backup_path: None,
             allow_delete: false,
+            offline_mode: false,
             die_machine_types: default_die_machine_types(),
             punch_specs: default_punch_specs(),
             agent: AgentConfig::default(),
@@ -725,6 +760,7 @@ pub(crate) fn load_config(config_path: &Path) -> Config {
             backup_count: 10,
             backup_path: None,
             allow_delete: false,
+            offline_mode: false,
             die_machine_types: default_die_machine_types(),
             punch_specs: default_punch_specs(),
             agent: AgentConfig::default(),

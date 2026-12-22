@@ -36,7 +36,7 @@ pub fn export_package(data_file_path: &str) -> Result<Vec<u8>, String> {
     result
 }
 
-/// 导出只包含数据库的一致性快照，供 WebDAV 按组件同步。
+/// 导出只包含数据库的一致性快照（按组件分包的完整数据包）。
 pub fn export_document_snapshot(data_file_path: &str) -> Result<Vec<u8>, String> {
     let snapshot = crate::db::create_snapshot(data_file_path)?;
     let result = (|| {
@@ -108,10 +108,10 @@ pub fn import_split_package(
     attachments_package: &[u8],
 ) -> Result<serde_json::Value, String> {
     if document.len() as u64 > MAX_ENTRY_BYTES {
-        return Err("WebDAV 文档组件超过 100MB 限制".to_string());
+        return Err("数据库组件超过 100MB 限制".to_string());
     }
     if attachments_package.len() as u64 > MAX_PACKAGE_BYTES {
-        return Err("WebDAV 附件组件超过 1GB 限制".to_string());
+        return Err("附件组件超过 1GB 限制".to_string());
     }
     let cursor = std::io::Cursor::new(Vec::new());
     let mut archive = ZipWriter::new(cursor);

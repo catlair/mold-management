@@ -126,6 +126,7 @@ onMounted(() => {
     setTimeout(() => loading.remove(), 300)
   }
 })
+
 </script>
 
 <style>
