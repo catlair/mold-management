@@ -1,44 +1,9 @@
+// 桌面端数据层（纯本地）：所有读写走 Tauri invoke → Rust 本地 SQLite。
+// 本版本已去网络化：无 Supabase 云端同步、无 WebDAV、无自动更新，也不存在浏览器分支。
 import { invoke } from '@tauri-apps/api/core'
-// Web 版直连层（Supabase）：生产 Web 构建注入 env 后启用，浏览器直连云端真源。
-// Tauri 桌面端永不经过此层（isTauri 分支优先）；开发 mock 预览在未配置 env 时保持。
-import {
-  webSupabaseConfigured,
-  getSupabase as webGetSupabase,
-  webGetSession as webGetSessionImpl,
-  webLogin as webLoginImpl,
-  webLogout as webLogoutImpl,
-  webTestConnection as webTestConnectionImpl,
-  webGetAll as webGetAllImpl,
-  webGetById as webGetByIdImpl,
-  webAdd as webAddImpl,
-  webUpdate as webUpdateImpl,
-  webDelete as webDeleteImpl,
-  webNextIdForTable as webNextIdForTableImpl,
-  webCalculateStock as webCalculateStockImpl,
-  webCalculateAllStock as webCalculateAllStockImpl,
-  exportGroupXlsx as exportGroupXlsxImpl,
-  webGetSetting as webGetSettingImpl,
-  webSetSetting as webSetSettingImpl,
-  webLogOperation as webLogOperationImpl,
-  webListAttachments as webListAttachmentsImpl,
-  webUploadAttachment as webUploadAttachmentImpl,
-  webDownloadAttachment as webDownloadAttachmentImpl,
-  webDeleteAttachment as webDeleteAttachmentImpl,
-  webUpdateAttachmentMeta as webUpdateAttachmentMetaImpl,
-  webAgentStream as webAgentStreamImpl,
-  webGetAgentConfigs as webGetAgentConfigsImpl,
-  webGetCurrentAgentConfig as webGetCurrentAgentConfigImpl,
-  webSaveAgentConfigs as webSaveAgentConfigsImpl,
-  webSetCurrentAgentConfig as webSetCurrentAgentConfigImpl,
-  webApplyAgentChanges as webApplyAgentChangesImpl,
-  webGetAutoBackupConfig as webGetAutoBackupConfigImpl,
-  webSetAutoBackupConfig as webSetAutoBackupConfigImpl,
-  webCreateBackup as webCreateBackupImpl,
-  webListBackups as webListBackupsImpl,
-  webToggleBackupLock as webToggleBackupLockImpl,
-  webDeleteBackup as webDeleteBackupImpl,
-  webRestoreSnapshot as webRestoreSnapshotImpl,
-} from './web'
+
+// 纯桌面应用：始终运行在 Tauri 环境（保留该判断以兼容既有分支代码）。
+export const isTauriEnvironment = () => true
 
 export type AttachmentKind = 'image' | 'pdf'
 export type AnnotationTool = 'pen' | 'rectangle' | 'arrow' | 'text'
@@ -76,83 +41,8 @@ export interface AttachmentContent {
   data: string
 }
 
-// ========== 浏览器预览模式 ==========
-// 在纯浏览器环境（无 Tauri 后端）提供 mock 数据，便于开发/自测/演示。
-// Tauri 桌面应用内走真实 invoke，不受影响。
-export const isTauriEnvironment = () =>
-  typeof window !== 'undefined' &&
-  '__TAURI_INTERNALS__' in (window as any)
-
-const isTauri = isTauriEnvironment
-
-// 创建通用 CRUD API：Tauri 走 invoke；浏览器一律直连 Supabase 云端真源（生产 Web 版）。
-// 未配置 SUPABASE env 时抛错提示（开发预览请在 .env 注入真实 URL + publishable key）。
-// 不再内置前端 mock：要假数据应接入假后端链接（后端返回假数据），而非前端硬编码。
-function createWebApi(sheetName: string) {
-  return {
-    getAll: () => webGetAllImpl(sheetName),
-    getById: (id: string) => webGetByIdImpl(sheetName, id),
-    add: async (data: any) => {
-      // id 缺失时向云端申请全局唯一 id（跨端唯一）
-      let payload = { ...data }
-      if (!payload.id) {
-        const newId = await webNextIdForTableImpl(sheetName)
-        if (newId) payload = { ...payload, id: newId }
-      }
-      const created = await webAddImpl(sheetName, payload)
-      const name = (created && (created.name || created.id)) || ''
-      webLogOperationImpl({
-        table_name: sheetName,
-        operation: 'add',
-        record_id: created?.id ?? '',
-        summary: `新增 ${sheetName}：${name}`,
-      }).catch(() => {})
-      return created
-    },
-    update: async (id: string, data: any) => {
-      let before: any = null
-      try {
-        before = (await webGetByIdImpl(sheetName, id)) || {}
-      } catch {
-        before = null
-      }
-      const updated = await webUpdateImpl(sheetName, id, data)
-      const curName = (before && (before.name || id)) || id
-      const changes = Object.entries(data)
-        .filter(([k, v]) => k !== 'id' && String((before && before[k]) ?? '') !== String(v ?? ''))
-        .map(([k, v]) => `${k}: ${String((before && before[k]) ?? '') || '空'}→${String(v ?? '') || '空'}`)
-      webLogOperationImpl({
-        table_name: sheetName,
-        operation: 'update',
-        record_id: id,
-        summary: `修改 ${sheetName}：${curName}${changes.length ? `（${changes.join('；')}）` : ''}`,
-      }).catch(() => {})
-      return updated
-    },
-    remove: async (id: string) => {
-      let name = id
-      try {
-        const rec = await webGetByIdImpl(sheetName, id)
-        name = (rec && (rec.name || id)) || id
-      } catch {
-        /* 保留 id */
-      }
-      const deleted = await webDeleteImpl(sheetName, id)
-      webLogOperationImpl({
-        table_name: sheetName,
-        operation: 'delete',
-        record_id: id,
-        summary: `删除 ${sheetName}：${name}`,
-      }).catch(() => {})
-      return deleted
-    },
-  }
-}
-
-export function createApi(sheetName: string) {
-  if (!isTauri()) {
-    return createWebApi(sheetName)
-  }
+// 创建通用 CRUD API：Tauri invoke 本地 SQLite。
+function createApi(sheetName: string) {
   return {
     getAll: () => invoke<any[]>('get_all_records', { sheetName }),
     getById: (id: string) => invoke<any>('get_record', { sheetName, id }),
@@ -160,7 +50,7 @@ export function createApi(sheetName: string) {
       const created = await invoke<any>('add_record', { sheetName, item: data })
       const name = (created && (created.name || created.id)) || ''
       const recordId = (created && (created.id ?? '')) || ''
-      // 写入操作日志（Tauri 模式此前漏写，导致日志页为空）
+      // 写入操作日志（本地 SQLite）
       invoke('log_operation', {
         tableName: sheetName,
         operation: 'add',
@@ -182,12 +72,11 @@ export function createApi(sheetName: string) {
       const changes = Object.entries(data)
         .filter(([k, v]) => k !== 'id' && String((before && before[k]) ?? '') !== String(v ?? ''))
         .map(([k, v]) => `${k}: ${String((before && before[k]) ?? '') || '空'}→${String(v ?? '') || '空'}`)
-      const summary = `修改 ${sheetName}：${curName}${changes.length ? `（${changes.join('；')}）` : ''}`
       invoke('log_operation', {
         tableName: sheetName,
         operation: 'update',
         recordId: id,
-        summary,
+        summary: `修改 ${sheetName}：${curName}${changes.length ? `（${changes.join('；')}）` : ''}`,
       }).catch(() => {})
       return updated
     },
@@ -248,100 +137,18 @@ export const SHEETS = {
 // 各模块 API
 export const screwSpecApi = createApi(SHEETS.SCREW_SPEC)
 
-// Web 附件辅助：获取 Supabase 客户端。
-function getSupabaseClientForCounts() {
-  return webGetSupabase()
+export const screwAttachmentApi = {
+  list: (screwSpecId: string) => invoke<ScrewAttachment[]>('list_screw_attachments', { screwSpecId }),
+  counts: () => invoke<Record<string, number>>('get_screw_attachment_counts'),
+  import: (screwSpecId: string, sourcePath: string) => invoke<ScrewAttachment>('import_screw_attachment', { screwSpecId, sourcePath }),
+  importFile: async (_screwSpecId: string, _file: File): Promise<ScrewAttachment> => {
+    throw new Error('桌面应用请通过系统文件选择器导入附件')
+  },
+  read: (attachmentId: string) => invoke<AttachmentContent>('read_screw_attachment', { attachmentId }),
+  update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
+    invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),
+  remove: (attachmentId: string) => invoke<boolean>('delete_screw_attachment', { attachmentId }),
 }
-
-function webMetaToScrewAttachment(meta: any): ScrewAttachment {
-  return {
-    id: meta.id ?? '',
-    screwSpecId: meta.screwSpecId ?? '',
-    displayName: meta.displayName ?? meta.fileName ?? '',
-    fileName: meta.fileName ?? '',
-    mimeType: meta.mimeType ?? 'application/octet-stream',
-    size: Number(meta.size ?? 0),
-    relativePath: meta.relativePath ?? '',
-    annotations: Array.isArray(meta.annotations) ? (meta.annotations as AttachmentAnnotation[]) : [],
-    sortOrder: Number(meta.sortOrder ?? 0),
-    createdAt: meta.createdAt ?? '',
-    updatedAt: meta.updatedAt ?? meta.createdAt ?? '',
-  }
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const result = String(reader.result || '')
-      const idx = result.indexOf(',')
-      resolve(idx >= 0 ? result.slice(idx + 1) : result)
-    }
-    reader.onerror = () => reject(new Error('读取附件失败'))
-    reader.readAsDataURL(blob)
-  })
-}
-
-export const screwAttachmentApi = isTauri()
-  ? {
-      list: (screwSpecId: string) => invoke<ScrewAttachment[]>('list_screw_attachments', { screwSpecId }),
-      counts: () => invoke<Record<string, number>>('get_screw_attachment_counts'),
-      import: (screwSpecId: string, sourcePath: string) => invoke<ScrewAttachment>('import_screw_attachment', { screwSpecId, sourcePath }),
-      importFile: async (_screwSpecId: string, _file: File): Promise<ScrewAttachment> => {
-        throw new Error('桌面应用请通过系统文件选择器导入附件')
-      },
-      read: (attachmentId: string) => invoke<AttachmentContent>('read_screw_attachment', { attachmentId }),
-      update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
-        invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),
-      remove: (attachmentId: string) => invoke<boolean>('delete_screw_attachment', { attachmentId }),
-    }
-  : {
-      // 浏览器：直连 Supabase Storage + attachments_meta（不再用前端 mock）。
-      list: async (screwSpecId: string) => {
-        const metas = await webListAttachmentsImpl(screwSpecId)
-        return metas.map(webMetaToScrewAttachment)
-      },
-      counts: async () => {
-        const { data } = await getSupabaseClientForCounts().from('attachments_meta').select('screwSpecId')
-        const counts: Record<string, number> = {}
-        for (const row of data ?? []) {
-          const key = String(row['screwSpecId'] ?? '')
-          counts[key] = (counts[key] ?? 0) + 1
-        }
-        return counts
-      },
-      import: async (_screwSpecId: string, _sourcePath: string): Promise<ScrewAttachment> => {
-        throw new Error('浏览器模式不支持文件路径导入，请使用文件选择')
-      },
-      importFile: async (screwSpecId: string, file: File): Promise<ScrewAttachment> => {
-        if (!/^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(file.type)) {
-          throw new Error('仅支持 PNG、JPG、WEBP、GIF 和 PDF 文件')
-        }
-        if (file.size > 50 * 1024 * 1024) throw new Error('单个附件不能超过 50MB')
-        const meta = await webUploadAttachmentImpl({ screwSpecId, bytes: file, fileName: file.name, mimeType: file.type })
-        return webMetaToScrewAttachment(meta)
-      },
-      read: async (attachmentId: string): Promise<AttachmentContent> => {
-        // 读取二进制（需先拿到元数据获取 relativePath）
-        const { data } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
-        if (!data) throw new Error('附件不存在')
-        const meta = webMetaToScrewAttachment(data as Record<string, unknown>)
-        const blob = await webDownloadAttachmentImpl(meta as any)
-        const b64 = await blobToBase64(blob)
-        return { attachment: meta, data: b64 }
-      },
-      update: async (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) => {
-        await webUpdateAttachmentMetaImpl(attachmentId, data as any)
-        const { data: row } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
-        if (!row) throw new Error('附件不存在')
-        return webMetaToScrewAttachment(row as Record<string, unknown>)
-      },
-      remove: async (attachmentId: string) => {
-        const { data } = await getSupabaseClientForCounts().from('attachments_meta').select('*').eq('id', attachmentId).maybeSingle()
-        if (data) await webDeleteAttachmentImpl(webMetaToScrewAttachment(data as Record<string, unknown>) as any)
-        return true
-      },
-    }
 
 export const punchApi = createApi(SHEETS.PUNCH_INFO)
 export const punchOrderApi = createApi(SHEETS.PUNCH_ORDER)
@@ -378,19 +185,13 @@ export const upperPunchUseApi = createApi(SHEETS.UPPER_PUNCH_USE)
 export const upperPunchLinkApi = createApi(SHEETS.UPPER_PUNCH_LINK)
 export const upperPunchStockApi = createApi(SHEETS.UPPER_PUNCH_STOCK)
 
-// 库存计算 API（浏览器预览模式返回 mock）
-export const stockCalcApi = isTauri()
-  ? {
-      calculateAll: () => invoke<Record<string, any[]>>('calculate_stock', { stockType: 'all' }),
-      calculate: (type: string) => invoke<any[]>('calculate_stock', { stockType: type }),
-    }
-  : {
-      // 浏览器：调用 Rust 核心计算库 WASM（失败自动回退 TS 实现），直连 Supabase 拉数据。
-      calculateAll: () => webCalculateAllStockImpl(),
-      calculate: (type: string) => webCalculateStockImpl(type),
-    }
+// 库存计算 API（本地 SQLite + Rust 核心计算）
+export const stockCalcApi = {
+  calculateAll: () => invoke<Record<string, any[]>>('calculate_stock', { stockType: 'all' }),
+  calculate: (type: string) => invoke<any[]>('calculate_stock', { stockType: type }),
+}
 
-// 数据导入导出 API（浏览器预览模式返回 mock）
+// 数据导入导出 API（本地文件系统）
 // 导出分组：螺丝规格 / 冲头 / 牙板 / 皮带 / 主模具 / 剪刀 / 上冲
 export const EXPORT_GROUPS = [
   { id: '螺丝规格', label: '螺丝规格' },
@@ -415,302 +216,48 @@ export interface ExcelSheetSelection {
   table: string
 }
 
-export const dataApi = isTauri()
-  ? {
-      exportGroup: (groupId: string, destinationPath: string) =>
-        invoke<{ success: boolean; filePath: string; group: string }>('export_excel_group', { groupId, destinationPath }),
-      listExcelSheets: (sourcePath: string) =>
-        invoke<ExcelSheetInfo[]>('list_excel_sheets', { sourcePath }),
-      importExcelSheets: (sourcePath: string, selections: ExcelSheetSelection[]) =>
-        invoke<{ success: boolean; stats: Record<string, number> }>('import_excel_sheets', { sourcePath, selections }),
-      exportPackage: (destinationPath: string) => invoke<{ success: boolean; filePath: string }>('export_data_package', { destinationPath }),
-      importPackage: (sourcePath: string) => invoke<{ success: boolean; stats: Record<string, number>; attachmentCount: number }>('import_data_package', { sourcePath }),
-    }
-  : {
-      // 浏览器：SheetJS 直连 Supabase 生成/解析 Excel；本地路径参数忽略，返回 Blob 或空操作。
-      exportGroup: async (groupId: string) => {
-        const blob = await exportGroupXlsxImpl(groupId)
-        return { success: true, filePath: `web-${groupId}.xlsx`, group: groupId, blob }
-      },
-      listExcelSheets: async () => [] as ExcelSheetInfo[],
-      importExcelSheets: async (_sourcePath: string, _selections: ExcelSheetSelection[]) => ({ success: true, stats: {} }),
-      exportPackage: async (_destinationPath: string) => ({ success: false, filePath: '' }),
-      importPackage: async (_sourcePath: string) => ({ success: false, stats: {}, attachmentCount: 0 }),
-    }
-
-export interface WebDavConfigView {
-  url: string
-  remotePath: string
-  usernameMasked: string
-  credentialsConfigured: boolean
-  credentialStore: string
-  usingDevelopmentConfig: boolean
-  autoUploadOnStart: boolean
-  autoUploadOnExit: boolean
-  lastEtag: string | null
-  lastUploadedAt: string | null
-  lastDownloadedAt: string | null
+export const dataApi = {
+  exportGroup: (groupId: string, destinationPath: string) =>
+    invoke<{ success: boolean; filePath: string; group: string }>('export_excel_group', { groupId, destinationPath }),
+  listExcelSheets: (sourcePath: string) =>
+    invoke<ExcelSheetInfo[]>('list_excel_sheets', { sourcePath }),
+  importExcelSheets: (sourcePath: string, selections: ExcelSheetSelection[]) =>
+    invoke<{ success: boolean; stats: Record<string, number> }>('import_excel_sheets', { sourcePath, selections }),
+  exportPackage: (destinationPath: string) => invoke<{ success: boolean; filePath: string }>('export_data_package', { destinationPath }),
+  importPackage: (sourcePath: string) => invoke<{ success: boolean; stats: Record<string, number>; attachmentCount: number }>('import_data_package', { sourcePath }),
 }
 
-export interface WebDavRemoteStatus {
-  connected: boolean
-  exists: boolean
-  remotePath: string
-  etag: string | null
-  lastModified: string | null
-  size: number | null
+// 配置 API（数据文件路径）
+export const settingsApi = {
+  getDataPath: () => invoke<string>('get_file_path_cmd'),
+  setDataPath: (path: string) => invoke<{ success: boolean; filePath: string }>('set_file_path', { path }),
 }
 
-export interface WebDavConfigInput {
-  url: string
-  remotePath: string
-  username?: string
-  password?: string
-  autoUploadOnStart: boolean
-  autoUploadOnExit: boolean
+// 备份 API（本地 ZIP 备份，Rust 文件系统实现）
+export const backupApi = {
+  backup: () => invoke<any>('backup_data'),
+  getConfig: () => invoke<any>('get_backup_config'),
+  setConfig: (backupCount: number, backupPath: string | null) => invoke<any>('set_backup_config', { backupCount, backupPath }),
+  list: () => invoke<any[]>('list_backups'),
+  toggleLock: (index: number | string) => invoke<{ success: boolean; locked: boolean }>('toggle_backup_lock', { index }),
+  deleteBackup: async () => ({ success: false, message: '请在备份目录中管理备份文件' }),
+  restore: (backupPath: string) => invoke<{ success: boolean }>('restore_backup', { backupPath }),
 }
 
-export const webdavApi = isTauri()
-  ? {
-      getConfig: () => invoke<WebDavConfigView>('get_webdav_config'),
-      setConfig: (input: WebDavConfigInput) => invoke<{ success: boolean }>('set_webdav_config', { ...input }),
-      testConnection: () => invoke<WebDavRemoteStatus>('test_webdav_connection'),
-      getStatus: () => invoke<WebDavRemoteStatus>('get_webdav_status'),
-      upload: (forceOverwrite = false) => invoke<{ success: boolean; etag: string | null; uploadedAt: string; size: number; sha256: string }>('upload_webdav_now', { forceOverwrite }),
-      download: () => invoke<{ success: boolean; etag: string | null; sha256: string; checksumVerified: boolean }>('download_webdav_now'),
-    }
-  : {
-      getConfig: async (): Promise<WebDavConfigView> => ({
-        url: 'https://dav.example.com/dav/', remotePath: 'mold-management.moldpkg',
-        usernameMasked: 'd***@example.com', credentialsConfigured: true, credentialStore: '浏览器预览模式',
-        usingDevelopmentConfig: true, autoUploadOnStart: false, autoUploadOnExit: false,
-        lastEtag: null, lastUploadedAt: null, lastDownloadedAt: null,
-      }),
-      setConfig: async () => ({ success: true }),
-      testConnection: async (): Promise<WebDavRemoteStatus> => ({
-        connected: true, exists: false, remotePath: 'mold-management.moldpkg', etag: null,
-        lastModified: null, size: null,
-      }),
-      getStatus: async (): Promise<WebDavRemoteStatus> => ({
-        connected: true, exists: false, remotePath: 'mold-management.moldpkg', etag: null,
-        lastModified: null, size: null,
-      }),
-      upload: async () => ({ success: true, etag: 'mock-etag', uploadedAt: new Date().toISOString(), size: 0, sha256: '' }),
-      download: async () => ({ success: true, etag: 'mock-etag', sha256: '', checksumVerified: true }),
-    }
-
-// 类型定义：Supabase 双写同步
-export interface SupabaseConfigView {
-  url: string
-  configured: boolean
+// 删除权限 API（本地 SQLite system 设置）
+export const allowDeleteApi = {
+  get: () => invoke<boolean>('get_allow_delete'),
+  set: (allow: boolean) => invoke<any>('set_allow_delete', { allow }),
 }
 
-export interface SupabaseTestResult {
-  success: boolean
-  screwCount?: number
+export const dieMachineTypeApi = {
+  get: () => invoke<string[]>('get_die_machine_types'),
+  set: (machineTypes: string[]) => invoke<{ success: boolean; machineTypes: string[] }>('set_die_machine_types', { machineTypes }),
 }
 
-export interface SupabasePullResult {
-  success: boolean
-  total: number
-  tables: Record<string, number>
-}
-
-export interface SupabaseOutboxStatus {
-  success: boolean
-  pending: number
-}
-
-export interface SupabaseOutboxRetryResult {
-  success: boolean
-  sent: number
-  remain: number
-}
-
-export interface SupabaseLoginResult {
-  success: boolean
-  email: string
-}
-
-export interface SupabaseSessionView {
-  logged_in: boolean
-  email: string | null
-}
-
-// Supabase 双写同步 API（云端真源，本地为副本）
-export const supabaseApi = isTauri()
-  ? {
-      getConfig: () => invoke<SupabaseConfigView>('get_supabase_config'),
-      setConfig: (url: string, serviceKey: string) =>
-        invoke<{ success: boolean }>('set_supabase_config', { url, serviceKey }),
-      testConnection: () => invoke<SupabaseTestResult>('test_supabase_connection'),
-      pull: () => invoke<SupabasePullResult>('pull_supabase_now'),
-      getOutboxStatus: () => invoke<SupabaseOutboxStatus>('get_sync_outbox_status'),
-      retryOutbox: () => invoke<SupabaseOutboxRetryResult>('retry_sync_outbox'),
-      login: (username: string, password: string) =>
-        invoke<SupabaseLoginResult>('login_supabase', { username, password }),
-      getSession: () => invoke<SupabaseSessionView>('get_supabase_session'),
-      logout: () => invoke<{ success: boolean }>('logout_supabase'),
-    }
-  : {
-      // 浏览器：直连 Supabase 真实登录/会话（不再 mock）。
-      getConfig: async (): Promise<SupabaseConfigView> => ({
-        url: 'https://supabase 直连', configured: webSupabaseConfigured(),
-      }),
-      setConfig: async () => ({ success: true }),
-      testConnection: async (): Promise<SupabaseTestResult> => {
-        try {
-          const count = await webTestConnectionImpl()
-          return { success: true, screwCount: count }
-        } catch {
-          return { success: false, screwCount: 0 }
-        }
-      },
-      pull: async (): Promise<SupabasePullResult> => ({ success: true, total: 0, tables: {} }),
-      getOutboxStatus: async (): Promise<SupabaseOutboxStatus> => ({ success: true, pending: 0 }),
-      retryOutbox: async (): Promise<SupabaseOutboxRetryResult> => ({ success: true, sent: 0, remain: 0 }),
-      login: async (username: string, password: string): Promise<SupabaseLoginResult> => {
-        const err = await webLoginImpl(username, password)
-        if (err) throw new Error(err)
-        const session = await webGetSessionImpl()
-        return { success: true, email: session.email ?? `${username}@mold.local` }
-      },
-      getSession: async (): Promise<SupabaseSessionView> => webGetSessionImpl(),
-      logout: async () => {
-        await webLogoutImpl()
-        return { success: true }
-      },
-    }
-
-// 配置 API（浏览器直连 Web 数据层）
-export const settingsApi = isTauri()
-  ? {
-      getDataPath: () => invoke<string>('get_file_path_cmd'),
-      setDataPath: (path: string) => invoke<{ success: boolean; filePath: string }>('set_file_path', { path }),
-    }
-  : {
-      getDataPath: async () => '（Web 版，数据存于云端 Supabase）',
-      setDataPath: async () => ({ success: true, filePath: '' }),
-    }
-
-// 备份 API（Web 端：IndexedDB 快照实现自动备份与备份记录；桌面端走 Rust 文件系统 ZIP 备份）
-function formatWebBackupTime(ms: number): string {
-  const d = new Date(ms)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
-}
-
-const WEB_BACKUP_REASON_LABEL: Record<string, string> = {
-  manual: '手动备份',
-  startup: '启动备份',
-  scheduled: '定时备份',
-  pre_restore: '恢复前备份',
-}
-
-export const backupApi = isTauri()
-  ? {
-      backup: () => invoke<any>('backup_data'),
-      getConfig: () => invoke<any>('get_backup_config'),
-      setConfig: (backupCount: number, backupPath: string | null) => invoke<any>('set_backup_config', { backupCount, backupPath }),
-      list: () => invoke<any[]>('list_backups'),
-      toggleLock: (index: number | string) => invoke<{ success: boolean; locked: boolean }>('toggle_backup_lock', { index }),
-      deleteBackup: async () => ({ success: false, message: '桌面端请在备份目录中管理备份文件' }),
-      restore: (backupPath: string) => invoke<{ success: boolean }>('restore_backup', { backupPath }),
-    }
-  : {
-      backup: async () => {
-        const r = await webCreateBackupImpl('manual')
-        return { success: !!r.ok && !r.skipped, skipped: r.skipped === true, message: r.message ?? '' }
-      },
-      getConfig: async () => {
-        const c = webGetAutoBackupConfigImpl()
-        return {
-          enabled: c.enabled,
-          intervalHours: c.intervalHours,
-          keepCount: c.keepCount,
-          backupCount: c.keepCount,
-          backupPath: null,
-          defaultBackupDir: '',
-          effectiveBackupDir: '',
-        }
-      },
-      setConfig: async (patch: { enabled?: boolean; intervalHours?: number; keepCount?: number }) => {
-        webSetAutoBackupConfigImpl(patch ?? {})
-        return { success: true }
-      },
-      list: async () =>
-        (await webListBackupsImpl()).map((b) => ({
-          id: b.id,
-          backup_time: formatWebBackupTime(b.createdAt),
-          backup_reason: WEB_BACKUP_REASON_LABEL[b.reason] ?? b.reason,
-          backup_md5: b.checksum,
-          locked: b.locked,
-          row_count: b.rowCount,
-          table_count: b.tableCount,
-        })),
-      toggleLock: async (id: number | string) => ({
-        success: true,
-        locked: await webToggleBackupLockImpl(String(id)),
-      }),
-      deleteBackup: async (id: number | string) => {
-        await webDeleteBackupImpl(String(id))
-        return { success: true }
-      },
-      restore: async (id: number | string) => {
-        const summary = await webRestoreSnapshotImpl(String(id))
-        return { success: true, summary }
-      },
-    }
-
-// 删除权限 API（浏览器直连 system_settings 表）
-export const allowDeleteApi = isTauri()
-  ? {
-      get: () => invoke<boolean>('get_allow_delete'),
-      set: (allow: boolean) => invoke<any>('set_allow_delete', { allow }),
-    }
-  : {
-      get: async () => (await webGetSettingImpl('allow_delete')) === 'true',
-      set: async (allow: boolean) => {
-        await webSetSettingImpl('allow_delete', String(allow))
-        return { success: true }
-      },
-    }
-
-export const dieMachineTypeApi = isTauri()
-  ? {
-      get: () => invoke<string[]>('get_die_machine_types'),
-      set: (machineTypes: string[]) => invoke<{ success: boolean; machineTypes: string[] }>('set_die_machine_types', { machineTypes }),
-    }
-  : {
-      get: async () => parseStringList(await webGetSettingImpl('die_machine_types')),
-      set: async (machineTypes: string[]) => {
-        await webSetSettingImpl('die_machine_types', JSON.stringify(machineTypes))
-        return { success: true, machineTypes }
-      },
-    }
-
-export const punchSpecApi = isTauri()
-  ? {
-      get: () => invoke<string[]>('get_punch_specs'),
-      set: (specs: string[]) => invoke<{ success: boolean; specs: string[] }>('set_punch_specs', { specs }),
-    }
-  : {
-      get: async () => parseStringList(await webGetSettingImpl('punch_specs')),
-      set: async (specs: string[]) => {
-        await webSetSettingImpl('punch_specs', JSON.stringify(specs))
-        return { success: true, specs }
-      },
-    }
-
-// 把 system_settings 里的 JSON 字符串列表解析为数组（失败返回空数组）。
-function parseStringList(raw: string | null): string[] {
-  if (!raw) return []
-  try {
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map((v) => String(v)) : []
-  } catch {
-    return []
-  }
+export const punchSpecApi = {
+  get: () => invoke<string[]>('get_punch_specs'),
+  set: (specs: string[]) => invoke<{ success: boolean; specs: string[] }>('set_punch_specs', { specs }),
 }
 
 export type AgentProtocol = 'openai' | 'anthropic' | 'gemini'
@@ -813,129 +360,38 @@ function withAgentTimeout<T>(p: Promise<T>, label = 'AI 请求'): Promise<T> {
   })
 }
 
-// 把 AgentChange 转为 Web 层变更类型（仅支持 add/update/delete；其他操作类型忽略）。
-function toWebChanges(changes: AgentChange[]): { action: 'add' | 'update' | 'delete'; table: string; data?: Record<string, unknown> }[] {
-  const out: { action: 'add' | 'update' | 'delete'; table: string; data?: Record<string, unknown> }[] = []
-  for (const c of changes) {
-    if (c.operation !== 'add' && c.operation !== 'update' && c.operation !== 'delete') continue
-    const data = (c.after ?? c.fields) as Record<string, unknown> | undefined
-    if (c.operation === 'delete' && !data?.id) continue
-    out.push({ action: c.operation, table: c.table, data })
-  }
-  return out
+// AI 助手 API：LLM 请求仍按配置的接口地址发起（用户自管 Key），
+// 会话/知识库/记忆存储已本地化（Rust 侧本地文件与 config.json）。
+export const agentApi = {
+  getConfig: () => invoke<AgentConfigView>('get_agent_config'),
+  setConfig: (input: { profiles: AgentProfileInput[]; active: string }) =>
+    invoke<{ success: boolean }>('set_agent_config', { ...input }),
+  chat: (question: string, history: { role: string; content: string }[], pageContext = '') =>
+    withAgentTimeout(
+      invoke<AgentChatResult>('agent_chat', { question, history, pageContext }),
+      'AI 对话',
+    ),
+  applyChange: (change: AgentChange) =>
+    invoke<{ success: boolean; operation: string; table: string; result: unknown }>('apply_agent_change', { change }),
+  applyChanges: (changes: AgentChange[]) =>
+    invoke<{ success: boolean; applied: { success: boolean; operation: string; table: string; result: unknown }[]; failed: { change: AgentChange; error: string }[] }>('apply_agent_changes', { changes }),
+  compareExcel: (xlsxPath: string) =>
+    invoke<AgentExcelCompareResult>('compare_excel', { xlsxPath }),
+  analyzeExcel: (xlsxPath: string, history: { role: string; content: string }[], pageContext = '') =>
+    withAgentTimeout(
+      invoke<AgentChatResult>('agent_analyze_excel', { xlsxPath, history, pageContext }),
+      'Excel 分析',
+    ),
+  getKnowledge: () => invoke<{ items: string[] }>('get_agent_knowledge'),
+  addKnowledge: (entry: string) => invoke<{ success: boolean; count: number }>('add_agent_knowledge', { entry }),
+  removeKnowledge: (index: number) => invoke<{ success: boolean; removed: string }>('remove_agent_knowledge', { index }),
+  removeKnowledgeByEntry: (entry: string) => invoke<{ success: boolean; removed: string; count: number }>('remove_agent_knowledge_entry', { entry }),
+  getConversation: (sessionId: string) =>
+    invoke<{ messages: { role: string; content: string; reasoning?: string | null; createdAt?: string }[] }>('get_agent_conversation', { sessionId }),
+  appendConversation: (sessionId: string, msg: { role: string; content: string; reasoning?: string | null }) =>
+    invoke<{ success: boolean; id: string }>('append_agent_conversation', { sessionId, role: msg.role, content: msg.content, reasoning: msg.reasoning ?? null }),
+  clearConversation: (sessionId: string) => invoke<{ success: boolean }>('clear_agent_conversation', { sessionId }),
 }
-
-export const agentApi = isTauri()
-  ? {
-      getConfig: () => invoke<AgentConfigView>('get_agent_config'),
-      setConfig: (input: { profiles: AgentProfileInput[]; active: string }) =>
-        invoke<{ success: boolean }>('set_agent_config', { ...input }),
-      chat: (question: string, history: { role: string; content: string }[], pageContext = '') =>
-        withAgentTimeout(
-          invoke<AgentChatResult>('agent_chat', { question, history, pageContext }),
-          'AI 对话',
-        ),
-      applyChange: (change: AgentChange) =>
-        invoke<{ success: boolean; operation: string; table: string; result: unknown }>('apply_agent_change', { change }),
-      applyChanges: (changes: AgentChange[]) =>
-        invoke<{ success: boolean; applied: { success: boolean; operation: string; table: string; result: unknown }[]; failed: { change: AgentChange; error: string }[] }>('apply_agent_changes', { changes }),
-      compareExcel: (xlsxPath: string) =>
-        invoke<AgentExcelCompareResult>('compare_excel', { xlsxPath }),
-      analyzeExcel: (xlsxPath: string, history: { role: string; content: string }[], pageContext = '') =>
-        withAgentTimeout(
-          invoke<AgentChatResult>('agent_analyze_excel', { xlsxPath, history, pageContext }),
-          'Excel 分析',
-        ),
-      getKnowledge: () => invoke<{ items: string[] }>('get_agent_knowledge'),
-      addKnowledge: (entry: string) => invoke<{ success: boolean; count: number }>('add_agent_knowledge', { entry }),
-      removeKnowledge: (index: number) => invoke<{ success: boolean; removed: string }>('remove_agent_knowledge', { index }),
-      removeKnowledgeByEntry: (entry: string) => invoke<{ success: boolean; removed: string; count: number }>('remove_agent_knowledge_entry', { entry }),
-      getConversation: (sessionId: string) =>
-        invoke<{ messages: { role: string; content: string; reasoning?: string | null; createdAt?: string }[] }>('get_agent_conversation', { sessionId }),
-      appendConversation: (sessionId: string, msg: { role: string; content: string; reasoning?: string | null }) =>
-        invoke<{ success: boolean; id: string }>('append_agent_conversation', { sessionId, role: msg.role, content: msg.content, reasoning: msg.reasoning ?? null }),
-      clearConversation: (sessionId: string) => invoke<{ success: boolean }>('clear_agent_conversation', { sessionId }),
-    }
-  : {
-      // 浏览器：直连 Supabase + SSE LLM（不再 mock）。配置存 localStorage。
-      getConfig: async (): Promise<AgentConfigView> => {
-        const configs = webGetAgentConfigsImpl()
-        const current = webGetCurrentAgentConfigImpl()
-        return {
-          profiles: configs.map((c) => ({
-            id: c.id,
-            name: c.name,
-            kind: 'custom',
-            provider: c.provider ?? '',
-            format: 'openai',
-            endpoint: c.endpoint,
-            model: c.model,
-            apiKeyConfigured: !!c.apiKey,
-            apiKeyRequired: c.needsApiKey,
-          })),
-          active: current?.id ?? '',
-          credentialStore: 'Web 浏览器（localStorage）',
-          builtins: [],
-          ccModels: [],
-          zenFreeModels: [],
-          zenModels: [],
-        }
-      },
-      setConfig: async (input: { profiles: AgentProfileInput[]; active: string }) => {
-        const configs = input.profiles.map((p) => ({
-          id: p.id,
-          name: p.name,
-          endpoint: p.endpoint,
-          model: p.model,
-          apiKey: p.apiKey ?? '',
-          needsApiKey: p.apiKeyRequired ?? true,
-          provider: p.provider,
-        }))
-        webSaveAgentConfigsImpl(configs)
-        if (input.active) webSetCurrentAgentConfigImpl(input.active)
-        return { success: true }
-      },
-      chat: async (
-        question: string,
-        history: { role: string; content: string }[],
-        pageContext = '',
-      ): Promise<AgentChatResult> => {
-        const config = webGetCurrentAgentConfigImpl()
-        if (!config) throw new Error('未配置 AI 接口，请在「API 配置」中创建配置')
-        const messages = history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
-        messages.push({ role: 'user', content: question })
-        const answer = await withAgentTimeout(
-          webAgentStreamImpl(config, messages, () => {}, undefined, pageContext),
-          'AI 对话',
-        )
-        return { answer, changes: null }
-      },
-      applyChange: async (change: AgentChange) => {
-        const n = await webApplyAgentChangesImpl(toWebChanges([change]))
-        return { success: n > 0, operation: change.operation, table: change.table, result: {} }
-      },
-      applyChanges: async (changes: AgentChange[]) => {
-        const applied: { success: boolean; operation: string; table: string; result: unknown }[] = []
-        for (const c of changes) {
-          try {
-            const n = await webApplyAgentChangesImpl(toWebChanges([c]))
-            applied.push({ success: n > 0, operation: c.operation, table: c.table, result: {} })
-          } catch {
-            applied.push({ success: false, operation: c.operation, table: c.table, result: {} })
-          }
-        }
-        return { success: true, applied, failed: [] }
-      },
-      compareExcel: async () => [],
-      analyzeExcel: async (): Promise<AgentChatResult> => ({ answer: 'Web 版暂不支持 Excel 文件分析', changes: null }),
-      getKnowledge: async () => ({ items: [] }),
-      addKnowledge: async () => ({ success: true, count: 0 }),
-      removeKnowledge: async () => ({ success: true, removed: '' }),
-      removeKnowledgeByEntry: async () => ({ success: true, removed: '', count: 0 }),
-      getConversation: async () => ({ messages: [] }),
-      appendConversation: async () => ({ success: true, id: '' }),
-      clearConversation: async () => ({ success: true }),
-    }
 
 // ========== 操作日志 ==========
 export interface OperationLogEntry {
@@ -945,48 +401,16 @@ export interface OperationLogEntry {
   operation: 'add' | 'update' | 'delete' | 'import'
   recordId: string
   summary: string
-  /** 操作人：已登录端为账号名，无登录端为"匿名用户" */
+  /** 操作人：本机使用者 */
   user: string
-  /** 平台来源：桌面 / 浏览器 / Web(PWA) / Android / iOS */
+  /** 平台来源：桌面 */
   platform: string
-  /** 设备唯一标识（per-machine uuid，用于区分同平台不同设备） */
+  /** 设备唯一标识（per-machine uuid） */
   device: string
 }
 
-export const operationLogApi = isTauri()
-  ? {
-      get: (limit = 500, offset = 0) =>
-        invoke<{ total: number; items: OperationLogEntry[]; source?: 'cloud' | 'local' | 'merged' }>('get_operation_logs', { limit, offset }),
-      clear: () => invoke<boolean>('clear_operation_logs'),
-    }
-  : {
-      // 浏览器：直连 operation_log 表（云端真源）。
-      get: async (limit = 500, offset = 0) => {
-        const client = webGetSupabase()
-        const [{ data }, { count }] = await Promise.all([
-          client
-            .from('operation_log')
-            .select('*')
-            .order('ts', { ascending: false })
-            .range(offset, offset + limit - 1),
-          client.from('operation_log').select('*', { count: 'exact', head: true }),
-        ])
-        const items: OperationLogEntry[] = (data ?? []).map((row) => ({
-          id: Number(row['id'] ?? 0),
-          ts: Number(row['ts'] ?? 0),
-          tableName: String(row['tableName'] ?? row['table_name'] ?? ''),
-          operation: (String(row['operation'] ?? '') as OperationLogEntry['operation']),
-          recordId: String(row['recordId'] ?? row['record_id'] ?? ''),
-          summary: String(row['summary'] ?? ''),
-          user: String(row['user'] ?? '匿名用户'),
-          platform: String(row['platform'] ?? 'Web'),
-          device: String(row['device'] ?? ''),
-        }))
-        return { total: count ?? items.length, items, source: 'cloud' as const }
-      },
-      clear: async () => {
-        const client = webGetSupabase()
-        const { error } = await client.from('operation_log').delete().neq('id', 0)
-        return !error
-      },
-    }
+export const operationLogApi = {
+  get: (limit = 500, offset = 0) =>
+    invoke<{ total: number; items: OperationLogEntry[]; source?: 'local' }>('get_operation_logs', { limit, offset }),
+  clear: () => invoke<boolean>('clear_operation_logs'),
+}

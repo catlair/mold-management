@@ -5,18 +5,14 @@ mod data_package;
 mod db;
 mod excel;
 mod log;
-mod outbox;
 mod secret_store;
 mod storage;
-mod supabase;
 mod app_config;
 mod records;
 mod excel_io;
 mod backup_mgr;
 mod agent_exec;
 mod agent_cmds;
-mod sync_cmds;
-mod webdav_sync;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -117,71 +113,23 @@ pub fn run() {
         eprintln!("清理启动备份失败: {}", error);
     }
 
-    let auto_upload_on_start = config.webdav.auto_upload_on_start;
-    // Supabase 双写。内部版本：编译期内置配置带 Auth 固定账号时始终优先——
-    // 以 publishable key 登录走 authenticated 角色（受 RLS 约束），并替换掉
-    // 历史配置里可能残留的 service key（旁路 RLS，泄露即全库可写）。
-    // 开源构建无内置配置，维持「用户未配置时才启用内置」的回退逻辑。
-    let mut supabase_cfg = config.supabase.clone();
-    {
-        let builtin = supabase::builtin_default_config();
-        if !builtin.auth_email.is_empty() && builtin.is_configured() {
-            if supabase_cfg != builtin {
-                supabase_cfg = builtin.clone();
-                config.supabase = supabase_cfg.clone();
-                if let Err(error) = app_config::save_config(&config_path, &config) {
-                    eprintln!("保存内置 Supabase 配置失败: {}", error);
-                }
-            }
-            eprintln!("[Supabase] 使用编译期内置配置（publishable key + Auth 登录）");
-        } else if !supabase_cfg.is_configured() && builtin.is_configured() {
-            supabase_cfg = builtin;
-            config.supabase = supabase_cfg.clone();
-            if let Err(error) = app_config::save_config(&config_path, &config) {
-                eprintln!("保存内置 Supabase 配置失败: {}", error);
-            }
-            eprintln!("[Supabase] 使用编译期内置配置（内部版本）");
-        }
-    }
-    // 登录会话持久化文件与配置文件同目录（重启后自动恢复登录态）。
-    let session_path = config_path
-        .parent()
-        .map(|p| p.join("supabase_session.json"))
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join("supabase_session.json"));
-    let supabase_client = supabase::SupabaseClient::new(supabase_cfg.clone(), Some(session_path));
-    supabase::init_global(supabase_client.clone());
-    // 操作日志身份上下文：设备 ID 存 config 同目录（per-machine），云端写入用 Supabase。
+    // 操作日志身份上下文：设备 ID 存 config 同目录（per-machine）。纯本地，无云端写入。
     {
         let cfg_dir = config_path
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-        log::init_context(cfg_dir, Some(supabase_client.clone()));
-    }
-    // 启动时重放上次云端推送失败的变更（outbox）。未登录（员工账号未登录）时跳过，
-    // 待用户登录后由前端触发一次补推与拉取。
-    if !supabase_client.is_logged_in() {
-        eprintln!("未登录，跳过云端待推送队列重放（登录后自动补推）");
-    } else if let Err(error) = outbox::retry_all(&data_path) {
-        eprintln!("重放云端待推送变更失败: {}", error);
-    } else if let Ok(conn) = db::connect(&data_path) {
-        let pending = outbox::pending_count(&conn);
-        if pending > 0 {
-            eprintln!("仍有 {} 条云端待推送变更未成功（网络不可用或云端拒绝）", pending);
-        }
+        log::init_context(cfg_dir);
     }
     let app_state = app_config::AppState {
         file_path: Mutex::new(data_path),
         config: Mutex::new(config),
         config_path: Mutex::new(config_path),
-        webdav_operation: Mutex::new(()),
-        supabase_client,
     };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             set_window_theme_icon,
@@ -236,49 +184,10 @@ pub fn run() {
             records::read_screw_attachment,
             records::update_screw_attachment,
             records::delete_screw_attachment,
-            sync_cmds::get_webdav_config,
-            sync_cmds::set_webdav_config,
-            sync_cmds::test_webdav_connection,
-            sync_cmds::get_webdav_status,
-            sync_cmds::upload_webdav_now,
-            sync_cmds::download_webdav_now,
-            sync_cmds::get_supabase_config,
-            sync_cmds::set_supabase_config,
-            sync_cmds::test_supabase_connection,
-            sync_cmds::pull_supabase_now,
-            sync_cmds::retry_sync_outbox,
-            sync_cmds::get_sync_outbox_status,
-            sync_cmds::login_supabase,
-            sync_cmds::get_supabase_session,
-            sync_cmds::logout_supabase,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(move |app_handle, event| {
-            if let tauri::RunEvent::Ready = event {
-                if auto_upload_on_start {
-                    let app = app_handle.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        if let Some(state) = app.try_state::<AppState>() {
-                            if let Err(error) = sync_cmds::upload_webdav_snapshot(&state, false) {
-                                eprintln!("启动 WebDAV 同步失败: {}", error);
-                            }
-                        }
-                    });
-                }
-                // 桌面端为主端：启动即从云端拉取最新数据（先补推本地改动，确认无
-                // 未同步内容后才整表拉取，避免覆盖丢失）。与 WebDAV 上传错开。
-                {
-                    let app = app_handle.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(2));
-                        if let Some(state) = app.try_state::<AppState>() {
-                            let fp = state.file_path.lock().unwrap().clone();
-                            sync_cmds::auto_pull_supabase(&app, &fp);
-                        }
-                    });
-                }
-            }
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     let fp = state.file_path.lock().unwrap().clone();
@@ -291,11 +200,6 @@ pub fn run() {
                     }
                     if let Err(error) = backup_mgr::cleanup_old_backups(&backup_dir, config.backup_count) {
                         eprintln!("清理退出备份失败: {}", error);
-                    }
-                    if config.webdav.auto_upload_on_exit {
-                        if let Err(error) = sync_cmds::upload_webdav_snapshot(&state, false) {
-                            eprintln!("退出 WebDAV 同步失败: {}", error);
-                        }
                     }
                 }
             }

@@ -20,7 +20,6 @@
     "dialog:allow-confirm",
     "fs:allow-read-file",
     "fs:allow-write-file",
-    "fs:allow-exists",
-    "updater:default"
+    "fs:allow-exists"
   ]
 }

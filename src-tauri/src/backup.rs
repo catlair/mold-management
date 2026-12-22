@@ -98,8 +98,8 @@ fn create_backup_zip_from_snapshot(
             let zip_name = unique_attachment_name(dir, &entry_file, &mut used_names);
             let source = attachment_root.join(&meta.relative_path);
             if !source.is_file() {
-                // 云端同步条目为懒下载，未打开过的附件本地无文件：跳过该文件，
-                // 元数据仍入备份（恢复后再次打开会重新从云端拉取）。
+                // 附件文件可能被用户手动移动/删除：跳过缺失的文件，
+                // 元数据仍入备份。
                 eprintln!("[备份] 附件文件未下载，跳过「{}」", meta.display_name);
                 continue;
             }

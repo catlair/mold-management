@@ -5,18 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:web": "vite --mode web",
     "build": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build",
     "build:app": "npx tauri build",
-    "build:web": "vue-tsc --noEmit -p tsconfig.app.json --incremental false && tsc --noEmit -p tsconfig.node.json --incremental false && vite build --mode web",
     "preview": "vite preview",
     "tauri": "tauri dev"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.112.3",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-fs": "^2.5.1",
-    "@tauri-apps/plugin-updater": "^2.10.1",
     "exceljs": "^4.4.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
@@ -25,7 +21,6 @@
     "qrcode": "^1.5.4",
     "tdesign-icons-vue-next": "^0.4.9",
     "tdesign-vue-next": "^1.20.6",
-    "vite-plugin-wasm": "^3.6.0",
     "vue": "^3.5.38",
     "vue-router": "^5.1.0",
     "xlsx": "^0.18.5"

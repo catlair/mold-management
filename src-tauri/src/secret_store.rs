@@ -8,7 +8,6 @@ pub const AGENT_DEEPSEEK_API_KEY: &str = "agent-deepseek-api-key";
 pub const AGENT_QWEN_API_KEY: &str = "agent-qwen-api-key";
 pub const AGENT_GEMINI_API_KEY: &str = "agent-gemini-api-key";
 pub const AGENT_CUSTOM_ANTHROPIC_API_KEY: &str = "agent-custom-anthropic-api-key";
-pub const WEBDAV_CREDENTIALS: &str = "webdav-credentials";
 
 fn entry(account: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE_NAME, account)

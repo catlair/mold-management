@@ -16,7 +16,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
-tauri-plugin-updater = "2"
 # 核心计算库（Excel 导出逻辑单一真源，与 Web WASM 共用）。
 # core 的 package name 为 mold-core（连字符），crate 名由依赖 key 定为 mold_core。
 mold_core = { package = "mold-core", path = "../core" }
@@ -30,6 +29,7 @@ base64 = "0.22"
 md-5 = "0.10"
 zip = { version = "4.6", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
+# AI 助手（本机直连 OpenAI 兼容 LLM 接口）仍需 HTTP 客户端；业务数据/同步已完全本地化。
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls"] }
 sha2 = "0.10"
 qrcode = "0.14"

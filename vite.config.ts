@@ -1,11 +1,6 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { createRequire } from 'node:module'
 import { execSync } from 'node:child_process'
-
-// vite-plugin-wasm 是 CJS 包，verbatimModuleSyntax 下用 require 加载避免默认导入类型互操作问题。
-const require = createRequire(import.meta.url)
-const wasmPlugin = require('vite-plugin-wasm') as unknown as () => unknown
 
 // 构建指纹：注入 git 短哈希与 dev 启动时间，供侧边栏显示，
 // 用于确认当前运行的实例是否为最新构建（避免「测的是旧版」之争）。
@@ -24,15 +19,13 @@ const GIT_HASH = JSON.stringify(getGitHash())
 
 // https://vite.dev/config/
 export default defineConfig({
-  // vite-plugin-wasm：Web 版加载 Rust 核心计算库（core/pkg 的 wasm-bindgen 产物）。
-  // 仅在浏览器/Web 构建使用；Tauri 桌面端仍走 Rust 原生 crate，不经过此插件。
-  plugins: [vue(), wasmPlugin() as any],
+  plugins: [vue()],
   define: {
     __BUILD_TIME__: BUILD_TIME,
     __GIT_HASH__: GIT_HASH,
   },
   // 强制绑定 IPv4 127.0.0.1：node 26 下 vite 默认解析 localhost 可能只绑 IPv6 [::1]，
-  // 而 Tauri WebView2 访问 devUrl(http://localhost:5173) 走 IPv4 会被拒 → 无法加载 HTML。
+  // 而 Tauri WebView2 访问 devUrl(http://localhost:5174) 走 IPv4 会被拒 → 无法加载 HTML。
   server: {
     host: '127.0.0.1',
     port: 5174,

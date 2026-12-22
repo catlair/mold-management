@@ -7,6 +7,25 @@
 
 ---
 
+## 桌面端去网络化（未发版，2026-11-24）
+
+> 本轮改造仅针对**桌面端**（`src/` + `src-tauri/`），移动端/PWA/桌面 Web 端保持原样。
+> 桌面端自此为**纯本地应用**：所有业务数据只存本机 SQLite，不再连接 Supabase 云端、WebDAV 或更新服务器。
+
+### 移除
+- **Supabase 双写同步**：删除 `supabase.rs`/`outbox.rs`/`sync_cmds.rs` 与全部业务写路径的云端推送/取号钩子；业务 ID 改为本机数据文件内按前缀序号顺延生成（`generate_id`）
+- **WebDAV 快照同步**：删除 `webdav_sync.rs` 与配置页 WebDAV 卡片、启动/退出自动上传
+- **自动更新**：移除 `tauri-plugin-updater`（Rust 依赖、capabilities、tauri.conf.json endpoints/pubkey）与前端更新横幅、检查更新入口
+- **登录体系**：删除登录页、路由守卫与 `useAuthSession`；个人中心改为展示运行模式/版本/构建信息
+- **前端 Web 分支**：删除 `src/api/web/`（IndexedDB 持库 + Supabase 直连层）、`dev:web`/`build:web` 脚本、`vite-plugin-wasm` 与 `@supabase/supabase-js` 依赖
+- **云端数据面**：操作日志/附件元数据/AI 知识库/AI 跨会话记忆不再推送云端；附件删除/读取改为纯本地
+
+### 本地化改造
+- **AI 助手保留**：LLM 请求仍按用户配置的接口地址直连（Key 存系统凭据库）；会话消息改存本机 `config` 同目录 `agent_conversations/<会话>.json`（单会话上限 500 条），知识库与跨会话记忆存 `config.json`
+- 操作日志合并视图（本地+云端）改为纯本地视图；删除级联不再涉及云端补推
+
+---
+
 ## v0.2.4（2026-08-25，测试版）
 
 ### 操作日志模块修复（四端）

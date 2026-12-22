@@ -8,18 +8,17 @@
         </div>
       </template>
       <div class="profile-body">
-        <!-- 账号信息 -->
+        <!-- 运行模式 -->
         <div class="info-row">
-          <div class="info-label">登录状态</div>
+          <div class="info-label">运行模式</div>
           <div class="info-value">
-            <t-tag :theme="loggedIn ? 'success' : 'default'" variant="light">{{ loggedIn ? '已登录' : '未登录' }}</t-tag>
+            <t-tag theme="success" variant="light">纯本地模式</t-tag>
           </div>
         </div>
         <div class="info-row">
-          <div class="info-label">账号</div>
+          <div class="info-label">数据存储</div>
           <div class="info-value">
-            <span v-if="loggedIn && email">{{ email }}</span>
-            <span v-else class="text-muted">未登录（仅本地数据可用，云端同步受限）</span>
+            <span>本机 SQLite 数据库（设置 → 数据与备份 可查看与切换）</span>
           </div>
         </div>
 
@@ -33,66 +32,10 @@
           </div>
         </div>
         <div class="info-row">
-          <div class="info-label">自动更新</div>
+          <div class="info-label">构建信息</div>
           <div class="info-value">
-            <t-button
-              size="small"
-              theme="primary"
-              variant="outline"
-              :loading="checkingUpdate"
-              @click="handleCheckUpdate"
-            >
-              <template #icon><t-icon name="refresh" /></template>
-              检查更新
-            </t-button>
+            <span>{{ buildInfo }}</span>
           </div>
-        </div>
-
-        <div class="info-divider" />
-
-        <!-- Web 端：登录后手动下载最新安装包（桌面 exe / 移动 apk） -->
-        <template v-if="isWeb && loggedIn">
-          <div class="info-row">
-            <div class="info-label">获取安装包</div>
-            <div class="info-value download-row">
-              <t-button
-                size="small"
-                theme="primary"
-                variant="outline"
-                :href="links.exeUrl || undefined"
-                target="_blank"
-                :disabled="!links.exeUrl"
-              >
-                <template #icon><t-icon name="desktop" /></template>
-                桌面端{{ links.desktopVersion ? ` v${links.desktopVersion}` : '' }}
-              </t-button>
-              <t-button
-                size="small"
-                theme="primary"
-                variant="outline"
-                :href="links.apkUrl || undefined"
-                target="_blank"
-                :disabled="!links.apkUrl"
-              >
-                <template #icon><t-icon name="mobile" /></template>
-                移动端{{ links.mobileVersion ? ` v${links.mobileVersion}` : '' }}
-              </t-button>
-              <t-loading v-if="loading" size="small" />
-            </div>
-          </div>
-          <div class="info-divider" />
-        </template>
-
-        <!-- 操作 -->
-        <div class="profile-actions">
-          <t-button v-if="loggedIn" theme="danger" variant="outline" @click="handleLogout">
-            <template #icon><t-icon name="logout" /></template>
-            退出登录
-          </t-button>
-          <t-button v-else theme="primary" @click="handleLogin">
-            <template #icon><t-icon name="login" /></template>
-            登录
-          </t-button>
         </div>
       </div>
     </t-card>
@@ -100,112 +43,61 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { MessagePlugin } from 'tdesign-vue-next'
-import { useAuthSession } from '../composables/useAuthSession'
-import { checkAndPrompt } from '../composables/useUpdater'
+import { ref, onMounted } from 'vue'
 import { getCurrentVersion } from '../utils/version'
-import { isTauriEnvironment } from '../api'
-import { useDownloadLinks } from '../composables/useDownloadLinks'
 
-const router = useRouter()
-const { loggedIn, email, logout } = useAuthSession()
+// vite.config.ts 通过 define 注入的构建信息。
+declare const __BUILD_TIME__: string
+declare const __GIT_HASH__: string
 
 const version = ref('…')
-const checkingUpdate = ref(false)
-const isWeb = computed(() => !isTauriEnvironment())
-const { links, loading, load } = useDownloadLinks()
+const buildInfo = `${__GIT_HASH__} · ${new Date(__BUILD_TIME__).toLocaleString('zh-CN')}`
 
 onMounted(async () => {
   version.value = await getCurrentVersion()
-  // 仅 Web 端展示手动下载区，进入时拉取最新安装包直链。
-  if (isWeb.value) load()
 })
-
-async function handleCheckUpdate() {
-  checkingUpdate.value = true
-  try {
-    const has = await checkAndPrompt(false)
-    if (!has) MessagePlugin.info('当前已是最新版本')
-  } catch (error) {
-    console.warn('[profile] 检查更新失败', error)
-    MessagePlugin.error('检查更新失败，请稍后重试')
-  } finally {
-    checkingUpdate.value = false
-  }
-}
-
-async function handleLogout() {
-  await logout()
-  MessagePlugin.success('已退出登录')
-  router.push('/login')
-}
-
-function handleLogin() {
-  router.push('/login')
-}
 </script>
 
 <style scoped>
 .profile-page {
-  max-width: 680px;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
 }
-
-.profile-card .card-header {
+.profile-card {
+  width: 100%;
+  max-width: 640px;
+}
+.card-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 17px;
+  gap: 8px;
   font-weight: 600;
-  color: var(--text-primary);
 }
-
 .profile-body {
-  padding: 4px 0;
+  display: flex;
+  flex-direction: column;
 }
-
 .info-row {
   display: flex;
   align-items: center;
-  min-height: 44px;
-  padding: 6px 4px;
-  gap: 16px;
+  justify-content: space-between;
+  padding: 10px 4px;
 }
-
 .info-label {
-  width: 96px;
+  color: var(--td-text-color-secondary);
   flex-shrink: 0;
-  font-size: 13px;
-  color: var(--text-muted);
 }
-
 .info-value {
-  flex: 1;
-  font-size: 13px;
-  color: var(--text-primary);
+  text-align: right;
+  word-break: break-all;
 }
-
-.info-value .text-muted {
-  color: var(--text-muted);
-}
-
 .info-divider {
   height: 1px;
+  background: var(--td-border-level-1-color);
   margin: 8px 0;
-  background: var(--border);
 }
-
-.profile-actions {
-  margin-top: 16px;
-  display: flex;
-  gap: 12px;
-}
-
-.download-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+.text-muted {
+  color: var(--td-text-color-placeholder);
 }
 </style>

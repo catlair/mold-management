@@ -321,11 +321,11 @@ const saveCurrentSession = () => {
   const firstUser = messages.value.find(m => m.role === 'user')
   if (firstUser && (session.title === '新对话' || !session.title)) session.title = firstUser.content.slice(0, 20)
 }
-// ===== 云端共享会话（PC/移动端共用同一会话，agent_chat_messages 表） =====
-// 云端是「单条共享会话」，PC 端把「当前活跃会话」与它同步：
-//   - 进入页面时：若云端有消息，载入当前活跃会话；
-//   - 每次问答后：user 消息与 assistant 回复追加到云端；
-//   - 清空对话时：同步清空云端。
+// ===== 持久会话（本机存储：agent_conversations/<会话>.json） =====
+// 后端把「当前活跃会话」持久化到本机：
+//   - 进入页面时：若本机有消息，载入当前活跃会话；
+//   - 每次问答后：user 消息与 assistant 回复追加到本机存储；
+//   - 清空对话时：删除本机会话文件。
 const loadCloudConversation = async () => {
   try {
     const result = await agentApi.getConversation(activeSessionId.value)
@@ -348,10 +348,10 @@ const loadCloudConversation = async () => {
     messages.value = session?.messages ?? mapped
     persistSessions()
     scrollBottom()
-  } catch { /* 云端不可用时忽略（本地会话继续可用） */ }
+  } catch { /* 会话载入失败忽略（内存会话继续可用） */ }
 }
 const pushCloudMessage = (msg: { role: string; content: string; reasoning?: string | null }) => {
-  agentApi.appendConversation(activeSessionId.value, msg).catch(() => { /* 同步失败不阻断聊天 */ })
+  agentApi.appendConversation(activeSessionId.value, msg).catch(() => { /* 持久化失败不阻断聊天 */ })
 }
 const saveChat = () => { saveCurrentSession(); persistSessions() }
 watch(messages, saveChat, { deep: true })
@@ -795,10 +795,10 @@ const clearChat = async () => {
     await confirmDialog({ body: '将清空当前对话的消息（不影响已保存的业务数据）。', header: '清空对话', confirmText: '清空', cancelText: '取消' })
   } catch { return }
   messages.value = []
-  agentApi.clearConversation(activeSessionId.value).catch(() => { /* 清空云端失败忽略 */ })
+  agentApi.clearConversation(activeSessionId.value).catch(() => { /* 清空本机存储失败忽略 */ })
   await scrollBottom()
 }
-// ===== AI 知识库（跨电脑同步、注入 AI 上下文） =====
+// ===== AI 知识库（存本机 config、注入 AI 上下文） =====
 const knowledgeVisible = ref(false)
 const knowledgeItems = ref<string[]>([])
 const knowledgeInput = ref('')
@@ -867,7 +867,7 @@ onMounted(() => {
   loadSessions()
   loadConfig()
   buildPageContext()
-  // 云端共享会话：拉取 PC/移动端共用会话载入当前活跃会话
+  // 本机持久会话：载入当前活跃会话的历史消息
   loadCloudConversation()
   setTimeout(() => scrollBottom(), 50)
   // 监听后端流式输出："r:" 前缀为思考过程增量，其余为回答正文增量

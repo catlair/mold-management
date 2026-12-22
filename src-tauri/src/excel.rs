@@ -3,7 +3,6 @@ use crate::log;
 use rusqlite::Connection;
 use calamine::{open_workbook_auto, Data, Reader};
 use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Image, Workbook};
-use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -417,14 +416,8 @@ fn add_row_inner(
     let mut conn = db::connect(file_path)?;
     let mut result = item.clone();
     if result.get("id").map(|v| v.is_empty()).unwrap_or(true) || !result.contains_key("id") {
-        // 优先分配云端全局唯一 ID（自愈跳过已存在号），避免本地未同步最新时
-        // 生成与云端冲突的旧号导致覆盖/数据丢失；云端不可用则回退本地序号。
-        let cloud_id = crate::supabase::global()
-            .and_then(|c| c.next_id_for_sheet(sheet_name));
-        result.insert(
-            "id".to_string(),
-            cloud_id.unwrap_or_else(|| generate_id(&conn, sheet_name)),
-        );
+        // 纯本地：按本机数据文件内的最大序号顺延分配业务号（前缀 + 4 位序号）。
+        result.insert("id".to_string(), generate_id(&conn, sheet_name));
     }
     let all_rows = db::get_all(&conn, sheet_name)?;
     ensure_unique_record(sheet_name, &result, &all_rows, None)?;
@@ -443,14 +436,6 @@ fn add_row_inner(
         &format!("新增 {}：{}", sheet_name, record_display_name(&result)),
     );
     tx.commit().map_err(|e| format!("提交新增事务失败: {}", e))?;
-    // Supabase 双写：后台异步推送（不阻塞本地写；失败自动入 outbox 待重试）。
-    crate::supabase::push_change_async(
-        file_path.to_string(),
-        sheet_name.to_string(),
-        "add".to_string(),
-        result.clone(),
-        record_id,
-    );
     Ok(result)
 }
 
@@ -521,14 +506,6 @@ fn update_row_inner(
     };
     let _ = log::log_operation(&tx, sheet_name, "update", id, &summary);
     tx.commit().map_err(|e| format!("提交更新事务失败: {}", e))?;
-    // Supabase 双写：后台异步推送（不阻塞本地写；失败自动入 outbox 待重试）。
-    crate::supabase::push_change_async(
-        file_path.to_string(),
-        sheet_name.to_string(),
-        "update".to_string(),
-        candidate.clone(),
-        id.to_string(),
-    );
     Ok(candidate)
 }
 
@@ -555,22 +532,12 @@ pub fn delete_row(file_path: &str, sheet_name: &str, id: &str) -> Result<bool, S
         );
     }
     tx.commit().map_err(|e| format!("提交删除事务失败: {}", e))?;
-    if deleted {
-        // Supabase 双写：后台异步推送删除（不阻塞本地；失败自动入 outbox 待重试）。
-        crate::supabase::push_change_async(
-            file_path.to_string(),
-            sheet_name.to_string(),
-            "delete".to_string(),
-            HashMap::new(),
-            id.to_string(),
-        );
-    }
     Ok(deleted)
 }
 
 /// 主记录删除时的级联清理目标：(关联表, 关联列)。
 /// 与 records.rs 历史级联逻辑一致；螺丝规格表另需 attachments::delete_for_screw
-/// （附件索引为文件存储，无法进 SQLite 事务，由调用方在删除前云端先行处理）。
+/// （附件索引为文件存储，无法进 SQLite 事务，由调用方在删除前先行处理附件）
 fn relation_cascades(sheet_name: &str) -> &'static [(&'static str, &'static str)] {
     match sheet_name {
         "螺丝规格表" => &[
@@ -588,7 +555,7 @@ fn relation_cascades(sheet_name: &str) -> &'static [(&'static str, &'static str)
 
 /// 主记录删除时需同步清理的库存汇总孤儿行：(库存汇总表, 按键列)。
 /// 库存汇总表无 id 列（系统按 <类型>ID 列重算的本地缓存），列名与 SHEETS/
-/// calculate_stock 的 item_id_key 一致。云端汇总整表由库存重算覆盖，无需逐行推送。
+/// calculate_stock 的 item_id_key 一致。库存汇总整表由库存重算覆盖。
 fn stock_summary_cascade(sheet_name: &str) -> Option<(&'static str, &'static str)> {
     match sheet_name {
         "冲头信息表" => Some(("冲头库存汇总", "punchId")),
@@ -605,7 +572,7 @@ fn stock_summary_cascade(sheet_name: &str) -> Option<(&'static str, &'static str
 /// 主行 + 关联表孤儿行 + 库存汇总孤儿行一次提交，任一步失败整体回滚，
 /// 避免「主行已删而级联失败」的不一致中间状态。
 /// 主行不存在时仍执行级联清理（修复此前重试因 deleted=false 永久跳过清理的问题）。
-/// 提交成功后对主行与被删关联行推送云端删除（失败自动入 outbox 待重试）。
+/// 提交成功后完成主行与被删关联行的本地级联清理。
 pub fn delete_row_cascade(
     file_path: &str,
     sheet_name: &str,
@@ -632,8 +599,7 @@ pub fn delete_row_cascade(
             &format!("删除 {}：{}", sheet_name, name),
         );
     }
-    // 级联删除关联表孤儿行（先收集待删行 id 供日志与云端补推）。
-    let mut cloud_deletes: Vec<(String, String)> = Vec::new();
+    // 级联删除关联表孤儿行（先收集待删行 id 供日志）。
     for (rel_sheet, column) in relation_cascades(sheet_name) {
         let rows: Vec<String> = db::get_all(&tx, rel_sheet)?
             .into_iter()
@@ -649,32 +615,13 @@ pub fn delete_row_cascade(
                 &format!("级联删除 {}（{} = {}）", rel_sheet, column, id),
             );
         }
-        let affected = db::delete_where(&tx, rel_sheet, column, id)?;
-        if affected > 0 {
-            cloud_deletes.extend(
-                rows.into_iter()
-                    .map(|rid| (rel_sheet.to_string(), rid)),
-            );
-        }
+        db::delete_where(&tx, rel_sheet, column, id)?;
     }
-    // 库存汇总孤儿行同事务清理（无 id 列的系统缓存表，不推送云端）。
+    // 库存汇总孤儿行同事务清理（无 id 列的系统缓存表）。
     if let Some((stock_sheet, column)) = stock_summary_cascade(sheet_name) {
         db::delete_where(&tx, stock_sheet, column, id)?;
     }
     tx.commit().map_err(|e| format!("提交删除事务失败: {}", e))?;
-    if deleted {
-        cloud_deletes.push((sheet_name.to_string(), id.to_string()));
-    }
-    // 后台异步推送云端删除（不阻塞本地；入 outbox 由后台线程串行补推）。
-    for (sheet, rid) in &cloud_deletes {
-        crate::supabase::push_change_async(
-            file_path.to_string(),
-            sheet.clone(),
-            "delete".to_string(),
-            HashMap::new(),
-            rid.clone(),
-        );
-    }
     Ok(deleted)
 }
 

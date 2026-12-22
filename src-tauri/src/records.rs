@@ -1,7 +1,6 @@
 //! 业务数据 CRUD、操作日志、附件与系统设置命令。
 use serde_json::{json, Value};
 use tauri::State;
-use std::collections::HashMap;
 
 use crate::app_config::{self, AppState};
 use crate::{attachments, db, excel, log};
@@ -76,7 +75,7 @@ pub(crate) async fn add_record(
                 .collect()
         })
         .ok_or("无效的数据格式")?;
-    // 阻塞线程执行：新增含云端取号（next_id），移出主线程避免界面卡死/无响应。
+    // 阻塞线程执行：新增含本地 ID 分配，移出主线程避免界面卡死/无响应。
     tauri::async_runtime::spawn_blocking(move || {
         let result = excel::add_row(&path, &sheet_name, &map)?;
         Ok(serde_json::to_value(result).unwrap_or(json!({})))
@@ -122,7 +121,7 @@ pub(crate) async fn update_record(
                 .collect()
         })
         .ok_or("无效的数据格式")?;
-    // 阻塞线程执行：更新后后台推送云端，本地写移出主线程。
+    // 阻塞线程执行：本地写移出主线程。
     tauri::async_runtime::spawn_blocking(move || {
         let result = excel::update_row(&path, &sheet_name, &id, &map)?;
         Ok(serde_json::to_value(result).unwrap_or(json!({})))
@@ -140,8 +139,8 @@ pub(crate) async fn delete_record(
 ) -> Result<bool, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        // 附件云端先行（附件索引为文件存储，无法与 SQLite 同事务）：
-        // 云端附件删除失败时在此中止，本地主记录保留，用户重试即可续删；
+        // 附件先行删除（附件索引为文件存储，无法与 SQLite 同事务）：
+        // 附件删除失败时在此中止，本地主记录保留，用户重试即可续删；
         // 反过来先删主行会因重试时 deleted=false 永久跳过附件清理。
         if sheet_name == "螺丝规格表" {
             attachments::delete_for_screw(&path, &id)?;
@@ -161,9 +160,7 @@ pub(crate) async fn get_operation_logs(
     offset: i64,
 ) -> Result<Value, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
-    let client = state.supabase_client.clone();
-    // 阻塞线程执行：合并本地 + 云端日志（云端查询含网络请求），
-    // 移出主线程避免点开日志页时界面卡死/无响应。
+    // 阻塞线程执行：读取本地日志，移出主线程避免界面卡顿。
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::connect(&path)?;
         log::ensure_table(&conn)?;
@@ -171,34 +168,11 @@ pub(crate) async fn get_operation_logs(
         let limit = limit.max(1).min(1000);
         let offset = offset.max(0);
 
-        // PC 端统一视图 = 合并本地 + 云端日志：
-        // - 本地 SQLite：本机全部操作（含历史离线日志）
-        // - 云端 Supabase：所有端（PWA/移动/其他 PC）的操作
-        // 注意：PostgREST 对无行级权限的角色返回 HTTP 200 + 空数组（而非报错），
-        // 若把「成功但为空」直接当云端数据返回，本地日志会被误判覆盖，导致日志页
-        // 一直空白。因此合并逻辑天然免疫此问题：云端为空时本地日志照常展示。
-        // 以 (ts, tableName, operation, recordId) 去重，云端后写覆盖本地（优先云端）；
-        // rowKey 加来源前缀，避免本地/云端自增 id 撞号导致前端 row-key 冲突。
-        let mut merged: HashMap<(i64, String, String, String), Value> = HashMap::new();
+        // 纯本地：日志只存本机 SQLite，按时间倒序分页返回。
+        let mut all: Vec<Value> = Vec::new();
         for item in log::get_logs(&conn, 10_000, 0)? {
-            if let Some(key) = log_key(&item) {
-                merged.entry(key).or_insert_with(|| with_row_key(item, "L"));
-            }
+            all.push(with_row_key(item, "L"));
         }
-        if client.is_configured() {
-            if let Ok(items) = client.select_operation_logs(1000, 0) {
-                if let Some(arr) = items.as_array() {
-                    for item in arr {
-                        if let Some(key) = log_key(item) {
-                            // 云端优先：同键覆盖本地副本（云端含其他端数据，记录更权威）
-                            merged.insert(key, with_row_key(item.clone(), "C"));
-                        }
-                    }
-                }
-            }
-        }
-
-        let mut all: Vec<Value> = merged.into_values().collect();
         all.sort_by(|a, b| {
             let ta = a.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
             let tb = b.get("ts").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -210,26 +184,13 @@ pub(crate) async fn get_operation_logs(
             .skip(offset as usize)
             .take(limit as usize)
             .collect();
-        Ok(json!({ "total": total, "items": items, "source": "merged" }))
+        Ok(json!({ "total": total, "items": items, "source": "local" }))
     })
     .await
     .map_err(|e| format!("读取操作日志失败: {}", e))?
 }
 
-/// 取日志去重键：`(ts, tableName, operation, recordId)`。
-fn log_key(item: &Value) -> Option<(i64, String, String, String)> {
-    let ts = item.get("ts")?.as_i64()?;
-    let table = item.get("tableName")?.as_str()?.to_string();
-    let operation = item.get("operation")?.as_str()?.to_string();
-    let record_id = item
-        .get("recordId")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    Some((ts, table, operation, record_id))
-}
-
-/// 注入带来源前缀的唯一行键（本地 L、云端 C），供前端 row-key 使用。
+/// 注入带来源前缀的唯一行键（本地 L），供前端 row-key 使用。
 fn with_row_key(mut item: Value, prefix: &str) -> Value {
     if let Some(obj) = item.as_object_mut() {
         let id = obj
@@ -247,10 +208,6 @@ pub(crate) fn clear_operation_logs(state: State<AppState>) -> Result<bool, Strin
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     let conn = db::connect(&path)?;
     log::clear_logs(&conn)?;
-    // 同步清空云端日志（尽力而为）。
-    if let Err(error) = state.supabase_client.clear_operation_logs() {
-        eprintln!("清空云端操作日志失败: {}", error);
-    }
     Ok(true)
 }
 

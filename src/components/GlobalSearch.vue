@@ -154,7 +154,7 @@ function invalidateSearchCache() {
   dataCache = null
 }
 
-// 云端同步完成后失效搜索缓存，保证下次搜索读到最新本地持库数据。
+// 数据刷新后失效搜索缓存，保证下次搜索读到最新本地数据。
 useSyncRefresh(() => {
   invalidateSearchCache()
 })

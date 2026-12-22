@@ -1,25 +1,12 @@
-//! 应用配置：Config / AppState、Agent 与 WebDAV 配置结构、加载保存与凭据解析。
+//! 应用配置：Config / AppState、Agent 配置结构、加载保存与凭据解析。
+//! 桌面端为纯本地应用：不包含任何云端同步（Supabase）或 WebDAV 配置。
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::{secret_store, storage, supabase, webdav_sync};
-
-#[derive(Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub(crate) struct WebDavConfig {
-    pub(crate) url: String,
-    pub(crate) remote_path: String,
-    pub(crate) username_encrypted: String,
-    pub(crate) password_encrypted: String,
-    pub(crate) auto_upload_on_start: bool,
-    pub(crate) auto_upload_on_exit: bool,
-    pub(crate) last_etag: Option<String>,
-    pub(crate) last_uploaded_at: Option<String>,
-    pub(crate) last_downloaded_at: Option<String>,
-}
+use crate::{secret_store, storage};
 
 
 /// AI 助手配置：多份配置档案 + 当前启用项。
@@ -609,14 +596,9 @@ pub(crate) struct Config {
     /// AI 跨会话记忆：最近若干轮问答摘要（注入后续请求上下文）
     #[serde(default)]
     pub(crate) agent_memory: Vec<String>,
-    /// AI 知识库：主人确认沉淀的业务知识条目（随 WebDAV 同步，注入 AI 上下文）
+    /// AI 知识库：主人确认沉淀的业务知识条目（仅存本机配置，注入 AI 上下文）
     #[serde(default)]
     pub(crate) agent_knowledge: Vec<String>,
-    #[serde(default)]
-    pub(crate) webdav: WebDavConfig,
-    /// Supabase 双写同步配置（云端真源，本地为副本）。
-    #[serde(default)]
-    pub(crate) supabase: supabase::SupabaseConfig,
 }
 
 
@@ -645,9 +627,6 @@ pub(crate) struct AppState {
     pub(crate) file_path: Mutex<String>,
     pub(crate) config: Mutex<Config>,
     pub(crate) config_path: Mutex<PathBuf>,
-    pub(crate) webdav_operation: Mutex<()>,
-    /// Supabase 双写同步客户端（云端真源）。
-    pub(crate) supabase_client: supabase::SupabaseClient,
 }
 
 
@@ -737,8 +716,6 @@ pub(crate) fn load_config(config_path: &Path) -> Config {
             agent: AgentConfig::default(),
             agent_memory: Vec::new(),
             agent_knowledge: Vec::new(),
-            webdav: WebDavConfig::default(),
-            supabase: supabase::SupabaseConfig::default(),
         });
         migrate_legacy_agent_config(&mut config, &content);
         config
@@ -753,8 +730,6 @@ pub(crate) fn load_config(config_path: &Path) -> Config {
             agent: AgentConfig::default(),
             agent_memory: Vec::new(),
             agent_knowledge: Vec::new(),
-            webdav: WebDavConfig::default(),
-            supabase: supabase::SupabaseConfig::default(),
         }
     }
 }
@@ -842,66 +817,6 @@ pub(crate) fn migrate_legacy_agent_config(config: &mut Config, raw_content: &str
 pub(crate) fn save_config(config_path: &Path, config: &Config) -> Result<(), String> {
     storage::atomic_write_json(config_path, config)
         .map_err(|e| format!("保存应用配置失败「{}」: {}", config_path.display(), e))
-}
-
-
-pub(crate) fn mask_username(username: &str) -> String {
-    let username = username.trim();
-    if let Some((name, domain)) = username.split_once('@') {
-        let first = name.chars().next().unwrap_or('*');
-        return format!("{}***@{}", first, domain);
-    }
-    let first = username.chars().next().unwrap_or('*');
-    format!("{}***", first)
-}
-
-
-pub(crate) fn read_webdav_secret(config: &Config) -> Result<(String, String), String> {
-    if let Ok(stored) = secret_store::get(secret_store::WEBDAV_CREDENTIALS) {
-        let value: Value = serde_json::from_str(&stored)
-            .map_err(|e| format!("解析系统凭据库中的 WebDAV 凭据失败: {}", e))?;
-        let username = value
-            .get("username")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let password = value
-            .get("password")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if !username.is_empty() && !password.is_empty() {
-            return Ok((username.to_string(), password.to_string()));
-        }
-    }
-    if !config.webdav.username_encrypted.is_empty() && !config.webdav.password_encrypted.is_empty()
-    {
-        return Ok((
-            secret_store::unprotect_legacy(&config.webdav.username_encrypted)?,
-            secret_store::unprotect_legacy(&config.webdav.password_encrypted)?,
-        ));
-    }
-    Err("WebDAV 凭据尚未保存到系统凭据库".to_string())
-}
-
-
-pub(crate) fn resolved_webdav_credentials(config: &Config) -> Result<webdav_sync::Credentials, String> {
-    if let Ok((username, password)) = read_webdav_secret(config) {
-        return Ok(webdav_sync::Credentials {
-            url: config.webdav.url.clone(),
-            remote_path: config.webdav.remote_path.clone(),
-            username,
-            password,
-        });
-    }
-    let mut development = webdav_sync::development_credentials().ok_or_else(|| {
-        "WebDAV 尚未配置；开发环境可使用项目根目录 .dev，正式使用请在设置页保存凭据".to_string()
-    })?;
-    if !config.webdav.url.is_empty() {
-        development.url = config.webdav.url.clone();
-    }
-    if !config.webdav.remote_path.is_empty() {
-        development.remote_path = config.webdav.remote_path.clone();
-    }
-    Ok(development)
 }
 
 

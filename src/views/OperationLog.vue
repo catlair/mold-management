@@ -46,7 +46,7 @@
         <span class="log-count">
           共 {{ filtered.length }} 条{{ total ? `（库内共 ${total} 条）` : '' }}
           <span v-if="source" :class="['source-tag', source === 'cloud' ? 'source-cloud' : source === 'merged' ? 'source-merged' : 'source-local']">
-            {{ source === 'cloud' ? '数据来自云端' : source === 'merged' ? '本地+云端' : '数据来自本地' }}
+            {{ '数据来自本地' }}
           </span>
         </span>
       </div>
@@ -85,7 +85,7 @@
 
       <div class="log-note">
         <t-icon name="info-circle-filled" />
-        <span>操作日志记录新增、修改、删除与导入操作，含操作人、来源平台与设备，统一存于云端（各端可查），本地亦保留离线副本（365 天 / 5 万条）。无登录平台的操作人记为"匿名用户"。清空操作不可恢复。</span>
+        <span>操作日志记录新增、修改、删除与导入操作，含操作人、来源平台与设备，仅存本机（365 天 / 5 万条）。桌面端操作人记为"匿名用户"。清空操作不可恢复。</span>
       </div>
     </t-card>
   </div>

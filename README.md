@@ -1,41 +1,40 @@
 # 螺丝管理
 
-螺丝生产工厂模具出入库管理系统，四端架构 + 云端同步。
+螺丝生产工厂模具出入库管理系统。**桌面端已去网络化（纯本地单机版）**：全部业务数据仅存本机，不连接任何云端/同步/更新服务。
 
-## 技术栈
+## 桌面端技术栈
 
-| 端 | 技术 |
+| 项 | 技术 |
 |---|---|
-| 桌面端 | Tauri 2（Rust）+ Vue 3 + TypeScript + TDesign |
-| 移动端 | Flutter（Dart），Android APK |
-| 移动 Web 端 | Flutter PWA（cy.thefish.icu） |
-| 桌面 Web 端 | Vue 3 + Supabase 直连 + Rust WASM 核心计算（cyweb.thefish.icu） |
-| 云端 | Supabase（PostgreSQL + PostgREST），本地 SQLite 副本（桌面端/移动端）+ IndexedDB 持库（两端 Web） |
+| 框架 | Tauri 2（Rust）+ Vue 3 + TypeScript + TDesign |
+| 存储 | 本机 SQLite（rusqlite，`.db` 数据文件）+ 本地 ZIP 备份 |
+| AI 助手 | 用户自配 OpenAI 兼容接口直连（Key 存系统凭据库）；会话/知识库/记忆存本机 |
 
-## 架构总览
+## 架构总览（桌面端，纯本地）
 
 ```
-              Supabase 云端（真源）
-  业务表 + updated_at 触发器（增量同步基石）
-   ┌──────────┬──────────┬──────────┬──────────┐
-   │          │          │          │          │
- 桌面端 Tauri 移动端    移动 Web 端  桌面 Web 端
- SQLite 副本 SQLite 副本 PWA(IndexedDB) Vue(IndexedDB)
- WebDAV 快照  本地备份   ServiceWorker  CF Pages
+ Vue 3 前端（Tauri WebView）
+   │  invoke（IPC）
+ Rust 后端
+   ├─ 本地 SQLite（唯一真源）：业务表/关联/库存汇总/操作日志/附件索引
+   ├─ 本地附件目录：二进制文件 + index.json
+   ├─ 本地备份：启动/退出/手动 ZIP，按份数保留
+   └─ AI 助手：LLM 按用户配置地址直连（唯一允许的网络出口）
 ```
 
-- **云端是唯一真源**，四端各自维护本地副本（桌面端/移动端为 SQLite，两个 Web 端为 IndexedDB）。
-- **同步方向**：云端 → 本地（启动增量拉取 `updated_at > 水位` + 首次全量）；本地录入 → 云端（双写/写透，失败入 outbox 重试队列）。
-- **版本号**：四端统一（见 `CHANGELOG.md`），移动端当前 v0.2.1。
+- **本机 SQLite 是唯一真源**；无云端同步、无 WebDAV、无自动更新、无登录。
+- 数据迁移/归档走「完整数据包」（`.moldpkg`）与 Excel 导入导出（`mold-core` 核心库）。
+- 其余端（移动端 `mold_mobile/` 等）未参与本轮去网络化改造，详见 `CHANGELOG.md`。
 
 ## 目录结构
 
 ```
-├── src/               # 桌面端（Tauri）前端 + 桌面 Web 端（Vue 3，浏览器分支）
-├── src-tauri/         # 桌面端（Tauri）后端（Rust）
-├── mold_mobile/       # 移动端（Flutter APK）+ 移动 Web 端（Flutter PWA）
-├── supabase/          # 云端 schema 与迁移脚本
-├── scripts/           # 构建、迁移、管理脚本（含 deploy-web.ps1）
+├── src/               # 桌面端前端（Vue 3，纯本地）
+├── src-tauri/         # 桌面端后端（Rust，本地 SQLite / 备份 / AI）
+├── core/              # mold-core 核心计算库（Excel 导入导出逻辑单一真源）
+├── mold_mobile/       # 移动端（Flutter，未参与去网络化改造）
+├── supabase/          # 历史云端 schema（桌面端已不再使用）
+├── scripts/           # 构建、迁移、管理脚本
 ├── docs/              # 架构与功能文档
 ├── CHANGELOG.md       # 版本更新日志
 ```
@@ -47,7 +46,7 @@
 ```bash
 npm install
 npm run dev        # 开发模式（vite + tauri）
-npm run build:app  # 构建安装包（需先配置 Supabase 环境变量）
+npm run build:app  # 构建安装包（无需任何云端环境变量）
 ```
 
 ### 移动端（Flutter APK）
@@ -57,23 +56,6 @@ cd mold_mobile
 flutter pub get
 flutter run        # 开发模式
 powershell -ExecutionPolicy Bypass -File build_apk.ps1 -Target arm64
-```
-
-### 移动 Web 端（Flutter PWA）
-
-```bash
-cd mold_mobile
-powershell -ExecutionPolicy Bypass -File build_pwa.ps1 --release
-# 部署：npx wrangler deploy（cy.thefish.icu）
-```
-
-### 桌面 Web 端（Vue PC Web）
-
-```bash
-npm install
-npm run dev:web    # 开发模式（vite --mode web）
-npm run build:web  # 构建生产包
-# 部署：scripts/deploy-web.ps1（CF Pages，cyweb.thefish.icu）
 ```
 
 ## 文档
@@ -86,4 +68,4 @@ npm run build:web  # 构建生产包
 ## 发布
 
 - GitHub Releases：https://github.com/catlair/mold-management/releases
-- 移动端 APK 产物：`dist-apk/`，发布流程见 `CHANGELOG.md` 对应版本
+- 桌面端安装包产物：`src-tauri/target/release/bundle/`（nsis / dmg）

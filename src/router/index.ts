@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuthSession } from '../composables/useAuthSession'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -7,11 +6,6 @@ const router = createRouter({
     {
       path: '/',
       redirect: '/screw-spec'
-    },
-    {
-      path: '/login',
-      name: 'Login',
-      component: () => import('../views/Login.vue')
     },
     {
       path: '/screw-spec',
@@ -85,23 +79,5 @@ const router = createRouter({
   ]
 })
 
-// 路由权限（最轻量方案）：
-// 未登录时默认进入登录页；用户可点“先不登录”进入本地模式（本次会话放行）；
-// 已登录用户访问 /login 时直接回到首页，避免重复登录。
-router.beforeEach(async (to) => {
-  const { loggedIn, init, isConfirmedLoggedOut, skipped } = useAuthSession()
-  await init()
-  if (to.path === '/login') {
-    // 已登录还访问登录页 → 回首页
-    if (loggedIn.value) return { path: '/' }
-    return true
-  }
-  // 已确认未登录 → 强制进入登录页；若用户已选择跳过则放行
-  if (isConfirmedLoggedOut()) {
-    if (skipped.value) return true
-    return { path: '/login' }
-  }
-  return true
-})
-
+// 纯本地应用：无登录门禁，所有页面直接可达。
 export default router

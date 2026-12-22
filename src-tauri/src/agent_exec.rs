@@ -237,7 +237,7 @@ pub(crate) fn split_tool_names(raw: &str) -> Vec<String> {
 }
 
 
-/// 按名称查找冲头/牙板（业务唯一键归一匹配），不存在则自动创建（云端+本地）。
+/// 按名称查找冲头/牙板（业务唯一键归一匹配），不存在则自动创建（本地）。
 /// 返回 (冲头/牙板 id, 是否新建)。
 pub(crate) fn find_or_create_tool(
     file_path: &str,
@@ -473,10 +473,6 @@ pub(crate) fn apply_one_normalized_change(
         }
         let count = next.agent_knowledge.len();
         app_config::persist_config(state, next)?;
-        let client = state.supabase_client.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let _ = client.push_agent_knowledge(&entry);
-        });
         return Ok(json!({
             "success": true,
             "operation": "add_knowledge",
@@ -505,11 +501,6 @@ pub(crate) fn apply_one_normalized_change(
         let removed = next.agent_knowledge.remove(index);
         let count = next.agent_knowledge.len();
         app_config::persist_config(state, next)?;
-        let client = state.supabase_client.clone();
-        let entry = removed.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let _ = client.delete_agent_knowledge(&entry);
-        });
         return Ok(json!({
             "success": true,
             "operation": "remove_knowledge",

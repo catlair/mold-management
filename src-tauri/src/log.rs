@@ -2,7 +2,7 @@
 //! - 独立于 excel::SHEETS 的业务表，不参与 Excel 导入导出、指纹计算与库存汇总。
 //! - 日志写入同一 SQLite 数据文件，随备份与 WebDAV 同步一起保存。
 //! - 保留策略：超过 RETAIN_DAYS 的旧日志被清理；总量超过 MAX_ROWS 时保留最新部分。
-//! - 双写：本地 SQLite（离线兜底）+ 云端 Supabase operation_log（跨端统一查看）。
+//! - 纯本地：日志只写本机 SQLite，不向任何云端推送。
 //!   user/platform/device 记录「谁、从哪个平台、哪台设备」触发。
 
 use rusqlite::{params, Connection};
@@ -22,21 +22,16 @@ const USER_ANONYMOUS: &str = "匿名用户";
 
 /// 桌面端日志身份上下文（启动时种子一次，全局共享）。
 pub struct OplogContext {
-    /// 设备唯一标识（持久化在用户数据目录，不随 DB/WebDAV 同步）。
+    /// 设备唯一标识（持久化在用户数据目录）。
     pub device_id: String,
-    /// 云端写入客户端（可选；未配置时跳过云端推送）。
-    pub cloud: Option<crate::supabase::SupabaseClient>,
 }
 
 static OPLOG_CTX: OnceLock<OplogContext> = OnceLock::new();
 
 /// 设置全局日志上下文（应用启动时调用一次）。
-pub fn init_context(
-    config_dir: PathBuf,
-    cloud: Option<crate::supabase::SupabaseClient>,
-) {
+pub fn init_context(config_dir: PathBuf) {
     let device_id = load_or_create_device_id(&config_dir);
-    let _ = OPLOG_CTX.set(OplogContext { device_id, cloud });
+    let _ = OPLOG_CTX.set(OplogContext { device_id });
 }
 
 /// 读取（不存在则创建）设备 ID：写入 `config_dir/device_id`（per-machine）。
@@ -60,7 +55,6 @@ fn ctx() -> &'static OplogContext {
     // 若未初始化（极端情况），用临时设备 ID 兜底，避免 panic。
     OPLOG_CTX.get_or_init(|| OplogContext {
         device_id: uuid::Uuid::new_v4().simple().to_string(),
-        cloud: None,
     })
 }
 
@@ -111,7 +105,7 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-/// 写入一条操作日志（本地 + 云端双写；随后顺带清理过期日志）。
+/// 写入一条操作日志（纯本地；随后顺带清理过期日志）。
 /// 桌面端固定身份：匿名用户 / 桌面 / 设备ID。
 pub fn log_operation(
     conn: &Connection,
@@ -135,38 +129,7 @@ pub fn log_operation(
     )
     .map_err(|e| format!("写入操作日志失败: {}", e))?;
     let _ = cleanup(conn);
-    push_to_cloud(ts, table_name, operation, record_id, summary, &user, &platform, &device);
     Ok(())
-}
-
-/// 推送日志到云端 Supabase operation_log（尽力而为，失败仅告警不阻塞主流程）。
-fn push_to_cloud(
-    ts: i64,
-    table_name: &str,
-    operation: &str,
-    record_id: &str,
-    summary: &str,
-    user: &str,
-    platform: &str,
-    device: &str,
-) {
-    let Some(client) = ctx().cloud.clone() else { return };
-    if !client.is_configured() {
-        return;
-    }
-    let obj = json!([{
-        "ts": ts,
-        "tableName": table_name,
-        "operation": operation,
-        "recordId": record_id,
-        "summary": summary,
-        "user": user,
-        "platform": platform,
-        "device": device,
-    }]);
-    if let Err(e) = client.insert_json("operation_log", &obj) {
-        eprintln!("推送操作日志到云端失败: {}", e);
-    }
 }
 
 /// 清理过期/超量日志（每次写入后顺带执行，成本低）。

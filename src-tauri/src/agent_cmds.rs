@@ -1,6 +1,6 @@
 //! AI 助手命令：对话、上下文构建、知识库/记忆/会话、Excel 对比分析。
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::{Emitter, State};
 
 use crate::agent;
@@ -554,7 +554,7 @@ pub(crate) async fn agent_chat(
 }
 
 
-/// 保存一轮问答摘要到跨会话记忆（保留最近 30 条），并同步云端 agent_memory。
+/// 保存一轮问答摘要到跨会话记忆（保留最近 30 条，仅存本机 config）。
 pub(crate) fn append_agent_memory(
     state: &State<AppState>,
     question: &str,
@@ -570,68 +570,39 @@ pub(crate) fn append_agent_memory(
         next.agent_memory = next.agent_memory.split_off(next.agent_memory.len() - 30);
     }
     app_config::persist_config(state, next)?;
-    // 云端推送（失败不阻断：本地已写入，后续读取会从云端拉取）。
-    let client = state.supabase_client.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _ = client.push_agent_memory(&entry);
-    });
     Ok(())
 }
 
 
-/// 读取 AI 知识库：云端 agent_knowledge 表优先，失败回退本地 config。
+/// 读取 AI 知识库（纯本地：存于 config.json 的 agent_knowledge）。
 pub(crate) fn cloud_agent_knowledge(state: &State<'_, AppState>) -> Vec<String> {
-    let client = state.supabase_client.clone();
-    match client.pull_agent_knowledge() {
-        Ok(items) => items,
-        Err(_) => state
-            .config
-            .lock()
-            .map(|c| c.agent_knowledge.clone())
-            .unwrap_or_default(),
-    }
+    state
+        .config
+        .lock()
+        .map(|c| c.agent_knowledge.clone())
+        .unwrap_or_default()
 }
 
 
-/// 读取 AI 跨会话记忆：云端 agent_memory 表优先（取最近 30 条），失败回退本地 config。
+/// 读取 AI 跨会话记忆（纯本地：存于 config.json 的 agent_memory）。
 pub(crate) fn cloud_agent_memory(state: &State<'_, AppState>) -> Vec<String> {
-    let client = state.supabase_client.clone();
-    match client.pull_agent_memory(30) {
-        Ok(items) => items,
-        Err(_) => state
-            .config
-            .lock()
-            .map(|c| c.agent_memory.clone())
-            .unwrap_or_default(),
-    }
+    state
+        .config
+        .lock()
+        .map(|c| c.agent_memory.clone())
+        .unwrap_or_default()
 }
 
 
-/// 读取 AI 知识库条目（云端 agent_knowledge 表为真源，PC/移动端共用；
-/// 云端不可用时回退本地 config，WebDAV 仍会跨电脑同步兜底）。
+/// 读取 AI 知识库条目（仅存本机 config.json）。
 #[tauri::command]
 pub(crate) fn get_agent_knowledge(state: State<AppState>) -> Result<Value, String> {
-    let client = state.supabase_client.clone();
-    match client.pull_agent_knowledge() {
-        Ok(items) => {
-            // 云端成功：回写本地 config 兜底
-            let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
-            if next.agent_knowledge != items {
-                next.agent_knowledge = items.clone();
-                let _ = app_config::persist_config(&state, next);
-            }
-            Ok(json!({ "items": items }))
-        }
-        Err(_) => {
-            // 云端不可用：回退本地
-            let config = state.config.lock().map_err(|e| e.to_string())?.clone();
-            Ok(json!({ "items": config.agent_knowledge }))
-        }
-    }
+    let config = state.config.lock().map_err(|e| e.to_string())?.clone();
+    Ok(json!({ "items": config.agent_knowledge }))
 }
 
 
-/// 添加一条 AI 知识库条目（云端 + 本地；去重；最多保留 100 条）。
+/// 添加一条 AI 知识库条目（纯本地；去重；最多保留 100 条）。
 #[tauri::command]
 pub(crate) async fn add_agent_knowledge(
     state: State<'_, AppState>,
@@ -641,7 +612,6 @@ pub(crate) async fn add_agent_knowledge(
     if entry.is_empty() {
         return Err("知识条目不能为空".to_string());
     }
-    let client = state.supabase_client.clone();
     let mut next = state.config.lock().map_err(|e| e.to_string())?.clone();
     if next.agent_knowledge.contains(&entry) {
         return Err("该条目已存在，无需重复添加".to_string());
@@ -652,15 +622,11 @@ pub(crate) async fn add_agent_knowledge(
     }
     let count = next.agent_knowledge.len();
     app_config::persist_config(&state, next)?;
-    // 云端推送（失败不阻断：本地已写入，恢复后下一次读取会重新拉云端）
-    tauri::async_runtime::spawn_blocking(move || {
-        let _ = client.push_agent_knowledge(&entry);
-    });
     Ok(json!({ "success": true, "count": count }))
 }
 
 
-/// 删除一条 AI 知识库条目（按索引；云端 + 本地）。
+/// 删除一条 AI 知识库条目（按索引；纯本地）。
 #[tauri::command]
 pub(crate) async fn remove_agent_knowledge(
     state: State<'_, AppState>,
@@ -672,16 +638,11 @@ pub(crate) async fn remove_agent_knowledge(
     }
     let removed = next.agent_knowledge.remove(index);
     app_config::persist_config(&state, next)?;
-    let client = state.supabase_client.clone();
-    let entry = removed.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _ = client.delete_agent_knowledge(&entry);
-    });
     Ok(json!({ "success": true, "removed": removed }))
 }
 
 
-/// 按条目原文删除一条 AI 知识库条目（精确匹配；云端 + 本地）。
+/// 按条目原文删除一条 AI 知识库条目（精确匹配；纯本地）。
 #[tauri::command]
 pub(crate) async fn remove_agent_knowledge_entry(
     state: State<'_, AppState>,
@@ -700,45 +661,67 @@ pub(crate) async fn remove_agent_knowledge_entry(
     let removed = next.agent_knowledge.remove(index);
     let count = next.agent_knowledge.len();
     app_config::persist_config(&state, next)?;
-    let client = state.supabase_client.clone();
-    let entry = removed.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _ = client.delete_agent_knowledge(&entry);
-    });
     Ok(json!({ "success": true, "removed": removed, "count": count }))
 }
 
 
-/// 读取 AI 助手指定会话的全部消息（云端 agent_chat_messages 表，PC/移动端共用）。
+/// AI 会话消息本地存储目录：config.json 同目录的 agent_conversations/（每会话一个 JSON 文件）。
+fn conversations_dir(state: &State<'_, AppState>) -> Result<PathBuf, String> {
+    let config_path = state.config_path.lock().map_err(|e| e.to_string())?.clone();
+    let dir = config_path
+        .parent()
+        .map(|p| p.join("agent_conversations"))
+        .unwrap_or_else(|| PathBuf::from("agent_conversations"));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建 AI 会话目录失败: {}", e))?;
+    Ok(dir)
+}
+
+/// 会话文件名：会话 id 仅保留字母数字与 -/_，避免路径注入；空 id 回退 default。
+fn session_file(dir: &Path, session_id: &str) -> PathBuf {
+    let safe: String = session_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let name = if safe.is_empty() { "default".to_string() } else { safe };
+    dir.join(format!("{}.json", name))
+}
+
+/// 读取会话消息（文件不存在或损坏返回空数组）。
+fn read_session_messages(path: &Path) -> Vec<Value> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| v.get("messages").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+}
+
+/// 原子写入会话消息（先写临时文件再改名，避免写一半损坏）。
+fn write_session_messages(path: &Path, messages: &[Value]) -> Result<(), String> {
+    let payload = json!({ "messages": messages });
+    let text = serde_json::to_string_pretty(&payload).map_err(|e| format!("序列化会话失败: {}", e))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("写入会话文件失败: {}", e))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("保存会话文件失败: {}", e))?;
+    Ok(())
+}
+
+/// 读取 AI 助手指定会话的全部消息（纯本地：agent_conversations/<会话>.json）。
 #[tauri::command]
 pub(crate) async fn get_agent_conversation(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<Value, String> {
-    let client = state.supabase_client.clone();
+    let dir = conversations_dir(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let rows = client.pull_agent_messages(&session_id)?;
-        let messages: Vec<Value> = rows
-            .into_iter()
-            .map(|row| {
-                json!({
-                    "role": row.get("role").cloned().unwrap_or_default(),
-                    "content": row.get("content").cloned().unwrap_or_default(),
-                    "reasoning": row.get("reasoning").and_then(|v| {
-                        if v.is_empty() { None } else { Some(v.clone()) }
-                    }),
-                    "createdAt": row.get("createdAt").cloned().unwrap_or_default(),
-                })
-            })
-            .collect();
-        Ok(json!({ "messages": messages }))
+        let path = session_file(&dir, &session_id);
+        Ok(json!({ "messages": read_session_messages(&path) }))
     })
     .await
     .map_err(|e| format!("执行 AI 会话拉取失败: {}", e))?
 }
 
 
-/// 追加一条 AI 会话消息到云端（PC/移动端共用同一会话表）。
+/// 追加一条 AI 会话消息（纯本地存储）。
 #[tauri::command]
 pub(crate) async fn append_agent_conversation(
     state: State<'_, AppState>,
@@ -750,44 +733,47 @@ pub(crate) async fn append_agent_conversation(
     if role.is_empty() || content.is_empty() {
         return Err("会话消息 role 或 content 不能为空".to_string());
     }
-    let client = state.supabase_client.clone();
+    let dir = conversations_dir(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut row = std::collections::HashMap::new();
-        // ID：云端 next_id 分配（CH 前缀），失败回退时间戳。
-        let id = match client.next_id_for_agent_chat() {
-            Ok(id) if !id.is_empty() => id,
-            _ => format!("CH{}", chrono::Local::now().timestamp_millis()),
-        };
-        row.insert("id".to_string(), id.clone());
-        row.insert("sessionId".to_string(), session_id);
-        row.insert("role".to_string(), role);
-        row.insert("content".to_string(), content);
-        row.insert(
-            "createdAt".to_string(),
-            chrono::Local::now().to_rfc3339(),
-        );
+        let path = session_file(&dir, &session_id);
+        let mut messages = read_session_messages(&path);
+        let id = format!("CH{}", chrono::Local::now().timestamp_millis());
+        let mut row = json!({
+            "id": id.clone(),
+            "role": role,
+            "content": content,
+            "createdAt": chrono::Local::now().to_rfc3339(),
+        });
         if let Some(r) = reasoning {
             if !r.trim().is_empty() {
-                row.insert("reasoning".to_string(), r);
+                row["reasoning"] = json!(r);
             }
         }
-        client.push_agent_message(&row)?;
-        Ok(json!({ "success": true, "id": id.clone() }))
+        messages.push(row);
+        // 本地存储上限：单会话最多保留 500 条，超出丢弃最旧的。
+        if messages.len() > 500 {
+            messages = messages.split_off(messages.len() - 500);
+        }
+        write_session_messages(&path, &messages)?;
+        Ok(json!({ "success": true, "id": id }))
     })
     .await
     .map_err(|e| format!("追加 AI 会话消息失败: {}", e))?
 }
 
 
-/// 清空 AI 助手指定会话（PC/移动端共用同一会话表）。
+/// 清空 AI 助手指定会话（删除本地会话文件）。
 #[tauri::command]
 pub(crate) async fn clear_agent_conversation(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<Value, String> {
-    let client = state.supabase_client.clone();
+    let dir = conversations_dir(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        client.clear_agent_messages(&session_id)?;
+        let path = session_file(&dir, &session_id);
+        if path.exists() {
+            std::fs::remove_file(path).map_err(|e| format!("清空 AI 会话失败: {}", e))?;
+        }
         Ok(json!({ "success": true }))
     })
     .await

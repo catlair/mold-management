@@ -371,7 +371,7 @@ pub fn delete_where(
     Ok(affected)
 }
 
-/// 增量合并：按 id 覆盖插入（INSERT OR REPLACE），用于增量同步 upsert 云端变更行。
+/// 合并写入：按 id 覆盖插入（INSERT OR REPLACE），用于数据包导入等整批 upsert。
 pub fn upsert_rows(
     conn: &mut Connection,
     sheet_name: &str,
@@ -388,7 +388,7 @@ pub fn upsert_rows(
     Ok(())
 }
 
-/// 删除对账：删除本地存在但云端已无的 id 行（云端为真源）。
+/// 删除对账：删除本地存在但指定 id 集合之外的行（整表替换用）。
 pub fn prune_absent_ids(
     conn: &mut Connection,
     sheet_name: &str,

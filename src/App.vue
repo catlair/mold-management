@@ -85,24 +85,6 @@
       </button>
     </t-aside>
     <t-content class="app-main">
-      <!-- 启动后自动从云端同步数据的全局提示：避免用户误以为需手动点击同步 -->
-      <transition name="sync-bar-fade">
-        <div v-if="syncBar.visible" class="sync-bar" :class="`sync-bar--${syncBar.status}`" role="status" aria-live="polite">
-          <t-icon v-if="syncBar.status === 'syncing'" name="loading" class="sync-bar-spin" />
-          <t-icon v-else-if="syncBar.status === 'done'" name="check-circle-filled" class="sync-bar-icon" />
-          <t-icon v-else name="error-circle-filled" class="sync-bar-icon" />
-          <span class="sync-bar-text">{{ syncBar.message }}</span>
-        </div>
-      </transition>
-      <!-- 更新小提示条：同版本已忽略过大弹窗后，后续启动仅显示此小提示，不打扰 -->
-      <transition name="sync-bar-fade">
-        <div v-if="updateBanner.visible" class="sync-bar sync-bar--update" role="status" aria-live="polite">
-          <t-icon name="system-update" class="sync-bar-icon" />
-          <span class="sync-bar-text">发现新版本 v{{ updateBanner.version }}</span>
-          <t-button size="small" theme="primary" variant="text" @click="handleBannerUpdate">立即更新</t-button>
-          <t-button size="small" variant="text" @click="hideUpdateBanner">忽略</t-button>
-        </div>
-      </transition>
       <router-view v-slot="{ Component }">
         <transition name="fade-slide" mode="out-in">
           <keep-alive include="Agent">
@@ -120,16 +102,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue'
+import { ref, computed, onMounted, provide } from 'vue'
 import { useRoute } from 'vue-router'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import GlobalSearch from './components/GlobalSearch.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import { useFullscreen } from './composables/useFullscreen'
-import { updateBanner, checkAndPrompt, hideUpdateBanner, applyUpdate } from './composables/useUpdater'
-import { checkForUpdates } from './utils/updater'
-import { isTauriEnvironment } from './api'
-import { initWebAutoBackup } from './api/web/autoBackup'
 
 // 全屏能力全局注入：页面通过 inject 获取，无需各自实现
 const { isFullscreen, toggleFullscreen } = useFullscreen()
@@ -148,71 +125,7 @@ onMounted(() => {
     loading.style.opacity = '0'
     setTimeout(() => loading.remove(), 300)
   }
-  // 启动后静默检查更新（后台异步，不阻塞首屏；仅 Tauri 环境）。
-  checkAndPrompt(true)
-  // Web 端：启动 IndexedDB 自动备份（首轮同步成功后创建启动备份 + 定时备份）。
-  if (!isTauriEnvironment()) initWebAutoBackup()
 })
-
-// 启动后自动从云端同步数据时，Rust 侧会广播 sync-status 事件。
-// 这里展示全局「正在同步」提示，同步完成/跳过后自动隐藏或转为短暂成功提示，
-// 避免用户误以为需要手动点击同步（与移动端登录后自动加载提示一致）。
-const syncBar = ref<{ visible: boolean; status: 'syncing' | 'done' | 'skipped' | 'error'; message: string }>({
-  visible: false,
-  status: 'syncing',
-  message: '正在从云端同步数据…',
-})
-let syncHideTimer: ReturnType<typeof setTimeout> | null = null
-let unlistenSync: UnlistenFn | null = null
-// Web 分支：监听 sync.ts 广播的自定义事件（mold:sync-status），复用同一 sync-bar。
-const onWebSyncStatus = ((e: Event) => {
-  const detail = (e as CustomEvent).detail as { status?: string; message?: string } | undefined
-  applySyncStatus(detail?.status ?? 'error', detail?.message ?? '')
-}) as EventListener
-
-function applySyncStatus(status: string, message: string) {
-  if (syncHideTimer) {
-    clearTimeout(syncHideTimer)
-    syncHideTimer = null
-  }
-  if (status === 'syncing') {
-    syncBar.value = { visible: true, status: 'syncing', message: message || '正在从云端同步数据…' }
-  } else if (status === 'done') {
-    // 成功：保留 2.5 秒再淡出，让用户看到「已同步」反馈。
-    syncBar.value = { visible: true, status: 'done', message: message || '已从云端同步数据' }
-    syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 2500)
-  } else {
-    // skipped / error：保留 4 秒再淡出，避免一闪而过看不清。
-    syncBar.value = { visible: true, status: status as any, message: message || '同步未完成' }
-    syncHideTimer = setTimeout(() => { syncBar.value.visible = false }, 4000)
-  }
-}
-
-async function setupSyncListener() {
-  // Web 分支：监听 sync.ts 广播的 mold:sync-status。
-  window.addEventListener('mold:sync-status', onWebSyncStatus)
-  try {
-    unlistenSync = await listen<{ status: string; message: string }>('sync-status', (event) => {
-      applySyncStatus(event.payload.status, event.payload.message)
-    })
-  } catch {
-    // Web 环境下无 Tauri 事件，静默忽略。
-  }
-}
-
-onMounted(setupSyncListener)
-onBeforeUnmount(() => {
-  if (syncHideTimer) clearTimeout(syncHideTimer)
-  window.removeEventListener('mold:sync-status', onWebSyncStatus)
-  unlistenSync?.()
-})
-
-// 小提示条「立即更新」：重新完整走一次检查（避免用旧 info 更新到被跳过的版本）。
-async function handleBannerUpdate() {
-  hideUpdateBanner()
-  const info = await checkForUpdates()
-  if (info) applyUpdate(info)
-}
 </script>
 
 <style>
@@ -609,67 +522,6 @@ body {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
 }
 
-/* 启动后自动从云端同步数据的全局提示条 */
-.sync-bar {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.4;
-  box-shadow: var(--shadow-card);
-  border: 1px solid transparent;
-  align-self: flex-start;
-}
-.sync-bar--syncing {
-  color: var(--primary);
-  background: rgba(49, 94, 168, 0.08);
-  border-color: rgba(49, 94, 168, 0.18);
-}
-.sync-bar--done {
-  color: #2e7d32;
-  background: rgba(46, 125, 50, 0.08);
-  border-color: rgba(46, 125, 50, 0.18);
-}
-.sync-bar--skipped,
-.sync-bar--error {
-  color: #b26a00;
-  background: rgba(178, 106, 0, 0.08);
-  border-color: rgba(178, 106, 0, 0.18);
-}
-.sync-bar--update {
-  color: var(--primary);
-  background: rgba(49, 94, 168, 0.08);
-  border-color: rgba(49, 94, 168, 0.18);
-  gap: 4px;
-}
-.sync-bar--update .sync-bar-text {
-  margin-right: 8px;
-}
-.sync-bar-spin {
-  animation: sync-bar-rotate 0.9s linear infinite;
-}
-.sync-bar-icon {
-  flex-shrink: 0;
-}
-.sync-bar-text {
-  font-weight: 500;
-}
-@keyframes sync-bar-rotate {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-.sync-bar-fade-enter-active,
-.sync-bar-fade-leave-active {
-  transition: opacity 0.3s ease, transform 0.3s ease;
-}
-.sync-bar-fade-enter-from,
-.sync-bar-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-6px);
-}
 
 /* 菜单滚动条样式 */
 .app-menu::-webkit-scrollbar {
