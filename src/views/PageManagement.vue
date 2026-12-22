@@ -7,26 +7,9 @@
             <t-icon name="tools" />
             <div>
               <strong>配置管理</strong>
-              <span>统一管理业务选项与页面表格；导入导出会包含全部已注册配置。</span>
+              <span>统一管理业务选项与页面表格。</span>
             </div>
           </div>
-          <div class="header-actions">
-            <t-button :loading="importing" :disabled="exporting" @click="handleImport">
-              <template #icon><t-icon name="upload" /></template>
-              导入全部配置
-            </t-button>
-            <t-button theme="primary" :loading="exporting" :disabled="importing" @click="handleExport">
-              <template #icon><t-icon name="download" /></template>
-              导出全部配置
-            </t-button>
-          </div>
-          <input
-            ref="browserFileInput"
-            class="browser-file-input"
-            type="file"
-            accept="application/json,.json"
-            @change="handleBrowserFileSelected"
-          />
         </div>
       </template>
 
@@ -138,7 +121,7 @@
                   <t-switch
                     v-if="definition.editor === 'boolean'"
                     v-model="systemValues[definition.id]"
-                    :disabled="savingSettings[definition.id] || importing"
+                    :disabled="savingSettings[definition.id]"
                   />
                 </div>
                 <t-input-number
@@ -146,12 +129,12 @@
                   v-model="systemValues[definition.id]"
                   :min="1"
                   :max="100"
-                  :disabled="savingSettings[definition.id] || importing"
+                  :disabled="savingSettings[definition.id]"
                 />
                 <t-radio-group
                   v-if="definition.editor === 'theme'"
                   v-model:value="systemValues[definition.id]"
-                  :disabled="savingSettings[definition.id] || importing"
+                  :disabled="savingSettings[definition.id]"
                 >
                   <t-radio-button value="light">浅色</t-radio-button>
                   <t-radio-button value="dark">深色</t-radio-button>
@@ -161,13 +144,12 @@
                   <t-button
                     theme="primary"
                     :loading="savingSettings[definition.id]"
-                    :disabled="importing"
                     @click="saveSystemDefinition(definition)"
                   >
                     保存
                   </t-button>
                   <t-button
-                    :disabled="savingSettings[definition.id] || importing"
+                    :disabled="savingSettings[definition.id]"
                     @click="resetSystemDefinition(definition)"
                   >
                     恢复默认
@@ -201,20 +183,19 @@
                   multiple
                   filterable
                   creatable
-                  :disabled="savingOptions[definition.id] || importing"
+                  :disabled="savingOptions[definition.id]"
                   :placeholder="`输入${definition.label.replace('列表', '')}后按回车添加`"
                 />
                 <div class="option-actions">
                   <t-button
                     theme="primary"
                     :loading="savingOptions[definition.id]"
-                    :disabled="importing"
                     @click="saveOptionDefinition(definition)"
                   >
                     保存
                   </t-button>
                   <t-button
-                    :disabled="savingOptions[definition.id] || importing"
+                    :disabled="savingOptions[definition.id]"
                     @click="resetOptionDefinition(definition)"
                   >
                     恢复默认
@@ -233,7 +214,7 @@
             </div>
             <div class="page-summary-actions">
               <t-button theme="primary" variant="outline" @click="openPage">打开页面</t-button>
-              <t-button :loading="resettingAllTables" :disabled="importing" @click="resetAllTables">恢复全部表格默认</t-button>
+              <t-button :loading="resettingAllTables" @click="resetAllTables">恢复全部表格默认</t-button>
             </div>
           </div>
 
@@ -263,19 +244,12 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref, watch, type VNodeChild } from 'vue'
 import { useRouter } from 'vue-router'
-import { MessagePlugin, DialogPlugin, Switch as TSwitch, Tag as TTag, Tooltip as TTooltip } from 'tdesign-vue-next'
+import { MessagePlugin, Switch as TSwitch, Tag as TTag, Tooltip as TTooltip } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
-import { open, save } from '@tauri-apps/plugin-dialog'
-import { readFile, writeFile } from '@tauri-apps/plugin-fs'
-import { isTauriEnvironment } from '../api'
 import { pageTableCatalog, type TableDefinition } from '../config/tableCatalog'
 import {
-  applyPortableConfigurationImport,
-  createPortableConfigurationExport,
   getPortableConfigurationRegistry,
-  parsePortableConfigurationImport,
   type PortableConfigurationDefinition,
-  type PortableConfigurationImportPlan,
 } from '../config/portableConfigurationRegistry'
 import { useTablePreferences, type ColumnPreference } from '../composables/useTablePreferences'
 import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
@@ -327,12 +301,9 @@ const systemDefinitions = registry.filter(definition => ['boolean', 'number', 't
 const optionDefinitions = registry.filter(definition => definition.editor === 'option-list') as PortableConfigurationDefinition<string[]>[]
 const activeSectionId = ref('system-settings')
 const activeTables = ref<string[]>([])
-const exporting = ref(false)
-const importing = ref(false)
 const resettingAllTables = ref(false)
 const loadingSettings = ref(false)
 const loadingOptions = ref(false)
-const browserFileInput = ref<HTMLInputElement>()
 const systemValues = reactive<Record<string, any>>({})
 const savingSettings = reactive<Record<string, boolean>>({})
 const optionValues = reactive<Record<string, string[]>>({})
@@ -375,7 +346,7 @@ async function loadOptionDefinitions() {
 }
 
 async function saveSystemDefinition(definition: PortableConfigurationDefinition<any>) {
-  if (savingSettings[definition.id] || importing.value) return
+  if (savingSettings[definition.id]) return
   savingSettings[definition.id] = true
   try {
     const normalized = definition.normalize(systemValues[definition.id])
@@ -390,7 +361,7 @@ async function saveSystemDefinition(definition: PortableConfigurationDefinition<
 }
 
 async function resetSystemDefinition(definition: PortableConfigurationDefinition<any>) {
-  if (definition.defaultValue === undefined || savingSettings[definition.id] || importing.value) return
+  if (definition.defaultValue === undefined || savingSettings[definition.id]) return
   savingSettings[definition.id] = true
   try {
     const defaults = definition.normalize(definition.defaultValue)
@@ -405,7 +376,7 @@ async function resetSystemDefinition(definition: PortableConfigurationDefinition
 }
 
 async function saveOptionDefinition(definition: PortableConfigurationDefinition<string[]>) {
-  if (savingOptions[definition.id] || importing.value) return
+  if (savingOptions[definition.id]) return
   savingOptions[definition.id] = true
   try {
     const normalized = definition.normalize(optionValues[definition.id] || [])
@@ -420,7 +391,7 @@ async function saveOptionDefinition(definition: PortableConfigurationDefinition<
 }
 
 async function resetOptionDefinition(definition: PortableConfigurationDefinition<string[]>) {
-  if (!definition.defaultValue || savingOptions[definition.id] || importing.value) return
+  if (!definition.defaultValue || savingOptions[definition.id]) return
   savingOptions[definition.id] = true
   try {
     const defaults = definition.normalize(definition.defaultValue)
@@ -507,7 +478,7 @@ function resetTable(tableId: string) {
 }
 
 async function resetAllTables() {
-  if (resettingAllTables.value || importing.value) return
+  if (resettingAllTables.value) return
   resettingAllTables.value = true
   try {
     await confirmDialog({ body: '确定恢复所有页面表格的默认列配置？', header: '恢复默认' })
@@ -517,118 +488,6 @@ async function resetAllTables() {
     if (!isUserCancellation(error)) showDetailedError('恢复全部表格默认配置', error)
   } finally {
     resettingAllTables.value = false
-  }
-}
-
-function createExportFilename() {
-  const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
-  return `mold-configuration-${timestamp}.json`
-}
-
-function downloadBrowserFile(filename: string, content: string) {
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
-
-async function handleExport() {
-  if (exporting.value || importing.value) return
-  exporting.value = true
-  try {
-    const content = JSON.stringify(await createPortableConfigurationExport(), null, 2)
-    const filename = createExportFilename()
-    if (isTauriEnvironment()) {
-      const filePath = await save({
-        defaultPath: filename,
-        filters: [{ name: '模具系统配置文件', extensions: ['json'] }],
-      })
-      if (!filePath) return
-      await writeFile(filePath, new TextEncoder().encode(content))
-    } else {
-      downloadBrowserFile(filename, content)
-    }
-    MessagePlugin.success(`全部配置导出成功，共 ${registry.length} 项`)
-  } catch (error) {
-    if (!isUserCancellation(error)) showDetailedError('导出全部配置', error)
-  } finally {
-    exporting.value = false
-  }
-}
-
-async function confirmAndApplyImport(plan: PortableConfigurationImportPlan) {
-  const itemText = plan.items.map(item => `• ${item.label}：${item.summary}`).join('\n')
-  const applying = ref(false)
-  await new Promise<void>((resolve, reject) => {
-    const dialog = DialogPlugin.confirm({
-      header: '确认导入全部配置',
-      body: `将导入以下全部配置：\n${itemText}\n\n导入会替换当前统一配置，确定继续？`,
-      theme: 'warning',
-      confirmBtn: { content: () => (applying.value ? '正在导入...' : '确定导入') },
-      cancelBtn: '取消',
-      onConfirm: async () => {
-        if (applying.value) return
-        applying.value = true
-        try {
-          await applyPortableConfigurationImport(plan)
-          await Promise.all([loadSystemDefinitions(), loadOptionDefinitions()])
-          dialog.destroy()
-          resolve()
-          MessagePlugin.success('统一配置导入成功')
-        } catch (error) {
-          showDetailedError('导入统一配置', error)
-        } finally {
-          applying.value = false
-        }
-      },
-      onClose: () => { dialog.destroy(); reject('cancel') },
-    })
-  })
-}
-
-async function importFromText(content: string) {
-  await confirmAndApplyImport(parsePortableConfigurationImport(content))
-}
-
-async function handleImport() {
-  if (importing.value || exporting.value) return
-  if (!isTauriEnvironment()) {
-    browserFileInput.value?.click()
-    return
-  }
-  importing.value = true
-  try {
-    const filePath = await open({
-      filters: [{ name: '模具系统配置文件', extensions: ['json'] }],
-      multiple: false,
-      title: '选择统一配置文件',
-    })
-    if (!filePath) return
-    const bytes = await readFile(filePath as string)
-    await importFromText(new TextDecoder().decode(bytes))
-  } catch (error) {
-    if (!isUserCancellation(error)) showDetailedError('导入统一配置', error, '请确认选择的是由本系统导出的 JSON 配置文件。')
-  } finally {
-    importing.value = false
-  }
-}
-
-async function handleBrowserFileSelected(event: Event) {
-  if (importing.value || exporting.value) return
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  importing.value = true
-  try {
-    await importFromText(await file.text())
-  } catch (error) {
-    if (!isUserCancellation(error)) showDetailedError('导入统一配置', error, '请确认选择的是由本系统导出的 JSON 配置文件。')
-  } finally {
-    importing.value = false
   }
 }
 

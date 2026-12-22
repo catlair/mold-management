@@ -234,8 +234,10 @@ export const dataApi = {
     invoke<ExcelSheetInfo[]>('list_excel_sheets', { sourcePath }),
   importExcelSheets: (sourcePath: string, selections: ExcelSheetSelection[]) =>
     invoke<{ success: boolean; stats: Record<string, number> }>('import_excel_sheets', { sourcePath, selections }),
-  exportPackage: (destinationPath: string) => invoke<{ success: boolean; filePath: string }>('export_data_package', { destinationPath }),
-  importPackage: (sourcePath: string) => invoke<{ success: boolean; stats: Record<string, number>; attachmentCount: number }>('import_data_package', { sourcePath }),
+  exportPackage: (destinationPath: string, configurationJson?: string) =>
+    invoke<{ success: boolean; filePath: string }>('export_data_package', { destinationPath, configurationJson }),
+  importPackage: (sourcePath: string) =>
+    invoke<{ success: boolean; stats: Record<string, number>; attachmentCount: number; configuration?: string | null }>('import_data_package', { sourcePath }),
 }
 
 // 配置 API（数据文件路径）
@@ -275,6 +277,14 @@ export const dieMachineTypeApi = {
 export const punchSpecApi = {
   get: () => invoke<string[]>('get_punch_specs'),
   set: (specs: string[]) => invoke<{ success: boolean; specs: string[] }>('set_punch_specs', { specs }),
+}
+
+// 包装箱标识产品模板：存本机 SQLite meta 表（随数据文件/备份/完整数据包迁移）。
+export const boxLabelPresetApi = {
+  /** 读取模板 JSON 字符串；null 表示该数据文件从未存过（首次使用，需初始化内置模板） */
+  get: () => invoke<string | null>('get_box_label_presets'),
+  /** 整表写回模板 JSON 字符串 */
+  save: (presetsJson: string) => invoke<{ success: boolean }>('set_box_label_presets', { presetsJson }),
 }
 
 // ========== 操作日志 ==========

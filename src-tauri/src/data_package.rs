@@ -11,6 +11,7 @@ use zip::{ZipArchive, ZipWriter};
 
 const PACKAGE_VERSION: u32 = 1;
 const MANIFEST_NAME: &str = "manifest.json";
+const CONFIGURATION_NAME: &str = "configuration.json";
 const WORKBOOK_NAME: &str = "mold-data.db";
 const ATTACHMENT_PREFIX: &str = "attachments/";
 const MAX_PACKAGE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -29,9 +30,9 @@ struct PackageManifest {
     attachments: String,
 }
 
-pub fn export_package(data_file_path: &str) -> Result<Vec<u8>, String> {
+pub fn export_package(data_file_path: &str, configuration: Option<&str>) -> Result<Vec<u8>, String> {
     let snapshot = crate::db::create_snapshot(data_file_path)?;
-    let result = export_package_from_snapshot(data_file_path, &snapshot);
+    let result = export_package_from_snapshot(data_file_path, &snapshot, configuration);
     let _ = fs::remove_file(&snapshot);
     result
 }
@@ -173,6 +174,7 @@ pub fn import_split_package(
 fn export_package_from_snapshot(
     data_file_path: &str,
     workbook_path: &Path,
+    configuration: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     excel::validate_workbook(workbook_path)?;
     let workbook_bytes = fs::metadata(workbook_path)
@@ -189,8 +191,15 @@ fn export_package_from_snapshot(
         collect_files(&attachment_root, &mut files)?;
         files.sort();
     }
-    if files.len() + 2 > MAX_PACKAGE_ENTRIES {
-        return Err(format!("完整数据包条目过多: {}", files.len() + 2));
+    let configuration_bytes = configuration.map(|text| text.as_bytes().to_vec());
+    if let Some(bytes) = &configuration_bytes {
+        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+            return Err("界面配置文件不能超过 1MB".to_string());
+        }
+    }
+    let extra_entries = 2 + usize::from(configuration_bytes.is_some());
+    if files.len() + extra_entries > MAX_PACKAGE_ENTRIES {
+        return Err(format!("完整数据包条目过多: {}", files.len() + extra_entries));
     }
     let mut total_bytes = workbook_bytes;
     for path in &files {
@@ -233,6 +242,15 @@ fn export_package_from_snapshot(
                 .map_err(|e| format!("序列化数据包清单失败: {}", e))?,
         )
         .map_err(|e| format!("写入数据包清单失败: {}", e))?;
+
+    if let Some(bytes) = &configuration_bytes {
+        archive
+            .start_file(CONFIGURATION_NAME, options)
+            .map_err(|e| format!("创建数据包界面配置项失败: {}", e))?;
+        archive
+            .write_all(bytes)
+            .map_err(|e| format!("写入数据包界面配置失败: {}", e))?;
+    }
 
     archive
         .start_file(WORKBOOK_NAME, options)
@@ -343,10 +361,23 @@ pub fn import_package(data_file_path: &str, data: &[u8]) -> Result<serde_json::V
             }
         }
 
+        let configuration = {
+            let config_path = staging.join(CONFIGURATION_NAME);
+            if config_path.is_file() {
+                Some(
+                    fs::read_to_string(&config_path)
+                        .map_err(|e| format!("读取数据包界面配置失败: {}", e))?,
+                )
+            } else {
+                None
+            }
+        };
+
         Ok(serde_json::json!({
             "success": true,
             "stats": stats,
             "attachmentCount": attachment_count,
+            "configuration": configuration,
         }))
     })();
     let _ = fs::remove_dir_all(&staging);
@@ -378,6 +409,7 @@ fn extract_package(data: &[u8], target: &Path) -> Result<(), String> {
         }
         let relative = safe_relative_path(entry.name())?;
         let allowed = relative == Path::new(MANIFEST_NAME)
+            || relative == Path::new(CONFIGURATION_NAME)
             || relative == Path::new(WORKBOOK_NAME)
             || relative.starts_with("attachments");
         if !allowed {
@@ -559,7 +591,7 @@ mod tests {
         fs::write(attachment_dir.join("test.png"), b"attachment-data").unwrap();
         fs::write(source_dir.join("attachments").join("index.json"), b"[]").unwrap();
 
-        let package = export_package(source_excel.to_str().unwrap()).unwrap();
+        let package = export_package(source_excel.to_str().unwrap(), None).unwrap();
         let result = import_package(target_excel.to_str().unwrap(), &package).unwrap();
         assert_eq!(result["attachmentCount"], 0);
         assert_eq!(
@@ -573,6 +605,24 @@ mod tests {
             b"attachment-data"
         );
         excel::validate_workbook(&target_excel).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn package_round_trip_preserves_configuration() {
+        let root = std::env::temp_dir().join(format!("mold-package-cfg-test-{}", Uuid::new_v4()));
+        let source_dir = root.join("source");
+        let target_dir = root.join("target");
+        fs::create_dir_all(&source_dir).unwrap();
+        fs::create_dir_all(&target_dir).unwrap();
+        let source_excel = source_dir.join(WORKBOOK_NAME);
+        let target_excel = target_dir.join(WORKBOOK_NAME);
+        create_test_database(&source_excel);
+        create_test_database(&target_excel);
+        let cfg = r#"{"kind":"mold-management-portable-configuration","version":1,"configurations":{}}"#;
+        let package = export_package(source_excel.to_str().unwrap(), Some(cfg)).unwrap();
+        let result = import_package(target_excel.to_str().unwrap(), &package).unwrap();
+        assert_eq!(result["configuration"], cfg);
         fs::remove_dir_all(root).unwrap();
     }
 

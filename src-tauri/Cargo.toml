@@ -1,6 +1,6 @@
 [package]
 name = "mold-management"
-version = "0.2.45"
+version = "0.2.46"
 description = "螺丝生产工厂模具出入库管理系统"
 authors = ["you"]
 edition = "2021"
@@ -13,7 +13,7 @@ crate-type = ["lib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["image-png"] }
+tauri = { version = "2", features = ["image-png", "webview-data-url"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 # 核心计算库（Excel 导出逻辑单一真源，与 Web WASM 共用）。

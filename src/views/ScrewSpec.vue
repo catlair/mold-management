@@ -78,9 +78,6 @@
           </template>
         </ConfigurableTable>
       </DataTable>
-      <div v-if="!loading && tableData.length === 0" class="empty-state">
-        <t-empty description="暂无数据" />
-      </div>
     </t-card>
 
 

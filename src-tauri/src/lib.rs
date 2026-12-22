@@ -29,6 +29,38 @@ fn set_window_theme_icon(window: tauri::WebviewWindow, dark: bool) -> Result<(),
         .map_err(|e| format!("设置窗口图标失败: {}", e))
 }
 
+/// 打印当前 webview 内容（macOS WKWebView 不支持 window.print()，走原生 NSPrintOperation）。
+#[tauri::command]
+fn print_current_webview(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .print()
+        .map_err(|e| format!("打开打印对话框失败: {}", e))
+}
+
+/// 用独立窗口加载打印 HTML 并调起原生打印（macOS 下 BoxLabel 等隐藏 iframe 打印用）。
+#[tauri::command]
+fn print_html_window(app: tauri::AppHandle, html: String) -> Result<(), String> {
+    use base64::Engine;
+    let label = format!("print-{}", uuid::Uuid::new_v4().simple());
+    let b64 = base64::engine::general_purpose::STANDARD.encode(html.as_bytes());
+    let url: tauri::Url = format!("data:text/html;charset=utf-8;base64,{}", b64)
+        .parse()
+        .map_err(|e| format!("构造打印页面失败: {}", e))?;
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(url))
+        .title("打印预览")
+        .inner_size(900.0, 700.0)
+        .on_page_load(|window, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                if let Err(error) = window.print() {
+                    eprintln!("打开打印对话框失败: {}", error);
+                }
+            }
+        })
+        .build()
+        .map_err(|e| format!("创建打印窗口失败: {}", e))?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let config_path = app_config::get_config_path();
@@ -129,6 +161,8 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             set_window_theme_icon,
+            print_current_webview,
+            print_html_window,
             records::get_all_records,
             records::get_record,
             records::add_record,
@@ -162,6 +196,8 @@ pub fn run() {
             records::set_die_machine_types,
             records::get_punch_specs,
             records::set_punch_specs,
+            records::get_box_label_presets,
+            records::set_box_label_presets,
             records::list_screw_attachments,
             records::get_screw_attachment_counts,
             records::import_screw_attachment,

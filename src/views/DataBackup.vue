@@ -20,40 +20,7 @@
           </t-button>
         </div>
         <div class="action-desc">
-          <p>完整数据包包含数据库、全部附件和版本清单，适合换电脑、完整迁移和离线归档。</p>
-        </div>
-      </div>
-      <div class="action-group secondary-action-group">
-        <div class="action-group-title">Excel 导出（按业务分组，每组一个文件）</div>
-        <div class="action-buttons">
-          <t-button
-            v-for="group in exportGroups"
-            :key="group.id"
-            size="small"
-            theme="primary"
-            variant="outline"
-            class="export-group-button"
-            :loading="exportingGroup === group.id"
-            @click="handleExportGroup(group.id)"
-          >
-            <t-icon name="download" />
-            {{ group.label }}
-          </t-button>
-        </div>
-        <div class="action-desc">
-          <p>每组生成一个独立 Excel（如“冲头.xlsx”包含冲头信息、入库、领用、关联与库存汇总），不再把所有表放进一个文件。</p>
-        </div>
-      </div>
-      <div class="action-group secondary-action-group">
-        <div class="action-group-title">Excel 导入（可勾选要导入的工作表）</div>
-        <div class="action-buttons">
-          <t-button theme="warning" variant="outline" @click="handleImport" :loading="importing">
-            <t-icon name="upload" />
-            选择 Excel 并导入
-          </t-button>
-        </div>
-        <div class="action-desc">
-          <p>导入前先列出 Excel 中的业务表，勾选后整表替换对应数据；导入前自动创建联合备份。</p>
+          <p>完整数据包包含数据库、全部附件、界面配置（主题/表格配置/业务选项等）和版本清单，适合换电脑、完整迁移和离线归档。</p>
         </div>
       </div>
     </t-card>
@@ -182,24 +149,6 @@
       </div>
     </t-card>
 
-    <t-dialog attach="body" v-model:visible="importDialogVisible" :header="'选择要导入的工作表'" width="min(92vw, 520px)" :close-on-overlay-click="false">
-      <div class="import-sheet-tip">该 Excel 中包含以下业务表，勾选后将整表替换对应数据（库存汇总为系统计算表，默认不导入）：</div>
-      <t-checkbox-group v-model:value="selectedSheets" class="import-sheet-group">
-        <t-checkbox v-for="sheet in availableSheets" :key="sheet.name" :value="sheet" class="import-sheet-item">
-          <span class="import-sheet-name">
-            {{ sheet.matchedByHeader ? `${sheet.name}（识别为${sheet.table}）` : sheet.table }}
-          </span>
-          <span class="import-sheet-meta">
-            {{ sheet.rowCount }} 行
-            <t-tag v-if="sheet.systemCalculated" size="small" theme="info" class="import-sheet-tag">系统计算表</t-tag>
-          </span>
-        </t-checkbox>
-      </t-checkbox-group>
-      <template #footer>
-        <t-button @click="importDialogVisible = false">取消</t-button>
-        <t-button theme="primary" :loading="importing" @click="confirmImport">确定导入</t-button>
-      </template>
-    </t-dialog>
   </div>
 </template>
 
@@ -213,15 +162,14 @@ import {
   settingsApi,
   backupApi,
   allowDeleteApi,
-  EXPORT_GROUPS,
-  type ExcelSheetInfo,
-  type ExcelSheetSelection,
 } from '../api'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
+import {
+  applyPortableConfigurationImport,
+  createPortableConfigurationExport,
+  parsePortableConfigurationImport,
+} from '../config/portableConfigurationRegistry'
 
-const exportGroups = EXPORT_GROUPS
-const exportingGroup = ref('')
-const importing = ref(false)
 const packageExporting = ref(false)
 const packageImporting = ref(false)
 const backingUp = ref(false)
@@ -229,10 +177,6 @@ const dataPath = ref('')
 const backupCount = ref(10)
 const backupConfig = ref<any>({})
 const backups = ref<any[]>([])
-const importDialogVisible = ref(false)
-const importSourcePath = ref('')
-const availableSheets = ref<ExcelSheetInfo[]>([])
-const selectedSheets = ref<ExcelSheetSelection[]>([])
 
 onMounted(async () => {
   try {
@@ -389,7 +333,9 @@ async function handleExportPackage() {
       filters: [{ name: '模具完整数据包', extensions: ['moldpkg'] }]
     })
     if (!filePath) return
-    const exportResult = await dataApi.exportPackage(filePath)
+    // 界面配置（主题/表格配置/业务选项/删除权限/备份份数）一并写入完整数据包
+    const configurationJson = JSON.stringify(await createPortableConfigurationExport())
+    const exportResult = await dataApi.exportPackage(filePath, configurationJson)
     if (!exportResult?.success) {
       throw new Error('导出失败：数据包导出未成功')
     }
@@ -420,11 +366,21 @@ async function handleImportPackage() {
     if (!result?.success) {
       throw new Error('导入失败：数据包导入未成功')
     }
+    let configNote = ''
+    if (result.configuration) {
+      try {
+        const plan = parsePortableConfigurationImport(result.configuration)
+        await applyPortableConfigurationImport(plan)
+        configNote = '\n界面配置：已导入'
+      } catch (configError) {
+        MessagePlugin.warning('数据已导入，但界面配置导入失败：' + (configError instanceof Error ? configError.message : String(configError)))
+      }
+    }
     const statsText = Object.entries(result.stats)
       .map(([name, count]) => `${name}: ${count} 条`)
       .join('\n')
     await alertDialog({
-      body: `完整数据包导入成功！\n附件：${result.attachmentCount} 个\n\n${statsText}`,
+      body: `完整数据包导入成功！\n附件：${result.attachmentCount} 个${configNote}\n\n${statsText}`,
       header: '导入结果',
       theme: 'success',
     })
@@ -433,74 +389,6 @@ async function handleImportPackage() {
     if (!isUserCancellation(error)) showDetailedError('导入完整数据包', error)
   } finally {
     packageImporting.value = false
-  }
-}
-
-async function handleExportGroup(groupId: string) {
-  exportingGroup.value = groupId
-  try {
-    const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
-    const filePath = await save({
-      defaultPath: `${groupId}-${timestamp}.xlsx`,
-      filters: [{ name: 'Excel 文件', extensions: ['xlsx'] }]
-    })
-    if (!filePath) return
-    await dataApi.exportGroup(groupId, filePath)
-    MessagePlugin.success(`「${groupId}」导出成功`)
-  } catch (error) {
-    if (!isUserCancellation(error)) showDetailedError(`导出「${groupId}」`, error)
-  } finally {
-    exportingGroup.value = ''
-  }
-}
-
-async function handleImport() {
-  importing.value = true
-  try {
-    const filePath = await open({
-      filters: [{ name: 'Excel 文件', extensions: ['xlsx'] }],
-      multiple: false,
-      title: '选择 Excel 文件'
-    })
-    if (!filePath) return
-
-    const result = await dataApi.listExcelSheets(filePath as string)
-    availableSheets.value = result
-    selectedSheets.value = []
-    importSourcePath.value = filePath as string
-    importDialogVisible.value = true
-  } catch (error) {
-    if (!isUserCancellation(error)) showDetailedError('读取 Excel 工作表', error)
-  } finally {
-    importing.value = false
-  }
-}
-
-async function confirmImport() {
-  if (selectedSheets.value.length === 0) {
-    MessagePlugin.warning('请至少勾选一个工作表')
-    return
-  }
-  importing.value = true
-  importDialogVisible.value = false
-  try {
-    const names = selectedSheets.value.map(selection => selection.table).join('、')
-    await confirmDialog({
-      body: `将导入 ${selectedSheets.value.length} 个工作表：${names}\n（导入前自动创建联合备份），确定继续？`,
-      header: '确认导入',
-      confirmText: '确定导入',
-      cancelText: '取消',
-    })
-    const result = await dataApi.importExcelSheets(importSourcePath.value, selectedSheets.value)
-    const statsText = Object.entries(result.stats)
-      .map(([name, count]) => `${name}: ${count} 条`)
-      .join('\n')
-    await alertDialog({ body: `导入成功！\n\n${statsText}`, header: '导入结果', theme: 'success' })
-    window.location.reload()
-  } catch (error) {
-    if (!isUserCancellation(error)) showDetailedError('导入 Excel 工作表', error)
-  } finally {
-    importing.value = false
   }
 }
 

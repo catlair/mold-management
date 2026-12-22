@@ -11,6 +11,7 @@ import html2canvas from 'html2canvas'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
+import { invoke } from '@tauri-apps/api/core'
 import { isTauriEnvironment } from '../api'
 import { isUserCancellation } from '../utils/errorFeedback'
 import { usePrintSettings } from './usePrintSettings'
@@ -506,7 +507,16 @@ export function usePrint() {
     }
     void prepareState(pageKey, data, columns, opts).then(() => {
       applyPageSize(getPageSettings(pageKey).portrait)
-      requestAnimationFrame(() => window.print())
+      requestAnimationFrame(() => {
+        // macOS WKWebView 不支持 window.print()：改走 Tauri 原生打印（NSPrintOperation）
+        if (/Mac/i.test(navigator.platform || navigator.userAgent)) {
+          invoke('print_current_webview').catch(error => {
+            MessagePlugin.error('打印失败：' + (error instanceof Error ? error.message : String(error)))
+          })
+          return
+        }
+        window.print()
+      })
     })
   }
 

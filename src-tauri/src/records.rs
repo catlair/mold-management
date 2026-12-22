@@ -507,3 +507,37 @@ pub(crate) fn set_punch_specs(state: State<AppState>, specs: Vec<String>) -> Res
     }
     Ok(json!({ "success": true, "specs": normalized }))
 }
+
+// ========== 包装箱标识产品模板（存 SQLite meta 表，随数据文件/备份/数据包一起迁移） ==========
+
+const BOX_LABEL_PRESETS_META_KEY: &str = "box_label_presets";
+
+/// 读取产品模板 JSON（SQLite meta 表）。键不存在返回 null（前端首次使用会用内置模板初始化并落库）。
+#[tauri::command]
+pub(crate) async fn get_box_label_presets(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_get(&conn, BOX_LABEL_PRESETS_META_KEY)
+    })
+    .await
+    .map_err(|e| format!("读取包装箱模板失败: {}", e))?
+}
+
+/// 整表保存产品模板 JSON 到 SQLite meta 表。
+#[tauri::command]
+pub(crate) async fn set_box_label_presets(
+    state: State<'_, AppState>,
+    presets_json: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_set(&conn, BOX_LABEL_PRESETS_META_KEY, &presets_json)?;
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .map_err(|e| format!("保存包装箱模板失败: {}", e))?
+}

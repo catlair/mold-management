@@ -37,6 +37,7 @@
         </div>
       </div>
 
+      <div v-if="rows.length === 0" class="rows-empty">暂无标签，点击「新增标签」或「从模板新增」</div>
       <div v-for="(row, rIndex) in rows" :key="rIndex" class="label-card">
         <div class="card-head">
           <span class="card-index">标签 {{ rIndex + 1 }}</span>
@@ -49,7 +50,7 @@
               <template #icon><t-icon name="save" /></template>
               存为模板
             </t-button>
-            <t-button @click="removeRow(rIndex)" theme="danger" variant="outline" size="small" :disabled="rows.length <= 1">
+            <t-button @click="removeRow(rIndex)" theme="danger" variant="outline" size="small">
               <template #icon><t-icon name="delete" /></template>
               删除
             </t-button>
@@ -121,7 +122,7 @@
       width="min(92vw, 560px)"
     >
       <div class="preset-dialog-body">
-        <div class="preset-hint">模板仅保存在本机，不上传云端。</div>
+        <div class="preset-hint">模板保存在本机数据库（随数据文件、备份与完整数据包一起迁移）。</div>
         <t-input
           v-model="presetKeyword"
           placeholder="输入产品名称 / 品号 / 规格关键字搜索"
@@ -175,13 +176,12 @@
         <div v-for="(page, pageIndex) in printGroups" :key="pageIndex" class="preview-page">
           <template v-for="row in 5" :key="row">
             <div v-if="slotIndex(row * 2 - 2)! < page.length" class="preview-label">
-              <img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 2)!]!)" alt="二维码" />
               <table>
                 <tbody>
                 <tr>
                   <td class="p-a">名称及规格</td>
                   <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.name_spec }}</td>
-                  <td class="p-qr" rowspan="5"></td>
+                  <td class="p-qr" rowspan="5"><img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 2)!]!)" alt="二维码" /></td>
                 </tr>
                 <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.repo_no }}</td></tr>
                 <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.batch_no }}</td></tr>
@@ -194,13 +194,12 @@
             </div>
             <div v-else class="preview-label empty"></div>
             <div v-if="slotIndex(row * 2 - 1)! < page.length" class="preview-label">
-              <img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 1)!]!)" alt="二维码" />
               <table>
                 <tbody>
                 <tr>
                   <td class="p-a">名称及规格</td>
                   <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.name_spec }}</td>
-                  <td class="p-qr" rowspan="5"></td>
+                  <td class="p-qr" rowspan="5"><img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 1)!]!)" alt="二维码" /></td>
                 </tr>
                 <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.repo_no }}</td></tr>
                 <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.batch_no }}</td></tr>
@@ -220,30 +219,69 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
+import { invoke } from '@tauri-apps/api/core'
 import QRCode from 'qrcode'
 import presetsData from './box_label_presets.json'
 import { confirmDialog } from '../utils/dialog'
 import {
-  loadPresets as loadStoredPresets,
+  normalizePreset,
+  PRESET_STORAGE_KEY,
   removePreset,
-  savePresets as persistPresets,
+  SOURCE_BUILTIN,
   SOURCE_LOCAL,
   upsertPreset,
   type BoxLabelPreset,
 } from '../utils/boxLabelPresetStore'
+import { boxLabelPresetApi } from '../api'
 
 type Preset = BoxLabelPreset
 
-// 产品模板：**只存本机**（localStorage），不上云。
-// 首次使用用内置 JSON 初始化并落盘；之后本机存储为唯一依据（删空就不会再冒出来）。
-// 云端的 box_label_preset 表与 Rust 命令保留未删（历史数据还在那边），但前端不再调用。
-const presets = ref<Preset[]>(loadStoredPresets(localStorage, presetsData as unknown[]))
+// 产品模板：存本机 SQLite（meta 表 box_label_presets），随数据文件 / 备份 / 完整数据包一起走。
+// 首次使用（该数据文件从未存过模板）用出厂内置模板初始化并落库；
+// 之后 SQLite 为唯一依据（用户把模板删空后不会复活内置模板）。
+const presets = ref<Preset[]>([])
 
-// 重新从本机存储读取（保存/删除后走内存更新，一般无需调用；留作外部改动后的同步入口）
-function reloadPresets() {
-  presets.value = loadStoredPresets(localStorage, presetsData as unknown[])
+function parsePresetsJson(raw: string): Preset[] {
+  try {
+    const data = JSON.parse(raw)
+    if (!Array.isArray(data)) return []
+    return data.map((d) => normalizePreset(d)).filter((p): p is Preset => !!p)
+  } catch {
+    return []
+  }
+}
+
+// 从 SQLite 加载模板；首次使用初始化内置模板（优先迁移旧 localStorage 里的本机模板）。
+async function loadPresets() {
+  try {
+    const raw = await boxLabelPresetApi.get()
+    if (raw === null) {
+      let legacyRaw: string | null = null
+      try {
+        legacyRaw = localStorage.getItem(PRESET_STORAGE_KEY)
+      } catch {
+        legacyRaw = null
+      }
+      const init: Preset[] = legacyRaw !== null
+        ? parsePresetsJson(legacyRaw)
+        : (presetsData as unknown[]).map((s) => normalizePreset(s, SOURCE_BUILTIN)).filter((p): p is Preset => !!p)
+      // 落库：即使是空数组也写入，标记「已初始化」（用户删空后不再复活内置模板）
+      await boxLabelPresetApi.save(JSON.stringify(init))
+      presets.value = init
+    } else {
+      presets.value = parsePresetsJson(raw)
+    }
+  } catch (e) {
+    MessagePlugin.error('读取产品模板失败：' + (e instanceof Error ? e.message : String(e)))
+    presets.value = []
+  }
+}
+
+// 重新从 SQLite 读取（外部改动后的同步入口）
+async function reloadPresets() {
+  await loadPresets()
 }
 
 function parseQty(v: string): number {
@@ -348,7 +386,8 @@ function blankRow(): BoxLabelRow {
 }
 
 function buildInitialRows(): BoxLabelRow[] {
-  if (!persisted?.rows || persisted.rows.length === 0) return [blankRow()]
+  if (!persisted?.rows) return [blankRow()]
+  if (persisted.rows.length === 0) return []
   // 历史持久化数据里若「包装数量」与「包数 × 单包数量」不符，按构成校正
   // （原手填总数会让标签总数与实物装箱对不上，正是标签总数对不上的根因）
   let fixed = 0
@@ -367,7 +406,13 @@ function buildInitialRows(): BoxLabelRow[] {
   return list
 }
 
-const rows = reactive<BoxLabelRow[]>(buildInitialRows())
+const rows = reactive<BoxLabelRow[]>([])
+let rowsInitialized = false
+function initRows() {
+  if (rowsInitialized) return
+  rowsInitialized = true
+  rows.splice(0, rows.length, ...buildInitialRows())
+}
 
 // 包装数量联动：改「包数」或「单包数量」→ 包装数量随之重算。
 // 仅当改动前该行仍与构成一致（即未经人工改写）才覆盖；人工改写过的行保留原值，
@@ -392,10 +437,7 @@ function addRow() {
   rows.push(blankRow())
 }
 function removeRow(index: number) {
-  if (rows.length <= 1) {
-    MessagePlugin.warning('至少保留一行')
-    return
-  }
+  // 允许删除最后一行（删空后显示空状态提示，新增/从模板新增可恢复）
   rows.splice(index, 1)
 }
 function resetForm() {
@@ -458,7 +500,7 @@ function confirmPreset(presetIndex: number) {
 
 // 保存当前标签卡为本机模板（按品号 upsert：已有该品号则覆盖，否则新增）
 const savingPreset = ref(false)
-function saveRowAsPreset(row: BoxLabelRow) {
+async function saveRowAsPreset(row: BoxLabelRow) {
   if (!row.repo_no) {
     MessagePlugin.warning('品号为空，无法保存模板')
     return
@@ -480,24 +522,26 @@ function saveRowAsPreset(row: BoxLabelRow) {
       savedAt: new Date().toISOString(),
     }
     const next = upsertPreset(presets.value, preset)
-    if (!persistPresets(localStorage, next)) {
-      // 写盘失败（隐私模式 / 配额满）必须让用户知道，否则界面看着成功、刷新就没了
-      MessagePlugin.error('保存模板失败：本机存储写入被拒绝（可能是浏览器隐私模式或存储空间已满）')
+    try {
+      await boxLabelPresetApi.save(JSON.stringify(next))
+    } catch (e) {
+      // 写库失败必须让用户知道，否则界面看着成功、刷新就没了
+      MessagePlugin.error('保存模板失败：' + (e instanceof Error ? e.message : String(e)))
       return
     }
     presets.value = next
-    MessagePlugin.success(`已保存模板（仅本机）：${row.repo_no}`)
+    MessagePlugin.success(`已保存模板：${row.repo_no}`)
   } finally {
     savingPreset.value = false
   }
 }
 
-// 删除本机模板。删除只影响当前这台机器 / 这个浏览器。
+// 删除模板（存本机 SQLite）。
 async function deletePreset(preset: Preset) {
   try {
     await confirmDialog({
       header: '删除模板',
-      body: `确定删除「${preset.name_spec || preset.repo_no}」？模板只保存在本机，删除后无法恢复（其它机器不受影响）。`,
+      body: `确定删除「${preset.name_spec || preset.repo_no}」？删除后无法恢复。`,
       theme: 'warning',
       confirmText: '删除',
     })
@@ -507,11 +551,13 @@ async function deletePreset(preset: Preset) {
   const next = removePreset(presets.value, preset.repo_no)
   if (next.length === presets.value.length) {
     MessagePlugin.warning('该模板已不存在，列表已刷新')
-    reloadPresets()
+    await reloadPresets()
     return
   }
-  if (!persistPresets(localStorage, next)) {
-    MessagePlugin.error('删除失败：本机存储写入被拒绝，模板未被删除')
+  try {
+    await boxLabelPresetApi.save(JSON.stringify(next))
+  } catch (e) {
+    MessagePlugin.error('删除失败：' + (e instanceof Error ? e.message : String(e)))
     return
   }
   presets.value = next
@@ -583,6 +629,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 watch(
   () => rows.map(r => qrContent(r)),
   () => {
+    if (!rowsInitialized) return
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
       try {
@@ -604,6 +651,11 @@ watch(
   },
   { immediate: true }
 )
+
+onMounted(async () => {
+  await loadPresets()
+  initRows()
+})
 
 const printGroups = computed(() => {
   // 按每行 qty 数量展开
@@ -644,6 +696,13 @@ async function handlePrint() {
     await Promise.all(rows.map(row => generateQr(row)))
     await new Promise(resolve => setTimeout(resolve, 100))
 
+    const html = buildPrintHtml()
+    // macOS WKWebView 不支持 window.print() / iframe.print()：改走 Rust 原生 NSPrintOperation 打印。
+    if (/Mac/i.test(navigator.platform || navigator.userAgent)) {
+      await invoke('print_html_window', { html })
+      return
+    }
+
     const iframe = document.createElement('iframe')
     iframe.style.position = 'fixed'
     iframe.style.right = '0'
@@ -653,7 +712,7 @@ async function handlePrint() {
     iframe.style.border = '0'
     document.body.appendChild(iframe)
     const doc = iframe.contentWindow!.document
-    doc.write(buildPrintHtml())
+    doc.write(html)
     doc.close()
     iframe.contentWindow!.focus()
     await new Promise(resolve => setTimeout(resolve, 300))
@@ -693,13 +752,16 @@ function buildPrintHtml(): string {
       border: 0.5pt solid #999;
       background: #fff;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
     .label.empty {
       border: none;
       background: transparent;
     }
     .label table {
-      width: 100%; height: 100%;
+      width: 100%;
+      flex: 1 1 auto;
       border-collapse: collapse; table-layout: fixed;
     }
     .label td {
@@ -712,16 +774,20 @@ function buildPrintHtml(): string {
     }
     .label td.a { width: 22%; font-size: 9pt; white-space: nowrap; text-align: left; }
     .label td.bc { text-align: center; }
-    .label td.qr-cell { width: 45%; padding: 0.6mm; vertical-align: middle; text-align: center; position: relative; }
+    .label td.qr-cell { width: 35%; padding: 0.6mm; vertical-align: middle; text-align: center; position: relative; }
     .label td.pack { text-align: center; font-size: 10.5pt; }
     .label td.company { text-align: center; font-size: 10pt; height: 6.5mm; white-space: nowrap; }
     .label td.name-val { font-size: 9pt; text-align: center; word-break: break-all; }
-    /* qr-img 是 .label 的绝对定位子元素：覆盖 qr-cell 区域（右 45% 宽 × 前 5/7 高），与原版一致 */
+    /* qr-img 放在 qr-cell 内：随单元格垂直居中（vertical-align: middle + text-align: center），
+       8px 内边距让二维码比满格略小、四周留白，object-fit: contain 保持等比 */
     .label .qr-img {
       position: absolute;
-      top: 0.4mm; right: 0.4mm;
-      width: calc(45% - 0.8mm);
-      height: calc(5 / 7 * 100% - 0.8mm);
+      inset: 0;
+      margin: auto;
+      width: calc(100% - 2px);
+      height: calc(100% - 2px);
+      padding: 8px;
+      box-sizing: border-box;
       object-fit: contain;
     }
   `
@@ -747,13 +813,12 @@ function buildPrintHtml(): string {
         if (r) {
           cells.push(`
           <div class="label">
-            <img class="qr-img" src="${qr}" alt="" />
             <table>
               <tbody>
               <tr>
                 <td class="a">名称及规格</td>
                 <td class="bc name-val" colspan="2">${escapeHtml(r.name_spec)}</td>
-                <td class="qr-cell" rowspan="5"></td>
+                <td class="qr-cell" rowspan="5"><img class="qr-img" src="${qr}" alt="" /></td>
               </tr>
               <tr><td class="a">品　号</td><td class="bc" colspan="2">${escapeHtml(r.repo_no)}</td></tr>
               <tr><td class="a">生产批号</td><td class="bc" colspan="2">${escapeHtml(r.batch_no)}</td></tr>
@@ -798,6 +863,7 @@ function buildPrintHtml(): string {
 .toolbar-actions { display: flex; gap: 8px; }
 .editor-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 14px; }
+.rows-empty { padding: 24px; text-align: center; color: var(--text-muted); border: 1px dashed var(--border); border-radius: 10px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .card-actions { display: flex; gap: 8px; }
 .card-index { font-size: 13px; font-weight: 600; color: var(--text-primary); }
@@ -827,25 +893,28 @@ function buildPrintHtml(): string {
 .preview-page {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: repeat(5, 1fr);
+  grid-auto-rows: auto;
   gap: 12px 16px;
   padding: 0 8px;
-  min-height: 900px;
 }
 
-.preview-label { position: relative; border: 1px solid #a6a6a6; border-radius: 2px; background: #fff; color: #000; overflow: hidden; }
+/* 预览标签保持与打印一致的 97:53 比例，避免窗口宽度变化时二维码列忽宽忽窄 */
+.preview-label { position: relative; aspect-ratio: 97 / 53; border: 1px solid #a6a6a6; border-radius: 2px; background: #fff; color: #000; overflow: hidden; display: flex; flex-direction: column; }
 .preview-label.empty { border-color: transparent; }
-.preview-label table { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; }
+.preview-label table { width: 100%; flex: 1 1 auto; border-collapse: collapse; table-layout: fixed; }
 .preview-label td { border: 1px solid #a6a6a6; padding: 2px 4px; vertical-align: middle; font-size: 10px; height: 23px; }
 .preview-label .p-a { width: 22%; text-align: left; white-space: nowrap; font-size: 10px; }
 .preview-label .p-bc { text-align: center; word-break: break-all; }
 .preview-label .p-name { font-size: 9px; }
-.preview-label .p-qr { width: 45%; padding: 1px; vertical-align: middle; text-align: center; height: auto; position: relative; }
+.preview-label .p-qr { width: 35%; padding: 1px; vertical-align: middle; text-align: center; height: auto; position: relative; }
 .preview-label .p-qr-img {
   position: absolute;
-  top: 0.5px; right: 0.5px;
-  width: calc(45% - 1px);
-  height: calc(5 / 7 * 100% - 1px);
+  inset: 0;
+  margin: auto;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  padding: 8px;
+  box-sizing: border-box;
   object-fit: contain;
 }
 .preview-label .p-pack { text-align: center; font-size: 10px; }

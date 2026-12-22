@@ -84,7 +84,11 @@ pub(crate) fn import_excel_sheets(
 
 
 #[tauri::command]
-pub(crate) fn export_data_package(state: State<AppState>, destination_path: String) -> Result<Value, String> {
+pub(crate) fn export_data_package(
+    state: State<AppState>,
+    destination_path: String,
+    configuration_json: Option<String>,
+) -> Result<Value, String> {
     let destination = Path::new(&destination_path);
     if !destination
         .extension()
@@ -94,7 +98,7 @@ pub(crate) fn export_data_package(state: State<AppState>, destination_path: Stri
         return Err("完整数据包文件必须使用 .moldpkg 扩展名".to_string());
     }
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
-    let bytes = data_package::export_package(&path)?;
+    let bytes = data_package::export_package(&path, configuration_json.as_deref())?;
     storage::atomic_write(destination, &bytes)
         .map_err(|e| format!("写出完整数据包失败「{}」: {}", destination.display(), e))?;
     Ok(json!({ "success": true, "filePath": destination_path }))
