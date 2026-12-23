@@ -26,17 +26,185 @@
       <div class="editor-toolbar">
         <span class="editor-title">标签数据</span>
         <div class="toolbar-actions">
-          <t-button @click="openPresetDialog(-1)" theme="success" variant="outline" size="small">
-            <template #icon><t-icon name="folder-open" /></template>
-            从模板新增
-          </t-button>
-          <t-button @click="addRow" theme="primary" variant="outline" size="small">
-            <template #icon><t-icon name="add" /></template>
-            新增标签
-          </t-button>
+          <t-radio-group v-model="editorMode" variant="default-filled" size="small" @change="onEditorModeChange">
+            <t-radio-button value="guided">引导填写</t-radio-button>
+            <t-radio-button value="full">完整编辑</t-radio-button>
+          </t-radio-group>
+          <template v-if="editorMode === 'full'">
+            <t-button @click="openPresetDialog(-1)" theme="success" variant="outline" size="small">
+              <template #icon><t-icon name="folder-open" /></template>
+              从模板新增
+            </t-button>
+            <t-button @click="addRow" theme="primary" variant="outline" size="small">
+              <template #icon><t-icon name="add" /></template>
+              新增标签
+            </t-button>
+          </template>
         </div>
       </div>
 
+      <!-- ===== 引导填写模式（默认）：选货 → 发货信息 → 批号与数量 → 预览打印 ===== -->
+      <div v-if="editorMode === 'guided'" class="guided-editor">
+        <div class="guided-steps" role="tablist">
+          <button
+            v-for="(s, i) in GUIDE_STEPS"
+            :key="s"
+            type="button"
+            class="guided-step-tab"
+            :class="{ active: guidedStep === i, done: guidedStep > i }"
+            @click="guidedStep = i"
+          >
+            <span class="guided-step-no">{{ i + 1 }}</span>
+            <span>{{ s }}</span>
+          </button>
+        </div>
+
+        <!-- 第 1 步：选货（可多选模板） -->
+        <div v-if="guidedStep === 0" class="guided-step-body">
+          <div class="guided-step-title">选择货物（可多选，来自本机产品模板）</div>
+          <t-input v-model="guidedKeyword" placeholder="搜索产品名称 / 品号 / QAD 编码" clearable class="guided-search">
+            <template #prefix-icon><t-icon name="search" /></template>
+          </t-input>
+          <div class="guided-preset-list">
+            <div
+              v-for="p in guidedFilteredPresets"
+              :key="p.repo_no"
+              class="guided-preset-item"
+              :class="{ selected: isPresetSelected(p) }"
+              @click="togglePresetSelection(p)"
+            >
+              <t-icon :name="isPresetSelected(p) ? 'check-circle-filled' : 'circle'" class="guided-check" />
+              <div class="guided-preset-main">
+                <div class="guided-preset-name">{{ p.name_spec }}</div>
+                <div class="preset-item-meta">
+                  <span class="tag">品号 {{ p.repo_no }}</span>
+                  <span v-if="p.qad_code" class="tag">QAD {{ p.qad_code }}</span>
+                  <span class="tag">{{ p.min_pack_qty || '-' }} × {{ p.inner_pack_qty || '-' }}</span>
+                </div>
+              </div>
+            </div>
+            <div v-if="guidedFilteredPresets.length === 0" class="preset-empty">未找到匹配的产品模板</div>
+          </div>
+          <div class="guided-actions">
+            <span class="guided-count">已选 {{ rows.length }} 款货物</span>
+            <t-button variant="outline" @click="guidedManualAdd">手动添加一行（完整编辑）</t-button>
+            <t-button theme="primary" :disabled="rows.length === 0" @click="guidedNext">下一步：发货信息</t-button>
+          </div>
+        </div>
+
+        <!-- 第 2 步：发货信息（送货时间默认本次共用） -->
+        <div v-else-if="guidedStep === 1" class="guided-step-body">
+          <div class="guided-step-title">本次发货信息</div>
+          <div v-if="!perRowDelivery" class="guided-field">
+            <label class="field-label">送货时间（本次所有货物共用）</label>
+            <t-date-picker v-model="sharedDeliveryDate" value-type="YYYY-MM-DD" size="large" class="date-input" @change="applySharedDeliveryDate" />
+          </div>
+          <t-checkbox v-model="perRowDelivery" @change="onPerRowDeliveryChange">各货物送货时间不同</t-checkbox>
+          <div v-if="perRowDelivery" class="guided-row-list">
+            <div v-for="(row, rIndex) in rows" :key="rIndex" class="guided-row-line">
+              <span class="guided-row-name">{{ row.name_spec || row.repo_no }}</span>
+              <t-date-picker v-model="row.delivery_date" value-type="YYYY-MM-DD" size="medium" />
+            </div>
+          </div>
+          <div v-else class="guided-row-list">
+            <div v-for="(row, rIndex) in rows" :key="rIndex" class="guided-row-line">
+              <span class="guided-row-name">{{ row.name_spec || row.repo_no }}</span>
+              <span class="guided-row-meta">品号 {{ row.repo_no }}</span>
+            </div>
+          </div>
+          <div class="guided-actions">
+            <t-button variant="outline" @click="guidedStep = 0">上一步</t-button>
+            <t-button theme="primary" @click="guidedNext">下一步：批号与数量</t-button>
+          </div>
+        </div>
+
+        <!-- 第 3 步：批号与数量（模板字段只读，包装字段可展开修改） -->
+        <div v-else-if="guidedStep === 2" class="guided-step-body">
+          <div class="guided-step-title">填写生产批号与打印数量</div>
+          <div class="guided-row-table">
+            <div v-for="(row, rIndex) in rows" :key="rIndex" class="guided-row-card">
+              <div class="guided-row-head">
+                <span class="guided-row-name">{{ row.name_spec || row.repo_no }}</span>
+                <span class="guided-row-meta">品号 {{ row.repo_no }}<template v-if="row.qad_code"> · QAD {{ row.qad_code }}</template></span>
+              </div>
+              <div class="guided-row-fields">
+                <div class="guided-field">
+                  <label class="field-label">生产批号</label>
+                  <t-input v-model="row.batch_no" placeholder="生产批号" size="large" @change="onBatchChange(row)" />
+                </div>
+                <div class="guided-field">
+                  <label class="field-label">打印数量</label>
+                  <t-input-number v-model="row.qty" :min="1" :max="999" size="large" :theme="'column'" class="num-input" />
+                </div>
+              </div>
+              <div class="guided-pack-summary">
+                <span>包装：{{ row.min_pack_qty }}PCS × {{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} = {{ row.pack_qty }}PCS</span>
+                <span class="guided-pack-edit" role="button" tabindex="0" @click="togglePackaging(rIndex)">
+                  {{ expandedPackaging[rIndex] ? '收起' : '修改' }}
+                </span>
+              </div>
+              <div v-if="expandedPackaging[rIndex]" class="guided-pack-edit-fields">
+                <div class="guided-field">
+                  <label class="field-label">最小包装数量</label>
+                  <div class="input-with-unit">
+                    <t-input-number v-model="row.min_pack_qty" :min="0" :step="100" size="large" :theme="'column'" class="num-input" />
+                    <span class="unit">PCS</span>
+                  </div>
+                </div>
+                <div class="guided-field">
+                  <label class="field-label">内包装数量</label>
+                  <div class="input-with-unit">
+                    <t-input-number v-model="row.inner_pack_qty" :min="0" :step="1" size="large" :theme="'column'" class="num-input" />
+                    <t-input v-model="row.inner_pack_unit" placeholder="袋" size="large" style="width: 64px" />
+                  </div>
+                </div>
+                <div class="guided-field">
+                  <label class="field-label">包装数量</label>
+                  <div class="input-with-unit">
+                    <t-input-number v-model="row.pack_qty" :min="0" :step="500" size="large" :theme="'column'" class="num-input" />
+                    <span class="unit">PCS</span>
+                  </div>
+                  <p v-if="expectedPackQty(row) > 0" class="qty-formula" :class="{ warn: !isPackQtyAuto(row) }">
+                    <template v-if="isPackQtyAuto(row)">
+                      {{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} × {{ row.min_pack_qty }} = {{ expectedPackQty(row) }} PCS（自动）
+                    </template>
+                    <template v-else>
+                      与构成不符：{{ row.inner_pack_qty }}{{ row.inner_pack_unit || '袋' }} × {{ row.min_pack_qty }} = {{ expectedPackQty(row) }} PCS
+                      <span class="qty-fix" role="button" tabindex="0" @click="applyExpectedPackQty(row)">按构成修正</span>
+                    </template>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="guided-actions">
+            <t-button variant="outline" @click="guidedStep = 1">上一步</t-button>
+            <t-button theme="primary" @click="guidedNext">下一步：预览打印</t-button>
+          </div>
+        </div>
+
+        <!-- 第 4 步：确认并打印 -->
+        <div v-else class="guided-step-body">
+          <div class="guided-step-title">确认并打印</div>
+          <t-descriptions :column="3" border size="small">
+            <t-descriptions-item label="货物款数">{{ rows.length }} 款</t-descriptions-item>
+            <t-descriptions-item label="标签总数">{{ totalPrintQty }} 张</t-descriptions-item>
+            <t-descriptions-item label="送货时间">{{ perRowDelivery ? '各货物不同' : sharedDeliveryDate }}</t-descriptions-item>
+          </t-descriptions>
+          <div class="guided-summary-list">
+            <div v-for="(row, rIndex) in rows" :key="rIndex" class="guided-summary-item">
+              <span>{{ row.name_spec || row.repo_no }}</span>
+              <span class="guided-row-meta">品号 {{ row.repo_no }} · 批号 {{ row.batch_no || '—' }} · {{ row.qty }} 张</span>
+            </div>
+          </div>
+          <div class="guided-actions">
+            <t-button variant="outline" @click="guidedStep = 2">上一步</t-button>
+            <t-button theme="primary" :loading="printing" @click="handlePrint">打印</t-button>
+          </div>
+        </div>
+      </div>
+
+      <template v-if="editorMode === 'full'">
       <div v-if="rows.length === 0" class="rows-empty">暂无标签，点击「新增标签」或「从模板新增」</div>
       <div v-for="(row, rIndex) in rows" :key="rIndex" class="label-card">
         <div class="card-head">
@@ -71,7 +239,7 @@
           </div>
           <div class="field-row">
             <label class="field-label">生产批号</label>
-            <t-input v-model="row.batch_no" placeholder="20260702" size="large" />
+            <t-input v-model="row.batch_no" placeholder="20260702" size="large" @change="onBatchChange(row)" />
           </div>
           <div class="field-row">
             <label class="field-label">送货时间</label>
@@ -113,6 +281,7 @@
           </div>
         </div>
       </div>
+      </template>
     </section>
 
     <!-- 产品模板选择对话框 -->
@@ -171,7 +340,10 @@
 
     <!-- 打印预览区（A4 每页 10 标签 5×2） -->
     <section class="print-preview">
-      <h2 class="preview-title">打印预览</h2>
+      <h2 class="preview-title">
+        打印预览
+        <span class="preview-count">共 {{ totalPrintQty }} 张（每种货物预览 1 张）</span>
+      </h2>
       <div class="preview-pages">
         <div v-for="(page, pageIndex) in printGroups" :key="pageIndex" class="preview-page">
           <template v-for="row in 5" :key="row">
@@ -362,6 +534,27 @@ const persisted = loadPersisted()
 const companyCode = ref(persisted?.companyCode ?? '02001')
 const companyName = ref(persisted?.companyName ?? '重庆超艺贸易有限公司')
 
+// 生产批号缓存：记住上次填写的批号，新行/新模板行默认带出（仍可改）
+const LAST_BATCH_KEY = 'box-label-last-batch-no'
+function loadLastBatchNo(): string {
+  try {
+    return localStorage.getItem(LAST_BATCH_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+const lastBatchNo = ref(loadLastBatchNo())
+watch(lastBatchNo, (v) => {
+  try {
+    if (v) localStorage.setItem(LAST_BATCH_KEY, v)
+  } catch { /* ignore */ }
+})
+
+function onBatchChange(row: BoxLabelRow) {
+  const v = String(row.batch_no || '').trim()
+  if (v) lastBatchNo.value = v
+}
+
 function blankRow(): BoxLabelRow {
   // 所有字段直接带默认值（取自产品模板，当前为 CHCQP00264），
   // 新增/清空后即为可打印状态，而不是空输入框
@@ -374,13 +567,29 @@ function blankRow(): BoxLabelRow {
     name_spec: p?.name_spec || '',
     repo_no: p?.repo_no || '',
     qad_code: p?.qad_code || '',
-    batch_no: p?.batch_no || '',
+    batch_no: lastBatchNo.value || p?.batch_no || '',
     delivery_date: todayStr(),
     min_pack_qty: perPack,
     inner_pack_qty: packs,
     inner_pack_unit: inner?.unit || '袋',
     // 包装数量由「包数 × 单包数量」推导；仅当构成缺失时才回退模板的 packQty
     pack_qty: expected > 0 ? expected : (p?.pack_qty ? parseQty(p.pack_qty) : perPack),
+    qty: DEFAULT_PRINT_QTY,
+  }
+}
+
+/// 完全空白的一行（不从模板预填）：引导模式「手动添加一行」用
+function emptyRow(): BoxLabelRow {
+  return {
+    name_spec: '',
+    repo_no: '',
+    qad_code: '',
+    batch_no: lastBatchNo.value,
+    delivery_date: sharedDeliveryDate.value || todayStr(),
+    min_pack_qty: 0,
+    inner_pack_qty: 0,
+    inner_pack_unit: '袋',
+    pack_qty: 0,
     qty: DEFAULT_PRINT_QTY,
   }
 }
@@ -414,6 +623,148 @@ function initRows() {
   rows.splice(0, rows.length, ...buildInitialRows())
 }
 
+// ===== 录入模式：引导填写（默认）/ 完整编辑 =====
+// 两种模式操作同一份 rows，切换只换视图，数据不丢。
+const EDITOR_MODE_KEY = 'box-label-editor-mode'
+type EditorMode = 'guided' | 'full'
+function loadEditorMode(): EditorMode {
+  try {
+    return localStorage.getItem(EDITOR_MODE_KEY) === 'full' ? 'full' : 'guided'
+  } catch {
+    return 'guided'
+  }
+}
+const editorMode = ref<EditorMode>(loadEditorMode())
+function onEditorModeChange(val: string | number | boolean) {
+  try {
+    localStorage.setItem(EDITOR_MODE_KEY, String(val))
+  } catch { /* ignore */ }
+  guidedStep.value = 0
+}
+
+const GUIDE_STEPS = ['选货', '发货信息', '批号与数量', '预览打印'] as const
+const guidedStep = ref(0)
+const guidedKeyword = ref('')
+const expandedPackaging = reactive<Record<number, boolean>>({})
+const perRowDelivery = ref(false)
+const sharedDeliveryDate = ref(todayStr())
+const totalPrintQty = computed(() =>
+  rows.reduce((n, r) => n + Math.max(1, Math.floor(Number(r.qty) || 1)), 0)
+)
+
+// 各行送货时间一致时，同步到共享日期；不一致时保留（由“各货物送货时间不同”逐行编辑）
+watch(
+  () => rows.map(r => r.delivery_date),
+  (dates) => {
+    if (dates.length && dates.every(d => d === dates[0])) sharedDeliveryDate.value = dates[0]
+  },
+  { immediate: true }
+)
+
+function applySharedDeliveryDate(val?: string | number | string[]) {
+  const v = typeof val === 'string' ? val : sharedDeliveryDate.value
+  if (!v) return
+  sharedDeliveryDate.value = v
+  if (!perRowDelivery.value) for (const r of rows) r.delivery_date = v
+}
+
+function onPerRowDeliveryChange(checked: boolean) {
+  if (!checked) {
+    for (const r of rows) r.delivery_date = sharedDeliveryDate.value
+  }
+}
+
+function togglePackaging(i: number) {
+  expandedPackaging[i] = !expandedPackaging[i]
+}
+
+const guidedFilteredPresets = computed(() => {
+  const kw = guidedKeyword.value.trim().toLowerCase()
+  if (!kw) return presets.value
+  return presets.value.filter(p =>
+    [p.name_spec, p.repo_no, p.qad_code, p.batch_no].some(v => v && v.toLowerCase().includes(kw))
+  )
+})
+
+function isPresetSelected(p: Preset): boolean {
+  return rows.some(r => r.repo_no === p.repo_no)
+}
+
+// 新建一行并完全由模板填充（产品固定字段 + 包装默认值；批号沿用旧模板值仅作预填）
+function newRowFromPreset(p: Preset): BoxLabelRow {
+  const row: BoxLabelRow = {
+    name_spec: '',
+    repo_no: '',
+    qad_code: '',
+    batch_no: '',
+    delivery_date: perRowDelivery.value ? (sharedDeliveryDate.value || todayStr()) : (sharedDeliveryDate.value || todayStr()),
+    min_pack_qty: 0,
+    inner_pack_qty: 0,
+    inner_pack_unit: '袋',
+    pack_qty: 0,
+    qty: DEFAULT_PRINT_QTY,
+  }
+  fillRowFromPreset(row, p)
+  // 生产批号：优先用上次填写的缓存，其次旧模板里的批号（仅作预填）
+  row.batch_no = lastBatchNo.value || row.batch_no
+  return row
+}
+
+function togglePresetSelection(p: Preset) {
+  if (isPresetSelected(p)) {
+    // 取消勾选：移除该模板对应的所有行
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].repo_no === p.repo_no) rows.splice(i, 1)
+    }
+    return
+  }
+  rows.push(newRowFromPreset(p))
+}
+
+// 不在模板里的货物：新增空白行并切到完整编辑
+function guidedManualAdd() {
+  rows.push(emptyRow())
+  editorMode.value = 'full'
+  try { localStorage.setItem(EDITOR_MODE_KEY, 'full') } catch { /* ignore */ }
+  MessagePlugin.info('已切换到完整编辑，请填写货物信息')
+}
+
+function guidedNext() {
+  if (guidedStep.value === 0) {
+    if (rows.length === 0) {
+      MessagePlugin.warning('请至少选择一款货物')
+      return
+    }
+    guidedStep.value = 1
+  } else if (guidedStep.value === 1) {
+    if (perRowDelivery.value) {
+      const missing = rows.findIndex(r => !r.delivery_date)
+      if (missing >= 0) {
+        MessagePlugin.warning(`第 ${missing + 1} 款货物：请选择送货时间`)
+        return
+      }
+    } else if (!sharedDeliveryDate.value) {
+      MessagePlugin.warning('请选择送货时间')
+      return
+    } else {
+      for (const r of rows) r.delivery_date = sharedDeliveryDate.value
+    }
+    guidedStep.value = 2
+  } else if (guidedStep.value === 2) {
+    const noBatch = rows.findIndex(r => !String(r.batch_no || '').trim())
+    if (noBatch >= 0) {
+      MessagePlugin.warning(`第 ${noBatch + 1} 款货物：生产批号不能为空`)
+      return
+    }
+    const badQty = rows.findIndex(r => !(Number(r.qty) >= 1))
+    if (badQty >= 0) {
+      MessagePlugin.warning(`第 ${badQty + 1} 款货物：打印数量至少为 1`)
+      return
+    }
+    guidedStep.value = 3
+  }
+}
+
 // 包装数量联动：改「包数」或「单包数量」→ 包装数量随之重算。
 // 仅当改动前该行仍与构成一致（即未经人工改写）才覆盖；人工改写过的行保留原值，
 // 由 UI 显示不一致提示交人工确认——程序不强行覆盖人工判断（业务规则由人定）。
@@ -444,6 +795,8 @@ function resetForm() {
   rows.splice(0, rows.length, blankRow())
   companyCode.value = '02001'
   companyName.value = '重庆超艺贸易有限公司'
+  guidedStep.value = 0
+  perRowDelivery.value = false
   MessagePlugin.success('已清空')
 }
 
@@ -513,7 +866,8 @@ async function saveRowAsPreset(row: BoxLabelRow) {
       name_spec: row.name_spec,
       repo_no: row.repo_no.trim(),
       qad_code: row.qad_code,
-      batch_no: row.batch_no,
+      // 生产批号每次发货不同，不进模板（旧模板里的批号仅作预填提示）
+      batch_no: '',
       min_pack_qty: row.min_pack_qty ? `${row.min_pack_qty}PCS` : '',
       inner_pack_qty: row.inner_pack_qty ? `${row.inner_pack_qty}（${row.inner_pack_unit || '袋'}）` : '',
       pack_qty: row.pack_qty ? `${row.pack_qty}PCS` : '',
@@ -657,16 +1011,12 @@ onMounted(async () => {
   initRows()
 })
 
+// 屏幕预览：每种货物只显示 1 张（不按打印数量展开），并显示总张数；
+// 实际打印时 buildPrintHtml 才按 qty 展开。
 const printGroups = computed(() => {
-  // 按每行 qty 数量展开
-  const expanded: BoxLabelRow[] = []
-  for (const r of rows) {
-    const n = Math.max(1, Math.floor(r.qty) || 1)
-    for (let i = 0; i < n; i++) expanded.push(r)
-  }
   const groups: BoxLabelRow[][] = []
-  for (let i = 0; i < expanded.length; i += 10) {
-    groups.push(expanded.slice(i, i + 10))
+  for (let i = 0; i < rows.length; i += 10) {
+    groups.push(rows.slice(i, i + 10))
   }
   return groups
 })
@@ -864,6 +1214,63 @@ function buildPrintHtml(): string {
 .editor-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .label-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 14px; }
 .rows-empty { padding: 24px; text-align: center; color: var(--text-muted); border: 1px dashed var(--border); border-radius: 10px; }
+
+/* ===== 引导填写模式 ===== */
+.guided-editor { display: flex; flex-direction: column; gap: 14px; }
+.guided-steps { display: flex; gap: 8px; flex-wrap: wrap; }
+.guided-step-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: 16px;
+  background: transparent; color: var(--text-secondary); font-size: 13px; cursor: pointer;
+}
+.guided-step-tab.active { border-color: var(--td-brand-color, #0052d9); color: var(--td-brand-color, #0052d9); font-weight: 600; }
+.guided-step-tab.done { color: var(--text-primary); }
+.guided-step-no {
+  display: inline-flex; width: 18px; height: 18px; border-radius: 50%;
+  align-items: center; justify-content: center; font-size: 12px; background: var(--surface-muted);
+}
+.guided-step-tab.active .guided-step-no { background: var(--td-brand-color, #0052d9); color: #fff; }
+.guided-step-body {
+  display: flex; flex-direction: column; gap: 12px;
+  border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card-bg);
+}
+.guided-step-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.guided-search { max-width: 480px; }
+.guided-preset-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
+.guided-preset-item {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+}
+.guided-preset-item.selected { border-color: var(--td-brand-color, #0052d9); background: var(--surface-muted); }
+.guided-check { flex: 0 0 auto; font-size: 18px; color: var(--text-muted); }
+.guided-preset-item.selected .guided-check { color: var(--td-brand-color, #0052d9); }
+.guided-preset-main { min-width: 0; }
+.guided-preset-name { font-weight: 600; font-size: 14px; color: var(--text-primary); }
+.guided-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.guided-count { margin-right: auto; color: var(--text-secondary); font-size: 13px; }
+.guided-row-list { display: flex; flex-direction: column; gap: 8px; }
+.guided-row-line {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+}
+.guided-row-name { font-size: 14px; color: var(--text-primary); }
+.guided-row-meta { font-size: 12px; color: var(--text-muted); }
+.guided-row-table { display: flex; flex-direction: column; gap: 10px; }
+.guided-row-card {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.guided-row-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.guided-row-fields { display: flex; gap: 16px; flex-wrap: wrap; }
+.guided-field { display: flex; flex-direction: column; gap: 4px; min-width: 180px; flex: 1; }
+.guided-pack-summary { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); }
+.guided-pack-edit { color: var(--td-brand-color, #0052d9); cursor: pointer; text-decoration: underline; }
+.guided-pack-edit-fields { display: flex; gap: 16px; flex-wrap: wrap; }
+.guided-summary-list { display: flex; flex-direction: column; gap: 6px; }
+.guided-summary-item {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border);
+}
 .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .card-actions { display: flex; gap: 8px; }
 .card-index { font-size: 13px; font-weight: 600; color: var(--text-primary); }
@@ -888,6 +1295,7 @@ function buildPrintHtml(): string {
   white-space: nowrap;
 }
 .preview-title { font-size: 16px; margin: 0 0 10px; color: var(--text-primary); }
+.preview-count { font-size: 12px; font-weight: 400; color: var(--text-muted); margin-left: 8px; }
 .print-preview { background: var(--card-bg); padding: 16px; border-radius: 8px; }
 .preview-pages { display: flex; flex-direction: column; gap: 16px; }
 .preview-page {

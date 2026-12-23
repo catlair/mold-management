@@ -424,7 +424,20 @@ async function handleSelectPath() {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
+/* 滚动条常驻可见（macOS WKWebView / Windows WebView2 的 overlay 滚动条默认隐藏） */
+.settings-page::-webkit-scrollbar { width: 10px; height: 10px; }
+.settings-page::-webkit-scrollbar-track { background: var(--scrollbar-track); border-radius: 5px; }
+.settings-page::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 2px solid var(--scrollbar-track);
+  border-radius: 5px;
+}
+.settings-page::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
 .card-header {
   display: flex;
   align-items: center;
