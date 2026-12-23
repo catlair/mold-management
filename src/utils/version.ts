@@ -11,7 +11,7 @@ declare const __APP_VERSION__: string
 // 浏览器预览/桌面 Web 端的静态版本号。
 // ⚠️ 由 `node scripts/sync-version.mjs` 从根 package.json 派生写入，**请勿手工编辑**；
 // 校验一致性：`npm run version:check:desktop`（本端定义点漂移会以非零退出码报警）。
-export const FALLBACK_VERSION = '0.2.48'
+export const FALLBACK_VERSION = '0.2.49'
 
 // 构建期注入值优先（与根 package.json 恒等），常量仅作 define 缺失时的兜底。
 const BUNDLED_VERSION =
