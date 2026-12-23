@@ -30,9 +30,30 @@ const APP_VERSION = JSON.stringify((require('./package.json') as { version: stri
 // https://vite.dev/config/
 const sharedAlias = { resolve: { alias: { '@mold/shared': fileURLToPath(new URL('./shared/src', import.meta.url)) } } }
 
+// TDesign 的 t-icon 组件默认从 CDN 加载 SVG sprite（https://tdesign.gtimg.com/icon/<ver>/fonts/index.js）：
+// 断网 / 页面重载 / WebView 重建后 CDN 拉取失败 → 全站图标（菜单、按钮、标签、提示）一起消失。
+// 这里把该 URL 替换成本地 public/tdesign-icon-sprite.js（由 index.html 预先加载）。
+const TDESIGN_ICON_CDN_RE = /https:\/\/tdesign\.gtimg\.com\/icon\/[^"']+\/fonts\/index\.js/g
+const LOCAL_ICON_SPRITE_URL = '/tdesign-icon-sprite.js'
+function tdesignLocalIconSprite() {
+  return {
+    name: 'tdesign-local-icon-sprite',
+    enforce: 'pre' as const,
+    transform(code: string) {
+      if (!code.includes('tdesign.gtimg.com')) return null
+      return { code: code.replace(TDESIGN_ICON_CDN_RE, LOCAL_ICON_SPRITE_URL), map: null }
+    },
+  }
+}
+
 export default defineConfig({
   ...sharedAlias,
-  plugins: [vue()],
+  plugins: [vue(), tdesignLocalIconSprite()],
+  optimizeDeps: {
+    rolldownOptions: {
+      plugins: [tdesignLocalIconSprite()],
+    },
+  },
   define: {
     __BUILD_TIME__: BUILD_TIME,
     __GIT_HASH__: GIT_HASH,
