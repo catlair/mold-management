@@ -71,3 +71,65 @@ export async function fitPrintSampleImages(): Promise<void> {
     }
   }
 }
+
+/** 螺丝规格列表的样品图缩略图：与打印同一套逻辑（铺满单元格 + 必要时旋转 90°）。 */
+export async function fitScreenSampleImages(): Promise<void> {
+  const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('img.screw-sample-thumb'))
+  if (!imgs.length) return
+
+  for (const img of imgs) {
+    img.style.position = ''
+    img.style.left = ''
+    img.style.top = ''
+    img.style.width = ''
+    img.style.height = ''
+    img.style.margin = ''
+    img.style.transform = ''
+    const td = img.closest('td')
+    if (td) {
+      td.classList.remove('screw-sample-rotated')
+      td.style.position = ''
+      const min = td.querySelector<HTMLElement>('.screw-sample-min')
+      if (min) min.style.display = ''
+    }
+  }
+  await nextTick()
+
+  await Promise.all(imgs.map(img => new Promise<void>((resolve) => {
+    if (img.complete) return resolve()
+    img.addEventListener('load', () => resolve(), { once: true })
+    img.addEventListener('error', () => resolve(), { once: true })
+  })))
+
+  for (const img of imgs) {
+    const td = img.closest('td')
+    if (!td) continue
+    const nw = img.naturalWidth
+    const nh = img.naturalHeight
+    if (!nw || !nh) continue
+    const cs = getComputedStyle(td)
+    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
+    const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+    const boxW = td.clientWidth - padX
+    const boxH = td.clientHeight - padY
+    if (boxW <= 0 || boxH <= 0) continue
+
+    const scaleNormal = Math.min(boxW / nw, boxH / nh)
+    const scaleRotated = Math.min(boxW / nh, boxH / nw)
+    if (scaleRotated > scaleNormal * 1.05) {
+      td.classList.add('screw-sample-rotated')
+      td.style.position = 'relative'
+      const min = td.querySelector<HTMLElement>('.screw-sample-min')
+      if (min) min.style.display = 'block'
+      img.style.position = 'absolute'
+      img.style.left = '50%'
+      img.style.top = '50%'
+      img.style.width = `${boxH}px`
+      img.style.height = `${boxW}px`
+      img.style.margin = '0'
+      img.style.transform = 'translate(-50%, -50%) rotate(90deg)'
+    } else {
+      img.style.height = `${boxH}px`
+    }
+  }
+}

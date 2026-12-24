@@ -18,6 +18,9 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* TDesign ImageViewer 的默认 trigger 缩略图（受控 visible 用法时不需要它出现在页面里） */
+.t-image-viewer__trigger { display: none; }
+
 /* 全局修复：t-button 内图标与文字垂直对齐（覆盖 TDesign 默认 inline 布局） */
 .t-button {
   display: inline-flex !important;

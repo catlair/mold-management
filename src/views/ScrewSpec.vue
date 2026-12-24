@@ -25,9 +25,12 @@
       </template>
 
         <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch">
-        <ConfigurableTable field="_sampleImage" title="样品图" width="76">
+        <ConfigurableTable field="_sampleImage" title="样品图" width="100">
           <template #default="{ row }">
-            <img v-if="row._sampleImageUrl" :src="row._sampleImageUrl" class="screw-sample-thumb" alt="样品图" />
+            <template v-if="row._sampleImageUrl">
+              <span class="screw-sample-min"></span>
+              <img :src="row._sampleImageUrl" class="screw-sample-thumb" alt="样品图" title="点击查看大图" @click.stop="openSampleImagePreview(row._sampleImageUrl)" />
+            </template>
             <span v-else class="unselected-text">—</span>
           </template>
         </ConfigurableTable>
@@ -210,7 +213,7 @@
             <t-form-item label="样品图">
               <div class="sample-image-panel">
                 <div class="sample-image-preview">
-                  <img v-if="form._sampleImageDataUrl" :src="form._sampleImageDataUrl" alt="样品图" />
+                  <img v-if="form._sampleImageDataUrl" :src="form._sampleImageDataUrl" alt="样品图" title="点击查看大图" @click="openSampleImagePreview(form._sampleImageDataUrl)" />
                   <span v-else class="sample-image-empty"><t-icon name="image" /> 暂无样品图</span>
                 </div>
                 <div class="sample-image-actions">
@@ -392,6 +395,8 @@
       </template>
     </t-dialog>
 
+    <t-image-viewer v-model:visible="sampleViewerVisible" :images="sampleViewerImages" :index="0" />
+
     <PrintSettingsDialog
       v-model="printDialogVisible"
 mode="print"
@@ -414,7 +419,7 @@ mode="print"
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, nextTick } from 'vue'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
@@ -436,6 +441,7 @@ import PrintArea from '../components/PrintArea.vue'
 import { screwSpecPrintColumns } from '../config/printColumns'
 import { usePrint } from '../composables/usePrint'
 import { usePrintSettings } from '../composables/usePrintSettings'
+import { fitScreenSampleImages } from '../utils/printSampleImage'
 import { toFullName, matchPunchNames, punchNameContains } from '../utils/punchName'
 import { parseSpecText } from '../utils/specNormalize'
 import { sortScrewSpecs } from '../utils/specNameSort'
@@ -509,6 +515,15 @@ const codesDialogItems = ref<CustomerCode[]>([])
 
 // 样品图（独立于附件，一规格一张；存 SQLite data URL）
 const sampleImageSaving = ref(false)
+// 样品图大图预览
+const sampleViewerVisible = ref(false)
+const sampleViewerUrl = ref('')
+const sampleViewerImages = computed(() => (sampleViewerUrl.value ? [sampleViewerUrl.value] : []))
+function openSampleImagePreview(url: string) {
+  if (!url) return
+  sampleViewerUrl.value = url
+  sampleViewerVisible.value = true
+}
 
 async function loadSampleImage(specId: string) {
   form.value._sampleImageDataUrl = ''
@@ -989,6 +1004,9 @@ async function loadData() {
     if (punches) punchList.value = punches
     if (dies) dieList.value = dies
     showBatchErrors('螺丝规格数据加载', failures)
+    // 列表渲染完成后：样品图铺满单元格（必要时旋转），与打印一致
+    await nextTick()
+    await fitScreenSampleImages()
   } finally {
     loading.value = false
   }
@@ -1364,8 +1382,9 @@ async function handleSubmit() {
 .header-right { display: flex; gap: 8px; margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
 .header-search-input { width: 240px; flex: 0 1 240px; min-width: 140px; max-width: 100%; }
 
-/* 样品图缩略图（列表内直接可见） */
-.screw-sample-thumb { display: block; width: 44px; height: 44px; object-fit: contain; margin: 0 auto; border-radius: 4px; }
+/* 样品图缩略图（列表内直接可见）：和打印同一套逻辑——铺满单元格，必要时旋转 90° */
+.screw-sample-min { display: none; height: 64px; }
+.screw-sample-thumb { display: block; width: 100%; height: 64px; object-fit: contain; margin: 0 auto; border-radius: 4px; cursor: zoom-in; }
 
 /* 客户编号列：默认直接显示具体内容（每条编号一行，可换行，不溢出） */
 .customer-code-cell { display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; color: var(--td-brand-color, #0052d9); }

@@ -140,6 +140,16 @@ function prepareArea() {
  * 用隐藏 probe 渲染整表，测量表头与每行高度（px），
  * 然后按 A4 可用高度（mm）动态切分，行高自适应长文本换行。
  */
+/**
+ * 空白填充行的高度基准：取实测行高的中位数。
+ * 不能用最小值——只要有 1 行字段很少（行高很矮），填充行就会跟着变得很矮（明显比数据行矮一截）。
+ */
+function medianHeightMm(heights: number[]): number {
+  const values = heights.filter(height => Number.isFinite(height)).sort((a, b) => a - b)
+  if (!values.length) return 14 * MM_PER_PX
+  return Math.max(values[Math.floor(values.length / 2)], 14 * MM_PER_PX)
+}
+
 function measureAndPaginate(
   data: any[],
   columns: PrintColumn[],
@@ -150,7 +160,7 @@ function measureAndPaginate(
   const probe = document.createElement('div')
   probe.className = 'print-probe'
   // padding 必须与 .print-page（左 20mm 装订边 / 右 5px）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 5px 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 10mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
@@ -226,10 +236,7 @@ function measureAndPaginate(
       - PAGE_SAFETY_MM,
   )
   const measuredRowMm = rowHeightsPx.map(heightPx => Math.max(heightPx, 14) * MM_PER_PX)
-  const fillerRowMm = Math.max(
-    Math.min(...measuredRowMm.filter(heightMm => Number.isFinite(heightMm))),
-    14 * MM_PER_PX,
-  )
+  const fillerRowMm = medianHeightMm(measuredRowMm)
 
   const pages: Array<{ rows: any[]; usedBodyMm: number }> = []
   let currentRows: any[] = []
@@ -294,7 +301,7 @@ function measureAndPaginateGrouped(
   const probe = document.createElement('div')
   probe.className = 'print-probe'
   // padding 必须与 .print-page（左 20mm 装订边 / 右 5px）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 5px 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 10mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
@@ -382,10 +389,7 @@ function measureAndPaginateGrouped(
   )
   const rowHeightsMm = rowHeightsPx.map(heightPx => Math.max(heightPx, 14) * MM_PER_PX)
   const groupHeightsMm = groupHeaderPx.map(heightPx => Math.max(heightPx, 14) * MM_PER_PX)
-  const fillerRowMm = Math.max(
-    Math.min(...rowHeightsMm.filter(heightMm => Number.isFinite(heightMm))),
-    14 * MM_PER_PX,
-  )
+  const fillerRowMm = medianHeightMm(rowHeightsMm)
   // 同组拆分时用作「当前页是否还放得下一行」的判定阈值
   const minRowMm = Math.max(
     Math.min(...rowHeightsMm.filter(heightMm => Number.isFinite(heightMm))),

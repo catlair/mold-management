@@ -105,7 +105,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '打头（冲头/线材/头大/头高/光钉长）',
     shortLabel: '打头',
     align: 'center',
-    width: '40mm',
+    width: '35mm',
     lines: row => [
       { label: '冲头', value: formatPunchName(row?._punchPrimaryName ?? row?.punch) },
       { label: '线材', value: textOf(row?.wireMaterial) },

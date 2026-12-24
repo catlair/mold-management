@@ -1,6 +1,6 @@
 [package]
 name = "mold-management"
-version = "0.3.3"
+version = "0.3.4"
 description = "螺丝生产工厂模具出入库管理系统"
 authors = ["you"]
 edition = "2021"
