@@ -69,72 +69,69 @@ const textOf = (value: unknown): string => (value == null ? '' : String(value))
 
 /**
  * 螺丝规格打印列（字段块版式）：一行 = 规格 × 客户编号。
- * 每列是一个信息块（块内多行「标签 值」），首列是样品图；不再有「附件数」列（无意义）。
- * 宽度合计 185mm，适配 A4 竖向。
+ * 单张表 7 列：图片 / 螺丝名称 / 头型·牙型 / 打头 / 搓丝 / 客户·编号·电镀 / 备注。
+ * 「打头」「搓丝」按列分开（同一张表里的两列），不拆表。宽度合计 185mm，适配 A4 竖向。
  */
 export const screwSpecPrintColumns: PrintColumn[] = [
   {
     field: 'sampleImage',
-    label: '样品图',
-    shortLabel: '图',
+    label: '图片（样品图）',
+    shortLabel: '图片',
     align: 'center',
-    width: '20mm',
+    width: '18mm',
     image: row => (row?._sampleImageUrl ? String(row._sampleImageUrl) : ''),
   },
   {
-    field: 'specInfo',
-    label: '规格（名称/头型/牙型）',
-    shortLabel: '规格',
+    field: 'name',
+    label: '螺丝名称',
+    shortLabel: '螺丝名称',
     align: 'center',
-    width: '30mm',
+    width: '22mm',
+    format: row => textOf(row?.name),
+  },
+  {
+    field: 'typeInfo',
+    label: '头型 / 牙型',
+    shortLabel: '头型/牙型',
+    align: 'center',
+    width: '18mm',
     lines: row => [
-      { value: textOf(row?.name) },
       { label: '头型', value: textOf(row?.headType) },
       { label: '牙型', value: textOf(row?.threadType) },
     ],
   },
   {
-    field: 'dimensions',
-    label: '尺寸（头/垫片大小、头高、长度、牙径、光钉长度）',
-    shortLabel: '尺寸',
+    field: 'heading',
+    label: '打头（冲头/线材/头大/头高/光钉长）',
+    shortLabel: '打头',
     align: 'center',
-    width: '50mm',
-    lines: row => [
-      { label: '头/垫', value: textOf(row?.headSize), tolerance: true },
-      { label: '头高', value: textOf(row?.headHeight), tolerance: true },
-      { label: '长度', value: textOf(row?.length), tolerance: true },
-      { label: '牙径', value: textOf(row?.threadDiameter), tolerance: true },
-      { label: '光钉', value: textOf(row?.shankLength), tolerance: true },
-    ],
-  },
-  {
-    field: 'tooling',
-    label: '冲头 / 牙板',
-    shortLabel: '冲头/牙板',
-    align: 'center',
-    width: '28mm',
+    width: '40mm',
     lines: row => [
       { label: '冲头', value: formatPunchName(row?._punchPrimaryName ?? row?.punch) },
-      { label: '牙板', value: formatScrewDieName(row) },
+      { label: '线材', value: textOf(row?.wireMaterial) },
+      { label: '头大', value: textOf(row?.headSize), tolerance: true },
+      { label: '头高', value: textOf(row?.headHeight), tolerance: true },
+      { label: '光钉长', value: textOf(row?.shankLength), tolerance: true },
     ],
   },
   {
-    field: 'material',
-    label: '线材 / 电镀',
-    shortLabel: '线材/电镀',
+    field: 'threadRolling',
+    label: '搓丝（牙板/牙径/螺丝长）',
+    shortLabel: '搓丝',
     align: 'center',
-    width: '20mm',
+    width: '30mm',
     lines: row => [
-      { label: '线材', value: textOf(row?.wireMaterial) },
-      { label: '电镀', value: textOf(row?.plating) },
+      { label: '牙板', value: formatScrewDieName(row) },
+      { label: '牙径', value: textOf(row?.threadDiameter), tolerance: true },
+      { label: '螺丝长', value: textOf(row?.length), tolerance: true },
     ],
   },
   {
     field: 'customerInfo',
-    label: '客户 / 编号 / 备注',
-    shortLabel: '客户/编号',
+    label: '客户 / 编号 / 电镀',
+    shortLabel: '客户/编号/电镀',
     align: 'center',
-    width: '37mm',
+    width: '34mm',
     usesExternalId: true,
     lines: row => {
       const cust = textOf(row?.customerInventoryCode)
@@ -147,9 +144,17 @@ export const screwSpecPrintColumns: PrintColumn[] = [
       return [
         { label: '客户', value: textOf(row?.customer) },
         { label: '编号', value: main },
-        { label: '备注', value: textOf(row?.remark) },
+        { label: '电镀', value: textOf(row?.plating) },
       ]
     },
+  },
+  {
+    field: 'remark',
+    label: '备注',
+    shortLabel: '备注',
+    align: 'center',
+    width: '23mm',
+    format: row => textOf(row?.remark),
   },
 ]
 

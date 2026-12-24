@@ -89,13 +89,34 @@ function isValidColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 }
 
-/** 螺丝规格打印列已从「逐字段」改为「字段块」：旧勾选映射到新块（块内任一旧字段被勾选 → 启用该块）。 */
-const SCREW_SPEC_BLOCK_MEMBERS: Record<string, string[]> = {
-  specInfo: ['name', 'headType', 'threadType'],
-  dimensions: ['headSize', 'headHeight', 'length', 'threadDiameter', 'shankLength'],
-  tooling: ['punch', 'die'],
-  material: ['wireMaterial', 'plating'],
-  customerInfo: ['customer', 'externalId', 'externalIdRemark', 'remark'],
+/**
+ * 螺丝规格打印列改版历史（旧 id → 本版 7 块）：
+ * - 上一版字段块：specInfo / dimensions / tooling / material / customerInfo
+ * - 更早逐字段：name / headType / … / externalIdRemark / _attachmentCount
+ * - 本版 7 块：sampleImage / name / typeInfo / heading / threadRolling / customerInfo / remark
+ */
+const SCREW_SPEC_LEGACY_FIELD_MAP: Record<string, string[]> = {
+  specInfo: ['name', 'typeInfo'],
+  dimensions: ['heading', 'threadRolling'],
+  tooling: ['heading', 'threadRolling'],
+  material: ['heading', 'customerInfo'],
+  customerInfo: ['customerInfo', 'remark'],
+  headType: ['typeInfo'],
+  threadType: ['typeInfo'],
+  punch: ['heading'],
+  wireMaterial: ['heading'],
+  headSize: ['heading'],
+  headHeight: ['heading'],
+  shankLength: ['heading'],
+  die: ['threadRolling'],
+  threadDiameter: ['threadRolling'],
+  length: ['threadRolling'],
+  customer: ['customerInfo'],
+  externalId: ['customerInfo'],
+  externalIdRemark: ['customerInfo', 'remark'],
+  plating: ['customerInfo'],
+  remark: ['remark'],
+  _attachmentCount: [],
 }
 
 function clonePageDefaults(pageKey: string, enabledFields?: string[]): PrintPageSettings {
@@ -108,13 +129,15 @@ function clonePageDefaults(pageKey: string, enabledFields?: string[]): PrintPage
   const migrated = (enabledFields ?? []).map(field => LEGACY_FIELD_MIGRATIONS[field] ?? field)
   const validFields = [...new Set(migrated)].filter(field => defaults.includes(field))
   let finalFields = validFields
-  // 旧版螺丝规格的逐字段勾选（字段 id 已不存在）→ 映射到新的字段块；样品图默认开。
-  if (pageKey === 'screwSpec' && !finalFields.length && (enabledFields ?? []).length) {
-    const old = new Set((enabledFields ?? []).map(field => LEGACY_FIELD_MIGRATIONS[field] ?? field))
-    const mapped = Object.keys(SCREW_SPEC_BLOCK_MEMBERS)
-      .filter(group => SCREW_SPEC_BLOCK_MEMBERS[group].some(member => old.has(member)))
-      .filter(group => defaults.includes(group))
-    if (mapped.length) finalFields = [...mapped, 'sampleImage'].filter(field => defaults.includes(field))
+  // 螺丝规格打印列改版：旧 id（上一版字段块 / 更早逐字段）→ 映射到本版 7 块。
+  if (pageKey === 'screwSpec' && (enabledFields ?? []).some(field => SCREW_SPEC_LEGACY_FIELD_MAP[field])) {
+    const mapped = new Set<string>()
+    for (const field of enabledFields ?? []) {
+      const targets = SCREW_SPEC_LEGACY_FIELD_MAP[field] ?? (defaults.includes(field) ? [field] : [])
+      for (const target of targets) mapped.add(target)
+    }
+    const list = [...mapped].filter(field => defaults.includes(field))
+    if (list.length) finalFields = list
   }
   return {
     ...DEFAULT_PAGE_PRINT_SETTINGS,

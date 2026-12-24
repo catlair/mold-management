@@ -62,11 +62,15 @@
           <template #default="{ row }"><ToleranceDisplay :value="row.shankLength" /></template>
         </ConfigurableTable>
         <ConfigurableTable field="wireMaterial" title="线材" width="100" sortable />
-        <ConfigurableTable field="_customerCodes" title="客户编号" width="220" :filters="customerCodeFilters" :filter-method="customerCodeFilterMethod">
+        <ConfigurableTable field="_customerCodes" title="客户编号" width="240" :filters="customerCodeFilters" :filter-method="customerCodeFilterMethod">
           <template #default="{ row }">
-            <t-button variant="text" theme="primary" size="small" @click="openCodesDialog(row)">
-              {{ expandCodes ? rowCodeText(row) : customerCodeSummary(row) }}
-            </t-button>
+            <div class="customer-code-cell" @click="openCodesDialog(row)">
+              <template v-if="expandCodes">{{ rowCodeText(row) }}</template>
+              <template v-else-if="(row._customerCodes || []).length">
+                <div v-for="(code, ci) in row._customerCodes" :key="code.id || ci" class="customer-code-line">{{ rowCodeText(code) }}</div>
+              </template>
+              <span v-else class="unselected-text">未设客户编号</span>
+            </div>
           </template>
         </ConfigurableTable>
         <ConfigurableTable title="附件" width="100" align="center">
@@ -460,14 +464,6 @@ interface CustomerCode {
 }
 function emptyCustomerCode(): CustomerCode {
   return { customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '' }
-}
-
-/** 规格视图：客户编号摘要（点击打开编号弹窗） */
-function customerCodeSummary(row: any): string {
-  const codes: CustomerCode[] = row?._customerCodes || []
-  if (!codes.length) return '未设客户编号'
-  const customers = new Set(codes.map(c => String(c.customer || '').trim()).filter(Boolean))
-  return `${customers.size} 个客户 · ${codes.length} 个编号`
 }
 
 /** 展开视图：当前行（规格×编号）的编号文本 */
@@ -1346,11 +1342,16 @@ async function handleSubmit() {
 .unselected-text { color: #8492a6; font-size: 12px; }
 
 .reuse-count { float: right; margin-left: 16px; color: var(--text-muted); font-size: 12px; }
-.header-right { display: flex; gap: 8px; margin-left: auto; align-items: center; }
-.header-search-input { width: 240px; }
+.header-right { display: flex; gap: 8px; margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
+.header-search-input { width: 240px; flex: 0 1 240px; min-width: 140px; max-width: 100%; }
 
-/* 卡片头部工具栏 */
-.card-header { display: flex; align-items: center; width: 100%; gap: 16px; }
+/* 客户编号列：默认直接显示具体内容（每条编号一行，可换行，不溢出） */
+.customer-code-cell { display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; color: var(--td-brand-color, #0052d9); }
+.customer-code-cell:hover { text-decoration: underline; }
+.customer-code-line { line-height: 1.3; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+
+/* 卡片头部工具栏（窄窗口时允许换行，避免按钮/搜索框溢出卡片） */
+.card-header { display: flex; align-items: center; width: 100%; gap: 16px; flex-wrap: wrap; row-gap: 8px; }
 .card-header-left { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--td-text-color-primary, #1a1a1a); white-space: nowrap; flex-shrink: 0; }
 .card-header-left .t-icon { font-size: 20px; color: var(--td-brand-color, #0052d9); }
 .attachment-count-button { min-width: 46px; font-weight: 600; }

@@ -423,14 +423,19 @@ function measureAndPaginateGrouped(
     } else {
       // 整组超过一页：按行拆分，续页重复组头
       let i = 0
+      // 上一块是因为「下一行放不下」才结束的 → 剩余行必须换页。
+      // 否则会在同一页再开一个同客户组头（「客户：大明 共 8 条」+「客户：大明 共 1 条」）。
+      let forceNewPage = false
       while (i < group.rows.length) {
         // 若当前页连「组头 + 最小一行」都放不下，开新页，避免同页出现两个同组小块（视觉变两个组头）
         if (
           !current ||
+          forceNewPage ||
           (current.usedBodyMm > 0 && current.usedBodyMm + headerMm + minRowMm > bodyAvailableMm)
         ) {
           current = { groups: [], usedBodyMm: 0, startRowIndex }
           pages.push(current)
+          forceNewPage = false
         }
         const chunk: any[] = []
         let used = current!.usedBodyMm + headerMm
@@ -452,6 +457,7 @@ function measureAndPaginateGrouped(
         current!.groups.push({ customer: group.customer, rows: chunk })
         current!.usedBodyMm = used
         startRowIndex += chunk.length
+        if (i < group.rows.length) forceNewPage = true
       }
     }
   })
