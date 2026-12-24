@@ -48,20 +48,8 @@
                     v-for="column in enabledColumns"
                     :key="column.field"
                     :class="[`align-${column.align || 'center'}`, { 'is-numeric': column.numeric }]"
-                  >
-                    <template v-if="column.tolerance && toleranceView(row, column).isAsymmetric">
-                      <span class="print-tolerance" :title="toleranceView(row, column).fullText">
-                        <span v-if="toleranceView(row, column).prefix" class="pt-affix">{{ toleranceView(row, column).prefix }}</span>
-                        <span class="pt-nominal">{{ toleranceView(row, column).nominal }}</span>
-                        <span class="pt-deviations">
-                          <span class="pt-upper">{{ toleranceView(row, column).upper }}</span>
-                          <span class="pt-lower">{{ toleranceView(row, column).lower }}</span>
-                        </span>
-                        <span v-if="toleranceView(row, column).suffix" class="pt-affix">{{ toleranceView(row, column).suffix }}</span>
-                      </span>
-                    </template>
-                    <template v-else>{{ formatCell(row, column) }}</template>
-                  </td>
+                    v-html="printCellHtml(row, column)"
+                  ></td>
                 </tr>
               </template>
             </template>
@@ -76,9 +64,8 @@
                   v-for="column in enabledColumns"
                   :key="column.field"
                   :class="[`align-${column.align || 'center'}`, { 'is-numeric': column.numeric }]"
-                >
-                  {{ formatCell(row, column) }}
-                </td>
+                  v-html="printCellHtml(row, column)"
+                ></td>
               </tr>
             </template>
             <tr
@@ -107,10 +94,10 @@
 </template>
 
 <script setup lang="ts">
-import { formatCell, type PrintColumn } from '../config/printColumns'
+import type { PrintColumn } from '../config/printColumns'
 import type { PrintPageData } from '../composables/usePrint'
 import type { PrintPageSettings } from '../composables/usePrintSettings'
-import { buildToleranceDisplay } from '../utils/toleranceDisplay'
+import { printCellHtml } from '../utils/printCellHtml'
 
 defineProps<{
   pageKey: string
@@ -122,10 +109,6 @@ defineProps<{
   enabledColumns: PrintColumn[]
   paginatedPages: PrintPageData[]
 }>()
-
-function toleranceView(row: Record<string, any>, column: PrintColumn) {
-  return buildToleranceDisplay(formatCell(row, column))
-}
 
 /** 每页各组的数据行起始偏移（用于斑马纹跨组连续着色） */
 function groupOffsets(page: PrintPageData): number[] {

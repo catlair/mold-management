@@ -325,7 +325,7 @@ mode="print"
             <t-option
               v-for="item in screwSpecList"
               :key="item.id"
-              :label="`${item.name}${item.customer ? ' (' + item.customer + ')' : ''}`"
+              :label="item.name"
               :value="item.id"
             />
           </t-select>

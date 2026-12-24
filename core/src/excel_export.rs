@@ -15,9 +15,6 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
         "螺丝规格表",
         &[
             ("内部ID", "id"),
-            ("客户名", "customer"),
-            ("外部ID", "externalId"),
-            ("客户库存码", "customerInventoryCode"),
             ("螺丝名称", "name"),
             ("螺丝头型", "headType"),
             ("冲头", "punch"),
@@ -29,8 +26,32 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
             ("牙径", "threadDiameter"),
             ("光钉长度", "shankLength"),
             ("线材", "wireMaterial"),
+        ],
+    ),
+    (
+        // 一规格多客户编号：客户/外部ID/客户库存码/电镀/备注都在这一层
+        "螺丝客户编号表",
+        &[
+            ("内部ID", "id"),
+            ("螺丝规格ID", "screwSpecId"),
+            ("客户名", "customer"),
+            ("外部ID", "externalId"),
+            ("客户库存码", "customerInventoryCode"),
             ("电镀", "plating"),
-            ("其他备注", "remark"),
+            ("备注", "remark"),
+        ],
+    ),
+    (
+        // 独立样品图（一规格一张）：缩过的 JPEG data URL 直接存 SQLite，不走附件目录。
+        // 不加入 EXPORT_GROUPS，避免把 base64 文本导进 Excel（Excel 导出改为嵌图片）。
+        "螺丝样品图表",
+        &[
+            ("样品图ID", "id"),
+            ("螺丝规格ID", "screwSpecId"),
+            ("图片数据", "dataUrl"),
+            ("图片类型", "mimeType"),
+            ("大小", "size"),
+            ("更新时间", "updatedAt"),
         ],
     ),
     (
@@ -404,7 +425,17 @@ pub fn build_group_workbook(
     group_sheets: &[&str],
     tables: &HashMap<String, Vec<HashMap<String, String>>>,
 ) -> Result<Vec<u8>, String> {
-    use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
+    build_group_workbook_with_images(group_sheets, tables, &HashMap::new())
+}
+
+/// 同 `build_group_workbook`，但可为「螺丝规格表」嵌入样品图。
+/// `images`: 螺丝规格ID → 图片字节（JPEG/PNG）。仅桌面端导出使用；Web/WASM 入口仍走无图版本。
+pub fn build_group_workbook_with_images(
+    group_sheets: &[&str],
+    tables: &HashMap<String, Vec<HashMap<String, String>>>,
+    images: &HashMap<String, Vec<u8>>,
+) -> Result<Vec<u8>, String> {
+    use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Image, Workbook};
 
     let mut workbook = Workbook::new();
     // 表头样式：深蓝底 + 白色加粗 + 居中 + 细边框
@@ -440,12 +471,18 @@ pub fn build_group_workbook(
             .get(sheet_name)
             .cloned()
             .unwrap_or_default();
+        // 有样品图时：螺丝规格表导出在最前面多一列「样品图」（只影响导出，不改 SHEETS/DB 结构）。
+        let with_images = sheet_name == "螺丝规格表" && !images.is_empty();
+        let mut export_cols: Vec<(&str, &str)> = cols.to_vec();
+        if with_images {
+            export_cols.insert(0, ("样品图", "__sampleImage"));
+        }
         let sheet = workbook
             .add_worksheet()
             .set_name(sheet_name)
             .map_err(|e| e.to_string())?;
         // 写入表头
-        for (i, &(header, _)) in cols.iter().enumerate() {
+        for (i, &(header, _)) in export_cols.iter().enumerate() {
             sheet
                 .write_string_with_format(0, i as u16, header, &header_format)
                 .map_err(|e| e.to_string())?;
@@ -500,7 +537,7 @@ pub fn build_group_workbook(
             HashMap::new()
         };
         // 先写数据，再按内容自适应列宽
-        let mut col_widths: Vec<u16> = cols
+        let mut col_widths: Vec<u16> = export_cols
             .iter()
             .map(|(header, _)| header.chars().count() as u16 + 2)
             .collect();
@@ -510,9 +547,11 @@ pub fn build_group_workbook(
             } else {
                 &data_format
             };
-            for (col_idx, &(_, key)) in cols.iter().enumerate() {
+            for (col_idx, &(_, key)) in export_cols.iter().enumerate() {
                 // 螺丝规格表冲头列：用关联表计算的「简写+全部+规格」覆盖主表 punch。
-                let value = if sheet_name == "螺丝规格表" && key == "punch" {
+                let value = if key == "__sampleImage" {
+                    ""
+                } else if sheet_name == "螺丝规格表" && key == "punch" {
                     punch_export_map
                         .get(row.get("id").map(String::as_str).unwrap_or(""))
                         .map(String::as_str)
@@ -537,6 +576,22 @@ pub fn build_group_workbook(
             sheet
                 .set_column_width(i as u16, *width)
                 .map_err(|e| e.to_string())?;
+        }
+        // 样品图列：设列宽/行高后把图片按单元格等比嵌入（第 0 列，数据从第 2 行起）。
+        if with_images {
+            sheet.set_column_width_pixels(0, 96).map_err(|e| e.to_string())?;
+            for (row_idx, row) in rows.iter().enumerate() {
+                let spec_id = row.get("id").map(String::as_str).unwrap_or("");
+                let Some(bytes) = images.get(spec_id) else { continue };
+                sheet
+                    .set_row_height_pixels((row_idx + 1) as u32, 62)
+                    .map_err(|e| e.to_string())?;
+                let image = Image::new_from_buffer(bytes)
+                    .map_err(|e| format!("读取样品图失败「{}」: {}", spec_id, e))?;
+                sheet
+                    .insert_image_fit_to_cell((row_idx + 1) as u32, 0, &image, true)
+                    .map_err(|e| e.to_string())?;
+            }
         }
         // 冻结首行
         sheet.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;

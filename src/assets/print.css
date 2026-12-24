@@ -177,6 +177,38 @@
 .print-tolerance .pt-lower { align-self: start; }
 .print-tolerance .pt-affix { margin: 0 0.2mm; }
 
+/* 字段块版式（螺丝规格）：块内多行「小标签 + 值」 */
+.print-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8mm;
+  text-align: left;
+  line-height: 1.25;
+}
+.print-line + .print-line {
+  margin-top: 0.35mm;
+}
+.print-line-label {
+  flex: none;
+  opacity: 0.62;
+  font-size: 0.82em;
+  white-space: nowrap;
+}
+.print-line-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* 样品图：固定高度（测量不依赖图片是否加载完成），等比缩放居中 */
+.print-sample-img {
+  display: block;
+  height: 12mm;
+  width: auto;
+  max-width: 100%;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
 /* 数字类字段强制不换行（防 "44.4+0.1" 被拆成两行） */
 .print-table td.is-numeric {
   white-space: nowrap !important;

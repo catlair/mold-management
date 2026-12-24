@@ -195,6 +195,7 @@ pub(crate) fn set_file_path(state: State<AppState>, path: String) -> Result<Valu
     if !target.is_file() {
         return Err(format!("所选数据文件不存在「{}」", path));
     }
+    crate::db::ensure_schema_file(&path)?;
     excel::validate_workbook(target)?;
 
     // 与其他同时读取 file_path/config 的命令保持统一锁顺序，避免反向加锁。

@@ -280,6 +280,7 @@ pub fn restore_backup_zip(backup_path: &Path, data_file_path: &str) -> Result<bo
         if manifest.workbook != WORKBOOK_NAME || manifest.attachments != "attachments" {
             return Err("备份清单中的数据路径无效".to_string());
         }
+        crate::db::ensure_schema_file(&staged_workbook.to_string_lossy())?;
         excel::validate_workbook(&staged_workbook)?;
         let has_attachments = staged_attachments.exists();
         if has_attachments {

@@ -317,6 +317,7 @@ pub fn import_package(data_file_path: &str, data: &[u8]) -> Result<serde_json::V
         if manifest.workbook != WORKBOOK_NAME || manifest.attachments != "attachments" {
             return Err("数据包清单中的数据路径无效".to_string());
         }
+        crate::db::ensure_schema_file(&staged_workbook.to_string_lossy())?;
         excel::validate_workbook(&staged_workbook)?;
         attachments::validate_root(&staged_attachments)?;
 

@@ -208,6 +208,27 @@ fn read_xlsx_sheet_mapped_workbook(
             }
         }
     }
+    // 兼容旧版「螺丝规格表」表头：旧导出把客户/编号/电镀/备注放在规格表里，
+    // 现在改到「螺丝客户编号表」；旧文件导入时仍读出这些列，由调用方转成编号行。
+    if table_name == "螺丝规格表" {
+        let legacy_headers: &[(&str, &str)] = &[
+            ("客户名", "customer"),
+            ("外部ID", "externalId"),
+            ("客户库存码", "customerInventoryCode"),
+            ("电镀", "plating"),
+            ("其他备注", "remark"),
+        ];
+        if let Some(header_row) = range.rows().next() {
+            for (col_idx, cell) in header_row.iter().enumerate() {
+                let header = trimmed_sheet_name(&cell_to_string(cell));
+                for &(header_name, key) in legacy_headers {
+                    if header == header_name && !col_index.contains_key(key) {
+                        col_index.insert(key.to_string(), col_idx);
+                    }
+                }
+            }
+        }
+    }
     if col_index.is_empty() {
         return Err(format!(
             "工作表「{}」的表头与「{}」定义不匹配，无法导入",

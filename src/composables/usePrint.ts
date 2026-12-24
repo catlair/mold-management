@@ -15,8 +15,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { isTauriEnvironment } from '../api'
 import { isUserCancellation } from '../utils/errorFeedback'
 import { usePrintSettings } from './usePrintSettings'
-import { formatCell, type PrintColumn } from '../config/printColumns'
-import { appendToleranceContent } from '../utils/toleranceDisplay'
+import type { PrintColumn } from '../config/printColumns'
+import { printCellHtml } from '../utils/printCellHtml'
 
 const MM_PER_PX = 0.264583
 const PAGE_PADDING_MM = 20
@@ -192,9 +192,7 @@ function measureAndPaginate(
     columns.forEach((column) => {
       const td = document.createElement('td')
       if (column.numeric) td.className = 'is-numeric'
-      const content = formatCell(row, column)
-      if (column.tolerance) appendToleranceContent(td, content)
-      else td.textContent = content
+      td.innerHTML = printCellHtml(row, column)
       tr.appendChild(td)
     })
     tbody.appendChild(tr)
@@ -347,7 +345,7 @@ function measureAndPaginateGrouped(
       columns.forEach((column) => {
         const td = document.createElement('td')
         if (column.numeric) td.className = 'is-numeric'
-        td.textContent = formatCell(row, column)
+        td.innerHTML = printCellHtml(row, column)
         tr.appendChild(td)
       })
       tbody.appendChild(tr)

@@ -89,6 +89,15 @@ function isValidColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 }
 
+/** 螺丝规格打印列已从「逐字段」改为「字段块」：旧勾选映射到新块（块内任一旧字段被勾选 → 启用该块）。 */
+const SCREW_SPEC_BLOCK_MEMBERS: Record<string, string[]> = {
+  specInfo: ['name', 'headType', 'threadType'],
+  dimensions: ['headSize', 'headHeight', 'length', 'threadDiameter', 'shankLength'],
+  tooling: ['punch', 'die'],
+  material: ['wireMaterial', 'plating'],
+  customerInfo: ['customer', 'externalId', 'externalIdRemark', 'remark'],
+}
+
 function clonePageDefaults(pageKey: string, enabledFields?: string[]): PrintPageSettings {
   const defaults = DEFAULT_ENABLED_FIELDS[pageKey] ?? []
   // 旧字段迁移：externalId/remark 已合并为 externalIdRemark（2026-08-09），旧勾选自动映射到新列。
@@ -98,9 +107,18 @@ function clonePageDefaults(pageKey: string, enabledFields?: string[]): PrintPage
   }
   const migrated = (enabledFields ?? []).map(field => LEGACY_FIELD_MIGRATIONS[field] ?? field)
   const validFields = [...new Set(migrated)].filter(field => defaults.includes(field))
+  let finalFields = validFields
+  // 旧版螺丝规格的逐字段勾选（字段 id 已不存在）→ 映射到新的字段块；样品图默认开。
+  if (pageKey === 'screwSpec' && !finalFields.length && (enabledFields ?? []).length) {
+    const old = new Set((enabledFields ?? []).map(field => LEGACY_FIELD_MIGRATIONS[field] ?? field))
+    const mapped = Object.keys(SCREW_SPEC_BLOCK_MEMBERS)
+      .filter(group => SCREW_SPEC_BLOCK_MEMBERS[group].some(member => old.has(member)))
+      .filter(group => defaults.includes(group))
+    if (mapped.length) finalFields = [...mapped, 'sampleImage'].filter(field => defaults.includes(field))
+  }
   return {
     ...DEFAULT_PAGE_PRINT_SETTINGS,
-    enabledFields: validFields.length ? [...validFields] : [...defaults],
+    enabledFields: finalFields.length ? [...finalFields] : [...defaults],
     groupMode: DEFAULT_GROUP_MODE[pageKey] ?? 'none',
   }
 }

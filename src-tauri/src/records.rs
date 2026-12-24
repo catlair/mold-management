@@ -320,6 +320,46 @@ pub(crate) fn update_screw_attachment(
 
 
 #[tauri::command]
+pub(crate) async fn set_screw_sample_image(
+    state: State<'_, AppState>,
+    screw_spec_id: String,
+    source_path: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::sample_images::set(&path, &screw_spec_id, &source_path)
+    })
+    .await
+    .map_err(|e| format!("设置样品图失败: {}", e))?
+}
+
+#[tauri::command]
+pub(crate) fn get_screw_sample_image(
+    state: State<AppState>,
+    screw_spec_id: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let item = crate::sample_images::get_by_spec(&path, &screw_spec_id)?;
+    Ok(item.unwrap_or(Value::Null))
+}
+
+#[tauri::command]
+pub(crate) fn list_screw_sample_images(state: State<AppState>) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let items = crate::sample_images::list_all(&path)?;
+    serde_json::to_value(items).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn delete_screw_sample_image(
+    state: State<AppState>,
+    screw_spec_id: String,
+) -> Result<bool, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    crate::sample_images::delete_by_spec(&path, &screw_spec_id)
+}
+
+#[tauri::command]
 pub(crate) fn delete_screw_attachment(state: State<AppState>, attachment_id: String) -> Result<bool, String> {
     let path = state.file_path.lock().map_err(|e| e.to_string())?;
     attachments::delete(&path, &attachment_id)

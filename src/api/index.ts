@@ -44,13 +44,24 @@ export interface AttachmentContent {
   rawBytes?: ArrayBuffer
 }
 
+// 清空可清除下拉框（t-select clearable）时，TDesign 把 v-model 置为 undefined；
+// Tauri invoke 走 JSON 序列化会丢掉值为 undefined 的键 → 后端收不到该字段 → 旧值原样保留，
+// 表现为「只能换不能清空」。这里统一把 undefined/null 规范成空字符串，确保清空能落库。
+function normalizePayload(data: Record<string, any> | null | undefined): Record<string, any> {
+  const out: Record<string, any> = {}
+  for (const [k, v] of Object.entries(data ?? {})) {
+    out[k] = v === undefined || v === null ? '' : v
+  }
+  return out
+}
+
 // 创建通用 CRUD API：Tauri invoke 本地 SQLite。
 function createApi(sheetName: string) {
   return {
     getAll: () => invoke<any[]>('get_all_records', { sheetName }),
     getById: (id: string) => invoke<any>('get_record', { sheetName, id }),
     add: async (data: any) => {
-      const created = await invoke<any>('add_record', { sheetName, item: data })
+      const created = await invoke<any>('add_record', { sheetName, item: normalizePayload(data) })
       const name = (created && (created.name || created.id)) || ''
       const recordId = (created && (created.id ?? '')) || ''
       // 写入操作日志（本地 SQLite）
@@ -70,9 +81,10 @@ function createApi(sheetName: string) {
       } catch {
         before = null
       }
-      const updated = await invoke<any>('update_record', { sheetName, id, data })
+      const payload = normalizePayload(data)
+      const updated = await invoke<any>('update_record', { sheetName, id, data: payload })
       const curName = (before && (before.name || id)) || id
-      const changes = Object.entries(data)
+      const changes = Object.entries(payload)
         .filter(([k, v]) => k !== 'id' && String((before && before[k]) ?? '') !== String(v ?? ''))
         .map(([k, v]) => `${k}: ${String((before && before[k]) ?? '') || '空'}→${String(v ?? '') || '空'}`)
       invoke('log_operation', {
@@ -106,6 +118,7 @@ function createApi(sheetName: string) {
 // 表名常量
 export const SHEETS = {
   SCREW_SPEC: '螺丝规格表',
+  SCREW_CUSTOMER_CODE: '螺丝客户编号表',
   PUNCH_INFO: '冲头信息表',
   PUNCH_ORDER: '冲头入库记录',
   PUNCH_USE: '冲头领用记录',
@@ -139,6 +152,7 @@ export const SHEETS = {
 
 // 各模块 API
 export const screwSpecApi = createApi(SHEETS.SCREW_SPEC)
+export const screwCustomerCodeApi = createApi(SHEETS.SCREW_CUSTOMER_CODE)
 
 export const screwAttachmentApi = {
   list: (screwSpecId: string) => invoke<ScrewAttachment[]>('list_screw_attachments', { screwSpecId }),
@@ -159,6 +173,15 @@ export const screwAttachmentApi = {
   update: (attachmentId: string, data: { displayName?: string; annotations?: AttachmentAnnotation[]; sortOrder?: number }) =>
     invoke<ScrewAttachment>('update_screw_attachment', { attachmentId, ...data }),
   remove: (attachmentId: string) => invoke<boolean>('delete_screw_attachment', { attachmentId }),
+}
+
+/** 螺丝样品图（独立于附件）：一规格一张，dataUrl 存 SQLite。 */
+export const screwSampleImageApi = {
+  get: (screwSpecId: string) => invoke<any>('get_screw_sample_image', { screwSpecId }),
+  list: () => invoke<any[]>('list_screw_sample_images'),
+  set: (screwSpecId: string, sourcePath: string) =>
+    invoke<any>('set_screw_sample_image', { screwSpecId, sourcePath }),
+  remove: (screwSpecId: string) => invoke<boolean>('delete_screw_sample_image', { screwSpecId }),
 }
 
 export const punchApi = createApi(SHEETS.PUNCH_INFO)

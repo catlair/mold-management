@@ -30,7 +30,7 @@
         :stripe="true"
         :hover="true"
         :resizable="true"
-        :row-key="'id'"
+        :row-key="rowKey"
         :columns="resolvedColumns"
         :cell-empty-content="'-'"
         :table-layout="'fixed'"
@@ -68,8 +68,11 @@ const props = withDefaults(defineProps<{
   highlightId?: string
   /** 自定义补充匹配：常规字段归一化包含未命中时调用（如冲头名简写↔全写兼容，40p 命中 JMP M40）。返回 true 视为命中。 */
   customMatch?: (row: Record<string, unknown>, nkw: string) => boolean
+  /** 行 key 字段名（默认 id）。展开/扁平视图里一行可能对应多条明细时用自定义唯一键。 */
+  rowKey?: string
 }>(), {
   tableId: '',
+  rowKey: 'id',
 })
 
 // 目标行高亮：全局搜索跳转定位用（TDesign 行 props 函数接收 {row, rowIndex}）

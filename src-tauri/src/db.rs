@@ -53,6 +53,7 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
     // 历史表现：SHEETS 后来给「冲头-螺丝规格关联」「牙板-螺丝规格关联」等加了 isPrimary 列，
     // 但用户旧库里这些表没有该列，写入时直接报 "has no column named isPrimary"。
     migrate_columns(conn)?;
+    migrate_screw_customer_codes(conn)?;
     ensure_unique_indexes(conn)?;
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?1)",
@@ -93,6 +94,72 @@ fn migrate_columns(conn: &Connection) -> Result<(), String> {
             .map_err(|e| format!("为表「{}」补齐列「{}」失败: {}", sheet_name, key, e))?;
         }
     }
+    Ok(())
+}
+
+/// 迁移旧「螺丝规格表」上的客户字段到「螺丝客户编号表」（一规格多客户编号）。
+/// 幂等：meta 键 `screw_customer_code_migrated=1` 标记；旧列保留在库里但清空不再读写。
+/// 旧行只要有 customer/externalId/customerInventoryCode/plating/remark 任一非空 → 生成一条编号行。
+fn migrate_screw_customer_codes(conn: &Connection) -> Result<(), String> {
+    if meta_get(conn, "screw_customer_code_migrated")?.as_deref() == Some("1") {
+        return Ok(());
+    }
+    // 旧库才可能有这些列；新库直接标记完成。
+    let has_legacy = conn
+        .prepare("PRAGMA table_info(\"螺丝规格表\")")
+        .map_err(|e| format!("读取螺丝规格表结构失败: {}", e))?
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| format!("读取螺丝规格表列失败: {}", e))?
+        .filter_map(|r| r.ok())
+        .any(|name| name == "customer");
+    if has_legacy {
+        let mut next_seq: u32 = max_sequential_id(conn, "螺丝客户编号表", "KH").unwrap_or(0);
+        let mut stmt = conn
+            .prepare("SELECT id, customer, externalId, customerInventoryCode, plating, remark FROM \"螺丝规格表\"")
+            .map_err(|e| format!("读取螺丝规格表旧客户字段失败: {}", e))?;
+        let rows: Vec<(String, String, String, String, String, String)> = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                ))
+            })
+            .map_err(|e| format!("读取螺丝规格表旧客户字段失败: {}", e))?
+            .filter_map(|r| r.ok())
+            .collect();
+        let tx = conn.unchecked_transaction().map_err(|e| format!("开启迁移事务失败: {}", e))?;
+        for (spec_id, customer, external_id, inventory_code, plating, remark) in rows {
+            if customer.trim().is_empty()
+                && external_id.trim().is_empty()
+                && inventory_code.trim().is_empty()
+                && plating.trim().is_empty()
+                && remark.trim().is_empty()
+            {
+                continue;
+            }
+            if spec_id.trim().is_empty() {
+                continue;
+            }
+            next_seq += 1;
+            let code_id = format!("KH{:04}", next_seq);
+            tx.execute(
+                "INSERT OR REPLACE INTO \"螺丝客户编号表\" (id, screwSpecId, customer, externalId, customerInventoryCode, plating, remark)                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![code_id, spec_id, customer, external_id, inventory_code, plating, remark],
+            )
+            .map_err(|e| format!("迁移螺丝客户编号失败: {}", e))?;
+        }
+        tx.commit().map_err(|e| format!("提交螺丝客户编号迁移失败: {}", e))?;
+        // 清空旧列（列仍留在表里但不再使用）
+        conn.execute_batch(
+            "UPDATE \"螺丝规格表\" SET customer='', externalId='', customerInventoryCode='', plating='', remark='';",
+        )
+        .map_err(|e| format!("清空螺丝规格表旧客户字段失败: {}", e))?;
+    }
+    meta_set(conn, "screw_customer_code_migrated", "1")?;
     Ok(())
 }
 
@@ -673,6 +740,32 @@ pub fn create_snapshot(db_path: &str) -> Result<PathBuf, String> {
     Ok(snapshot)
 }
 
+/// 确保某数据库文件具备当前 schema（建缺失表 + 列迁移 + 数据迁移）。用于旧数据包/旧备份/旧数据文件在
+/// validate_db 之前自动升级（validate_db 要求所有 SHEETS 表存在）。
+pub fn ensure_schema_file(db_path: &str) -> Result<(), String> {
+    let conn = connect(db_path)?;
+    // 只对「已含至少一张业务表」的库做补表/迁移；任意 SQLite 文件不应被当成数据文件初始化。
+    let mut has_business_table = false;
+    for &(sheet_name, _) in excel::SHEETS {
+        let exists: Option<String> = conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?1",
+                params![sheet_name],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("校验数据文件失败「{}」: {}", db_path, e))?;
+        if exists.is_some() {
+            has_business_table = true;
+            break;
+        }
+    }
+    if !has_business_table {
+        return Err(format!("「{}」不是本系统的数据文件（缺少业务表）", db_path));
+    }
+    init_schema(&conn)
+}
+
 /// 从旧 Excel 一次性迁移全部表数据到数据库（仅当数据库尚无数据时执行）。
 pub fn migrate_from_xlsx(conn: &Connection, xlsx_path: &str) -> Result<(), String> {
     if !Path::new(xlsx_path).is_file() {
@@ -791,16 +884,111 @@ mod tests {
         init_schema(&conn)?;
         for (id, name) in rows {
             conn.execute(
-                "INSERT INTO \"螺丝规格表\" (id, customer, externalId, name, headType, \
+                "INSERT INTO \"螺丝规格表\" (id, name, headType, \
                  punch, threadType, die, headSize, headHeight, length, threadDiameter, \
-                 shankLength, wireMaterial, plating, remark) \
-                 VALUES (?1, '', '', ?2, '', '', '', '', '', '', '', '', '', '', '', '')",
+                 shankLength, wireMaterial) \
+                 VALUES (?1, ?2, '', '', '', '', '', '', '', '', '', '')",
                 params![id, name],
             )
             .map_err(|e| format!("插入测试数据失败: {}", e))?;
         }
         drop(conn);
         Ok(())
+    }
+
+    /// 非本系统的 SQLite（无任何业务表）不应被 ensure_schema_file 初始化成数据文件。
+    #[test]
+    fn ensure_schema_file_rejects_foreign_database() {
+        let path = temp_db_path("foreign");
+        let conn = connect(&path).unwrap();
+        conn.execute("CREATE TABLE unrelated (id TEXT)", []).unwrap();
+        drop(conn);
+        assert!(ensure_schema_file(&path).is_err());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 旧库迁移：螺丝规格表上的客户/编号/电镀/备注 → 螺丝客户编号表（一规格多客户编号），且幂等。
+    #[test]
+    fn migrate_legacy_customer_fields_into_screw_customer_codes() {
+        let path = temp_db_path("migrate_codes");
+        {
+            let conn = connect(&path).unwrap();
+            // 模拟旧库：螺丝规格表带旧客户列（新 SHEETS 已不含这些列）。
+            conn.execute_batch(
+                "CREATE TABLE \"螺丝规格表\" (id TEXT, customer TEXT, externalId TEXT, customerInventoryCode TEXT, name TEXT, headType TEXT, punch TEXT, threadType TEXT, die TEXT, headSize TEXT, headHeight TEXT, length TEXT, threadDiameter TEXT, shankLength TEXT, wireMaterial TEXT, plating TEXT, remark TEXT);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO \"螺丝规格表\" (id, customer, externalId, customerInventoryCode, name, headType, plating, remark) VALUES ('LS0001','客户A','EXT-1','INV-1','M3x8','盘头','镀锌','备注1')",
+                [],
+            )
+            .unwrap();
+            init_schema(&conn).unwrap();
+        }
+        let conn = connect(&path).unwrap();
+        let codes = get_all(&conn, "螺丝客户编号表").unwrap();
+        assert_eq!(codes.len(), 1);
+        assert_eq!(codes[0].get("id").map(String::as_str), Some("KH0001"));
+        assert_eq!(codes[0].get("screwSpecId").map(String::as_str), Some("LS0001"));
+        assert_eq!(codes[0].get("customer").map(String::as_str), Some("客户A"));
+        assert_eq!(codes[0].get("externalId").map(String::as_str), Some("EXT-1"));
+        assert_eq!(codes[0].get("customerInventoryCode").map(String::as_str), Some("INV-1"));
+        assert_eq!(codes[0].get("plating").map(String::as_str), Some("镀锌"));
+        assert_eq!(codes[0].get("remark").map(String::as_str), Some("备注1"));
+        // 规格本身仍保留
+        let spec = get_by_id(&conn, "螺丝规格表", "LS0001").unwrap().unwrap();
+        assert_eq!(spec.get("name").map(String::as_str), Some("M3x8"));
+        // 幂等：再次 init_schema 不应重复生成编号
+        init_schema(&conn).unwrap();
+        assert_eq!(get_all(&conn, "螺丝客户编号表").unwrap().len(), 1);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 旧库空客户字段不生成编号行。
+    #[test]
+    fn migrate_legacy_empty_customer_fields_creates_no_code() {
+        let path = temp_db_path("migrate_codes_empty");
+        {
+            let conn = connect(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE \"螺丝规格表\" (id TEXT, customer TEXT, externalId TEXT, customerInventoryCode TEXT, name TEXT, headType TEXT, punch TEXT, threadType TEXT, die TEXT, headSize TEXT, headHeight TEXT, length TEXT, threadDiameter TEXT, shankLength TEXT, wireMaterial TEXT, plating TEXT, remark TEXT);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO \"螺丝规格表\" (id, customer, externalId, customerInventoryCode, name, headType, plating, remark) VALUES ('LS0001','','','','M3x8','盘头','','')",
+                [],
+            )
+            .unwrap();
+            init_schema(&conn).unwrap();
+        }
+        let conn = connect(&path).unwrap();
+        assert!(get_all(&conn, "螺丝客户编号表").unwrap().is_empty());
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 删除螺丝规格会级联删除其客户编号。
+    #[test]
+    fn deleting_screw_spec_cascades_customer_codes() {
+        let path = temp_db_path("cascade_codes");
+        let conn = connect(&path).unwrap();
+        init_schema(&conn).unwrap();
+        let mut spec = HashMap::new();
+        spec.insert("id".to_string(), "LS0001".to_string());
+        spec.insert("name".to_string(), "M3x8".to_string());
+        insert_row(&conn, "螺丝规格表", &spec).unwrap();
+        let mut code = HashMap::new();
+        code.insert("id".to_string(), "KH0001".to_string());
+        code.insert("screwSpecId".to_string(), "LS0001".to_string());
+        code.insert("customer".to_string(), "客户A".to_string());
+        insert_row(&conn, "螺丝客户编号表", &code).unwrap();
+        drop(conn);
+        assert!(crate::excel::delete_row_cascade(&path, "螺丝规格表", "LS0001").unwrap());
+        let conn = connect(&path).unwrap();
+        assert!(get_all(&conn, "螺丝客户编号表").unwrap().is_empty());
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

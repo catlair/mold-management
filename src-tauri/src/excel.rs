@@ -94,6 +94,8 @@ fn cell_to_string(cell: &Data) -> String {
 pub fn get_sheet_prefix(sheet_name: &str) -> &'static str {
     match sheet_name {
         "螺丝规格表" => "LS",
+        "螺丝客户编号表" => "KH",
+        "螺丝样品图表" => "YP",
         "冲头信息表" => "CT",
         "冲头入库记录" => "CG",
         "冲头领用记录" => "CL",
@@ -214,6 +216,50 @@ pub fn import_sheets_from_xlsx(
     for (table, rows) in &parsed {
         db::replace_all_in_tx(&tx, table, rows)?;
         stats.insert(table.clone(), rows.len() as i64);
+    }
+    // 导入「螺丝规格表」后的两件事：
+    // 1) 旧版 Excel 把客户/编号/电镀/备注放在规格表里：有这些列的值就转成「螺丝客户编号表」行；
+    // 2) 规格表被整表替换后，清理指向不存在规格的孤儿客户编号。
+    if let Some(spec_rows) = parsed.get("螺丝规格表") {
+        let legacy_keys = ["customer", "externalId", "customerInventoryCode", "plating", "remark"];
+        let has_legacy = spec_rows.iter().any(|row| {
+            legacy_keys.iter().any(|k| row.get(*k).map(|v| !v.trim().is_empty()).unwrap_or(false))
+        });
+        if has_legacy {
+            let mut next_seq = db::max_sequential_id(&tx, "螺丝客户编号表", "KH").unwrap_or(0);
+            for row in spec_rows {
+                let spec_id = row.get("id").cloned().unwrap_or_default();
+                if spec_id.trim().is_empty() {
+                    continue;
+                }
+                let any_value = legacy_keys.iter().any(|k| row.get(*k).map(|v| !v.trim().is_empty()).unwrap_or(false));
+                if !any_value {
+                    continue;
+                }
+                next_seq += 1;
+                let mut code_row: HashMap<String, String> = HashMap::new();
+                code_row.insert("id".to_string(), format!("KH{:04}", next_seq));
+                code_row.insert("screwSpecId".to_string(), spec_id);
+                for key in legacy_keys {
+                    if let Some(v) = row.get(key) {
+                        code_row.insert(key.to_string(), v.clone());
+                    }
+                }
+                db::insert_row(&tx, "螺丝客户编号表", &code_row)?;
+            }
+        }
+        // 清理孤儿客户编号
+        tx.execute(
+            "DELETE FROM \"螺丝客户编号表\" WHERE screwSpecId NOT IN (SELECT id FROM \"螺丝规格表\")",
+            [],
+        )
+        .map_err(|e| format!("清理孤儿客户编号失败: {}", e))?;
+        // 清理孤儿样品图（规格被整表替换后不再有归属）
+        tx.execute(
+            "DELETE FROM \"螺丝样品图表\" WHERE screwSpecId NOT IN (SELECT id FROM \"螺丝规格表\")",
+            [],
+        )
+        .map_err(|e| format!("清理孤儿样品图失败: {}", e))?;
     }
     tx.commit().map_err(|e| format!("提交导入失败: {}", e))?;
     if !stats.is_empty() {
@@ -433,6 +479,8 @@ fn relation_cascades(sheet_name: &str) -> &'static [(&'static str, &'static str)
         "螺丝规格表" => &[
             ("冲头-螺丝规格关联", "screwSpecId"),
             ("牙板-螺丝规格关联", "screwSpecId"),
+            ("螺丝客户编号表", "screwSpecId"),
+            ("螺丝样品图表", "screwSpecId"),
         ],
         "冲头信息表" => &[("冲头-螺丝规格关联", "punchId")],
         "牙板信息表" => &[("牙板-螺丝规格关联", "dieId")],
@@ -517,7 +565,7 @@ pub fn delete_row_cascade(
 
 /// 导出分组定义：每组包含的业务表（用于按业务拆分 Excel 导入导出）。
 pub const EXPORT_GROUPS: &[(&str, &[&str])] = &[
-    ("螺丝规格", &["螺丝规格表"]),
+    ("螺丝规格", &["螺丝规格表", "螺丝客户编号表"]),
     (
         "冲头",
         &[
@@ -595,7 +643,23 @@ pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u
             db::get_all(&conn, "冲头-螺丝规格关联")?,
         );
     }
-    mold_core::excel_export::build_group_workbook(group_sheets, &tables)
+    // 样品图：SQLite 里存的是 data URL，解出字节交给 core 嵌到「螺丝规格表」的样品图列。
+    let mut sample_images: HashMap<String, Vec<u8>> = HashMap::new();
+    if group_sheets.contains(&"螺丝规格表") {
+        for row in db::get_all(&conn, "螺丝样品图表")? {
+            let Some(spec_id) = row.get("screwSpecId").filter(|v| !v.trim().is_empty()) else { continue };
+            let Some(bytes) = row.get("dataUrl").and_then(|url| decode_sample_image_data_url(url)) else { continue };
+            sample_images.insert(spec_id.clone(), bytes);
+        }
+    }
+    mold_core::excel_export::build_group_workbook_with_images(group_sheets, &tables, &sample_images)
+}
+
+/// 解码样品图 data URL（`data:image/jpeg;base64,...`）为图片字节。
+fn decode_sample_image_data_url(data_url: &str) -> Option<Vec<u8>> {
+    let (_, payload) = data_url.split_once(',')?;
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(payload.trim()).ok()
 }
 
 /// 导出全部业务表为单个 Excel（保留旧入口兼容，推荐改用分组导出）。
@@ -738,6 +802,65 @@ mod tests {
     }
 
 
+
+    /// 导出「螺丝规格」分组时，样品图作为图片嵌进 螺丝规格表 的「样品图」列（xlsx 内出现 media）。
+    #[test]
+    fn export_excel_group_embeds_sample_images() {
+        use base64::Engine as _;
+        let db_path = std::env::temp_dir()
+            .join(format!("mold-export-sample-{}.db", uuid::Uuid::new_v4().simple()))
+            .to_string_lossy()
+            .to_string();
+        let conn = db::connect(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        let mut spec = HashMap::new();
+        spec.insert("id".to_string(), "LS0001".to_string());
+        spec.insert("name".to_string(), "M3x8".to_string());
+        db::insert_row(&conn, "螺丝规格表", &spec).unwrap();
+        let img = image::RgbImage::from_fn(80, 80, |x, y| image::Rgb([x as u8, y as u8, 180]));
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut std::io::Cursor::new(&mut jpeg), 80)
+            .encode_image(&img)
+            .unwrap();
+        let mut sample = HashMap::new();
+        sample.insert("id".to_string(), "YP0001".to_string());
+        sample.insert("screwSpecId".to_string(), "LS0001".to_string());
+        sample.insert(
+            "dataUrl".to_string(),
+            format!(
+                "data:image/jpeg;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&jpeg)
+            ),
+        );
+        sample.insert("mimeType".to_string(), "image/jpeg".to_string());
+        db::insert_row(&conn, "螺丝样品图表", &sample).unwrap();
+        drop(conn);
+
+        let bytes = export_group_xlsx(&db_path, &["螺丝规格表"]).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .collect();
+        assert!(
+            names.iter().any(|name| name.starts_with("xl/media/")),
+            "xlsx 里应有嵌入的样品图: {:?}",
+            names
+        );
+        assert!(names.iter().any(|name| name.contains("drawings/drawing")));
+        // 表头应有「样品图」列
+        let mut xml = String::new();
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            if entry.name() == "xl/sharedStrings.xml" || entry.name() == "xl/worksheets/sheet1.xml" {
+                use std::io::Read;
+                let mut buf = String::new();
+                let _ = entry.read_to_string(&mut buf);
+                xml.push_str(&buf);
+            }
+        }
+        assert!(xml.contains("样品图"), "导出的螺丝规格表应有样品图表头");
+        let _ = std::fs::remove_file(&db_path);
+    }
 
     #[test]
     fn punch_short_and_full_names_share_unique_key() {

@@ -34,6 +34,13 @@ function formatScrewDieName(row: Record<string, any>): string {
 
 export type PrintAlign = 'left' | 'center' | 'right'
 
+/** 字段块里的一行：可选小标签 + 值（可走不对称公差渲染） */
+export interface PrintLine {
+  label?: string
+  value?: string
+  tolerance?: boolean
+}
+
 export interface PrintColumn {
   field: string
   label: string
@@ -44,6 +51,12 @@ export interface PrintColumn {
   /** 以专业上下偏差形式渲染不对称公差 */
   tolerance?: boolean
   format?: (row: Record<string, any>) => string
+  /** 字段块（多行「标签 值」）：有值时优先于 format / tolerance */
+  lines?: (row: Record<string, any>) => PrintLine[]
+  /** 图片列：返回图片 URL（data URL），空则留空 */
+  image?: (row: Record<string, any>) => string | undefined
+  /** 该列包含外部ID（打印设置里是否显示「外部ID 简写」开关） */
+  usesExternalId?: boolean
 }
 
 export function formatCell(row: Record<string, any>, column: PrintColumn): string {
@@ -52,45 +65,92 @@ export function formatCell(row: Record<string, any>, column: PrintColumn): strin
   return value == null || value === '' ? '' : String(value)
 }
 
+const textOf = (value: unknown): string => (value == null ? '' : String(value))
+
+/**
+ * 螺丝规格打印列（字段块版式）：一行 = 规格 × 客户编号。
+ * 每列是一个信息块（块内多行「标签 值」），首列是样品图；不再有「附件数」列（无意义）。
+ * 宽度合计 185mm，适配 A4 竖向。
+ */
 export const screwSpecPrintColumns: PrintColumn[] = [
-  { field: 'name', label: '螺丝名称', shortLabel: '名称', align: 'center', width: '18mm' },
-  { field: 'headType', label: '头型', shortLabel: '头型', align: 'center', width: '9mm' },
-  // 打印冲头列 = 简写 + 外显冲头（_punchPrimaryName 为关联表 isPrimary 优先的全称），不含规格。
-  { field: 'punch', label: '冲头', shortLabel: '冲头', align: 'center', width: '13mm', format: row => formatPunchName(row?._punchPrimaryName ?? row?.punch) },
-  { field: 'threadType', label: '牙型', shortLabel: '牙型', align: 'center', width: '11mm' },
-  { field: 'die', label: '牙板', shortLabel: '牙板', align: 'center', width: '13mm', format: formatScrewDieName },
-  { field: 'headSize', label: '头/垫片大小', shortLabel: '头/垫', align: 'center', width: '10mm', tolerance: true },
-  { field: 'headHeight', label: '头高', shortLabel: '头高', align: 'center', width: '14mm', numeric: true, tolerance: true },
-  { field: 'length', label: '长度', shortLabel: '长度', align: 'center', width: '13mm', numeric: true, tolerance: true },
-  { field: 'threadDiameter', label: '牙径', shortLabel: '牙径', align: 'center', width: '15mm', numeric: true, tolerance: true },
-  { field: 'shankLength', label: '光钉长度', shortLabel: '光钉', align: 'center', width: '13mm', numeric: true, tolerance: true },
-  { field: 'wireMaterial', label: '线材', shortLabel: '线材', align: 'center', width: '10mm' },
-  { field: 'plating', label: '电镀', shortLabel: '电镀', align: 'center', width: '8mm' },
-  { field: 'customer', label: '客户名', shortLabel: '客户', align: 'center', width: '11mm' },
   {
-    field: 'externalIdRemark',
-    label: '客户库存码/外部ID/备注',
-    shortLabel: '外部ID/备注',
+    field: 'sampleImage',
+    label: '样品图',
+    shortLabel: '图',
     align: 'center',
-    width: '16mm',
-    format: row => {
-      const cust = row?.customerInventoryCode == null ? '' : String(row.customerInventoryCode)
+    width: '20mm',
+    image: row => (row?._sampleImageUrl ? String(row._sampleImageUrl) : ''),
+  },
+  {
+    field: 'specInfo',
+    label: '规格（名称/头型/牙型）',
+    shortLabel: '规格',
+    align: 'center',
+    width: '30mm',
+    lines: row => [
+      { value: textOf(row?.name) },
+      { label: '头型', value: textOf(row?.headType) },
+      { label: '牙型', value: textOf(row?.threadType) },
+    ],
+  },
+  {
+    field: 'dimensions',
+    label: '尺寸（头/垫片大小、头高、长度、牙径、光钉长度）',
+    shortLabel: '尺寸',
+    align: 'center',
+    width: '50mm',
+    lines: row => [
+      { label: '头/垫', value: textOf(row?.headSize), tolerance: true },
+      { label: '头高', value: textOf(row?.headHeight), tolerance: true },
+      { label: '长度', value: textOf(row?.length), tolerance: true },
+      { label: '牙径', value: textOf(row?.threadDiameter), tolerance: true },
+      { label: '光钉', value: textOf(row?.shankLength), tolerance: true },
+    ],
+  },
+  {
+    field: 'tooling',
+    label: '冲头 / 牙板',
+    shortLabel: '冲头/牙板',
+    align: 'center',
+    width: '28mm',
+    lines: row => [
+      { label: '冲头', value: formatPunchName(row?._punchPrimaryName ?? row?.punch) },
+      { label: '牙板', value: formatScrewDieName(row) },
+    ],
+  },
+  {
+    field: 'material',
+    label: '线材 / 电镀',
+    shortLabel: '线材/电镀',
+    align: 'center',
+    width: '20mm',
+    lines: row => [
+      { label: '线材', value: textOf(row?.wireMaterial) },
+      { label: '电镀', value: textOf(row?.plating) },
+    ],
+  },
+  {
+    field: 'customerInfo',
+    label: '客户 / 编号 / 备注',
+    shortLabel: '客户/编号',
+    align: 'center',
+    width: '37mm',
+    usesExternalId: true,
+    lines: row => {
+      const cust = textOf(row?.customerInventoryCode)
       // 客户库存码优先：填写则用它替代外部ID（不并入外部ID），否则退回外部ID
       const externalId = (() => {
         const hasShort = row?._extShort != null && row._extShort !== ''
-        return hasShort
-          ? String(row._extShort)
-          : row?.externalId == null
-            ? ''
-            : String(row.externalId)
+        return hasShort ? String(row._extShort) : textOf(row?.externalId)
       })()
       const main = cust ? cust : externalId
-      const remark = row?.remark == null ? '' : String(row.remark)
-      if (main && remark) return `${main} / ${remark}`
-      return main || remark
+      return [
+        { label: '客户', value: textOf(row?.customer) },
+        { label: '编号', value: main },
+        { label: '备注', value: textOf(row?.remark) },
+      ]
     },
   },
-  { field: '_attachmentCount', label: '附件', shortLabel: '附件', align: 'center', width: '11mm', format: row => String(row?._attachmentCount || 0) },
 ]
 
 export const diePrintColumns: PrintColumn[] = [

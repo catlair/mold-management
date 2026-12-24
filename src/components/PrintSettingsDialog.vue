@@ -177,7 +177,7 @@ function buildDraft(): DraftSettings {
 }
 
 /** 当前页面是否有「外部ID/备注」列（仅螺丝规格），决定是否显示外部ID简写开关 */
-const hasExternalIdColumn = computed(() => props.columns.some(column => column.field === 'externalIdRemark'))
+const hasExternalIdColumn = computed(() => props.columns.some(column => column.usesExternalId || column.field === 'externalIdRemark'))
 
 const draft = reactive<DraftSettings>(buildDraft())
 

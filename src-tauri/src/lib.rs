@@ -1,4 +1,5 @@
 mod attachments;
+mod sample_images;
 mod backup;
 mod data_package;
 mod db;
@@ -206,6 +207,10 @@ pub fn run() {
             records::read_screw_attachment_raw,
             records::update_screw_attachment,
             records::delete_screw_attachment,
+            records::set_screw_sample_image,
+            records::get_screw_sample_image,
+            records::list_screw_sample_images,
+            records::delete_screw_sample_image,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

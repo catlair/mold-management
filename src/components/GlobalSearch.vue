@@ -103,7 +103,7 @@
 import { ref, nextTick, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  screwSpecApi, punchApi, dieApi, beltApi, mainMoldApi, scissorApi, upperPunchApi, punchLinkApi, dieLinkApi
+  screwSpecApi, screwCustomerCodeApi, punchApi, dieApi, beltApi, mainMoldApi, scissorApi, upperPunchApi, punchLinkApi, dieLinkApi
 } from '../api'
 import { settleNamedRequests, showBatchErrors } from '../utils/errorFeedback'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
@@ -143,6 +143,7 @@ async function loadAllData(): Promise<{ data: any[][]; failures: any[] }> {
     { label: '上冲', request: upperPunchApi.getAll() },
     { label: '冲头关联', request: punchLinkApi.getAll() },
     { label: '牙板关联', request: dieLinkApi.getAll() },
+    { label: '客户编号', request: screwCustomerCodeApi.getAll() },
   ])
   const data = values.map(v => Array.isArray(v) ? v : [])
   dataCache = { data, timestamp: Date.now() }
@@ -223,7 +224,7 @@ async function doSearch() {
   loading.value = true
   try {
     const { data, failures } = await loadAllData()
-    const [screws, punches, dies, belts, molds, scissors, upperPunches, punchRels, dieRels] = data
+    const [screws, punches, dies, belts, molds, scissors, upperPunches, punchRels, dieRels, customerCodes] = data
 
     const result: SearchGroup[] = []
 
@@ -241,14 +242,22 @@ async function doSearch() {
       if (d?.name) (dieNamesBySpecId[rel.screwSpecId] ??= []).push(d.name)
     }
 
-    // 螺丝规格 —— 搜索全部文本字段 + 关联冲头/牙板名
+    // 客户编号按规格分组（一规格多客户/多编号：客户、外部ID、客户库存码、电镀、备注）
+    const codesBySpecId: Record<string, any[]> = {}
+    for (const c of customerCodes) {
+      if (!c?.screwSpecId) continue
+      ;(codesBySpecId[c.screwSpecId] ??= []).push(c)
+    }
+
+    // 螺丝规格 —— 搜索全部文本字段 + 关联冲头/牙板名 + 客户编号字段
     const screwMatches = screws.filter((s: any) => matchFields(kw, [
       s.name, s.headType, s.threadType,
-      s.wireMaterial, s.externalId, s.customer, s.remark,
+      s.wireMaterial,
       s.headSize, s.headHeight, s.length, s.threadDiameter,
-      s.shankLength, s.plating,
+      s.shankLength,
       ...(punchNamesBySpecId[s.id] || []),
       ...(dieNamesBySpecId[s.id] || []),
+      ...((codesBySpecId[s.id] || []).flatMap((c: any) => [c.customer, c.externalId, c.customerInventoryCode, c.plating, c.remark])),
     ]))
     if (screwMatches.length) {
       result.push({
@@ -258,10 +267,12 @@ async function doSearch() {
         items: screwMatches.slice(0, MAX_PER_GROUP).map((s: any) => {
           const punches = punchNamesBySpecId[s.id] || []
           const dies = dieNamesBySpecId[s.id] || []
+          const codes = codesBySpecId[s.id] || []
+          const codeText = codes.map((c: any) => [c.customer, c.externalId, c.customerInventoryCode, c.plating].filter(Boolean).join(' / ')).filter(Boolean).join('；')
           return {
             id: s.id, name: s.name,
             desc: [
-              s.wireMaterial, s.externalId, s.customer, s.headType,
+              s.wireMaterial, s.headType, codeText,
               punches.length && `冲头:${punches.join('、')}`,
               dies.length && `牙板:${dies.join('、')}`,
             ].filter(Boolean).join(' · '),

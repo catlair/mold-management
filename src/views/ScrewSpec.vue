@@ -16,6 +16,10 @@
               <template #icon><t-icon name="add" /></template>
               添加规格
             </t-button>
+            <t-button variant="outline" @click="expandCodes = !expandCodes">
+              <template #icon><t-icon :name="expandCodes ? 'chevron-up' : 'chevron-down'" /></template>
+              {{ expandCodes ? '按规格汇总' : '按客户编号展开' }}
+            </t-button>
             <t-input v-model="tableSearch" placeholder="筛选当前表格..." clearable class="header-search-input">
               <template #prefix-icon><t-icon name="search" /></template>
             </t-input>
@@ -24,7 +28,7 @@
         </div>
       </template>
 
-        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch">
+        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="displayTableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch" :row-key="expandCodes ? '_rowKey' : 'id'">
         <ConfigurableTable field="name" title="螺丝名称" width="160" sortable />
         <ConfigurableTable field="headType" title="头型" width="120" sortable :filters="headTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
@@ -58,11 +62,13 @@
           <template #default="{ row }"><ToleranceDisplay :value="row.shankLength" /></template>
         </ConfigurableTable>
         <ConfigurableTable field="wireMaterial" title="线材" width="100" sortable />
-        <ConfigurableTable field="plating" title="电镀" width="120" sortable :filters="platingFilters" :filter-method="exactFilter" />
-        <ConfigurableTable field="customer" title="客户名" width="120" sortable :filters="customerFilters" :filter-method="exactFilter" />
-        <ConfigurableTable field="externalId" title="外部ID" width="120" sortable />
-        <ConfigurableTable field="customerInventoryCode" title="客户库存码" width="120" sortable />
-        <ConfigurableTable field="remark" title="备注" width="140" />
+        <ConfigurableTable field="_customerCodes" title="客户编号" width="220" :filters="customerCodeFilters" :filter-method="customerCodeFilterMethod">
+          <template #default="{ row }">
+            <t-button variant="text" theme="primary" size="small" @click="openCodesDialog(row)">
+              {{ expandCodes ? rowCodeText(row) : customerCodeSummary(row) }}
+            </t-button>
+          </template>
+        </ConfigurableTable>
         <ConfigurableTable title="附件" width="100" align="center">
           <template #default="{ row }">
             <t-button class="attachment-count-button" size="small" :theme="row._attachmentCount ? 'primary' : 'default'" variant="text" @click="openAttachmentPreview(row)">
@@ -167,39 +173,50 @@
               </t-select>
             </t-form-item>
           </t-col>
-          <t-col :xs="12" :sm="4" :md="4" :lg="3">
-            <t-form-item label="电镀">
-              <t-select v-model="form.plating" filterable creatable clearable placeholder="选择常用电镀或输入新值" style="width: 100%">
-                <t-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value">
-                  <span>{{ option.label }}</span>
-                  <span v-if="option.count" class="reuse-count">{{ option.count }} 次</span>
-                  <span v-else class="reuse-count">常用</span>
-                </t-option>
-              </t-select>
-            </t-form-item>
-          </t-col>
-          <t-col :xs="12" :sm="4" :md="4" :lg="3">
-            <t-form-item label="客户名">
-              <t-select v-model="form.customer" filterable creatable clearable placeholder="选择历史客户或输入新客户" style="width: 100%">
-                <t-option v-for="customer in customerOptions" :key="customer" :label="customer" :value="customer" />
-              </t-select>
-            </t-form-item>
-          </t-col>
-          <t-col :xs="12" :sm="4" :md="4" :lg="3">
-            <t-form-item label="外部ID">
-              <!-- 外部ID是原文编码（如 123-45），不走规格格式化，普通输入即可 -->
-              <t-input v-model="form.externalId" placeholder="如 A-001" clearable />
-            </t-form-item>
-          </t-col>
-          <t-col :xs="12" :sm="4" :md="4" :lg="3">
-            <t-form-item label="客户库存码">
-              <!-- 客户库存码是原文编码（如 12-34、10x20），不走规格格式化，普通输入即可 -->
-              <t-input v-model="form.customerInventoryCode" placeholder="客户方物料码（选填）" clearable />
+          <t-col :span="12">
+            <t-form-item label="客户编号">
+              <div class="customer-code-editor">
+                <div v-if="!form.customerCodes.length" class="customer-code-empty">暂无客户编号（可选填）。同一螺丝可加多个客户，同一客户也可有多个编号（电镀可不同）。</div>
+                <div v-for="(code, index) in form.customerCodes" :key="index" class="customer-code-row">
+                  <t-select v-model="code.customer" filterable creatable clearable placeholder="客户名" class="cc-customer">
+                    <t-option v-for="customer in customerOptions" :key="customer" :label="customer" :value="customer" />
+                  </t-select>
+                  <t-input v-model="code.externalId" placeholder="外部ID" class="cc-input" />
+                  <t-input v-model="code.customerInventoryCode" placeholder="客户库存码" class="cc-input" />
+                  <t-select v-model="code.plating" filterable creatable clearable placeholder="电镀" class="cc-plating">
+                    <t-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value">
+                      <span>{{ option.label }}</span>
+                      <span v-if="option.count" class="reuse-count">{{ option.count }} 次</span>
+                    </t-option>
+                  </t-select>
+                  <t-input v-model="code.remark" placeholder="备注" class="cc-input" />
+                  <t-button theme="danger" variant="text" @click="removeFormCode(index)" title="删除此客户编号">
+                    <t-icon name="delete" />
+                  </t-button>
+                </div>
+                <t-button variant="outline" size="small" @click="addFormCode">
+                  <template #icon><t-icon name="add" /></template>
+                  添加客户编号
+                </t-button>
+              </div>
             </t-form-item>
           </t-col>
           <t-col :span="12">
-            <t-form-item label="备注">
-              <t-textarea v-model="form.remark" placeholder="选填" :autosize="{ minRows: 2, maxRows: 4 }" />
+            <t-form-item label="样品图">
+              <div class="sample-image-panel">
+                <div class="sample-image-preview">
+                  <img v-if="form._sampleImageDataUrl" :src="form._sampleImageDataUrl" alt="样品图" />
+                  <span v-else class="sample-image-empty"><t-icon name="image" /> 暂无样品图</span>
+                </div>
+                <div class="sample-image-actions">
+                  <t-button size="small" variant="outline" :loading="sampleImageSaving" :disabled="!isEdit" @click="chooseSampleImage">
+                    <template #icon><t-icon name="image" /></template>
+                    {{ form._sampleImageDataUrl ? '更换图片' : '选择图片' }}
+                  </t-button>
+                  <t-button v-if="form._sampleImageDataUrl" size="small" variant="text" theme="danger" :disabled="!isEdit" @click="removeSampleImage">删除</t-button>
+                  <span class="sample-image-hint">{{ isEdit ? '打印 / 导出 Excel 时使用，只属于此规格' : '保存规格后可设置样品图' }}</span>
+                </div>
+              </div>
             </t-form-item>
           </t-col>
           <t-col :span="12">
@@ -341,6 +358,35 @@
       @changed="handleAttachmentChanged"
     />
 
+    <!-- 客户编号弹窗：同一螺丝的多个客户 / 同客户多个编号（电镀可不同） -->
+    <t-dialog attach="body" v-model:visible="codesDialogVisible" :header="`客户编号 · ${codesDialogRow.name || ''}`" width="min(94vw, 900px)" placement="center">
+      <div class="customer-code-dialog">
+        <div class="customer-code-dialog-tip">同一螺丝可挂多个客户；同一客户可有多个编号（外部ID / 客户库存码），电镀可不同。</div>
+        <div v-for="(code, index) in codesDialogItems" :key="index" class="customer-code-row">
+          <t-select v-model="code.customer" filterable creatable clearable placeholder="客户名" class="cc-customer">
+            <t-option v-for="customer in customerOptions" :key="customer" :label="customer" :value="customer" />
+          </t-select>
+          <t-input v-model="code.externalId" placeholder="外部ID" class="cc-input" />
+          <t-input v-model="code.customerInventoryCode" placeholder="客户库存码" class="cc-input" />
+          <t-select v-model="code.plating" filterable creatable clearable placeholder="电镀" class="cc-plating">
+            <t-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value" />
+          </t-select>
+          <t-input v-model="code.remark" placeholder="备注" class="cc-input" />
+          <t-button theme="danger" variant="text" @click="codesDialogItems.splice(index, 1)" title="删除此客户编号">
+            <t-icon name="delete" />
+          </t-button>
+        </div>
+        <t-button variant="outline" size="small" @click="codesDialogItems.push(emptyCustomerCode())">
+          <template #icon><t-icon name="add" /></template>
+          添加客户编号
+        </t-button>
+      </div>
+      <template #footer>
+        <t-button @click="codesDialogVisible = false">取消</t-button>
+        <t-button theme="primary" :loading="codesDialogSaving" @click="saveCodesDialog">保存</t-button>
+      </template>
+    </t-dialog>
+
     <PrintSettingsDialog
       v-model="printDialogVisible"
 mode="print"
@@ -367,8 +413,9 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { FormInstanceFunctions } from 'tdesign-vue-next'
-import { screwSpecApi, screwAttachmentApi, punchApi, dieApi, punchLinkApi, dieLinkApi, stockCalcApi } from '../api'
+import { screwSpecApi, screwCustomerCodeApi, screwSampleImageApi, screwAttachmentApi, punchApi, dieApi, punchLinkApi, dieLinkApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
 import { useHighlight } from '../composables/useHighlight'
 import { settleNamedRequests, showBatchErrors, showDetailedError } from '../utils/errorFeedback'
@@ -398,6 +445,207 @@ const { isFullscreen } = inject<any>('fullscreen')!
 
 const tableData = ref<any[]>([])
 const tableSearch = ref('')
+
+// ====== 客户编号（螺丝客户编号表：一规格多客户、同客户多编号/电镀） ======
+const expandCodes = ref(false)
+
+interface CustomerCode {
+  id?: string
+  screwSpecId?: string
+  customer: string
+  externalId: string
+  customerInventoryCode: string
+  plating: string
+  remark: string
+}
+function emptyCustomerCode(): CustomerCode {
+  return { customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '' }
+}
+
+/** 规格视图：客户编号摘要（点击打开编号弹窗） */
+function customerCodeSummary(row: any): string {
+  const codes: CustomerCode[] = row?._customerCodes || []
+  if (!codes.length) return '未设客户编号'
+  const customers = new Set(codes.map(c => String(c.customer || '').trim()).filter(Boolean))
+  return `${customers.size} 个客户 · ${codes.length} 个编号`
+}
+
+/** 展开视图：当前行（规格×编号）的编号文本 */
+function rowCodeText(row: any): string {
+  const parts = [row.customer, row.externalId, row.customerInventoryCode, row.plating]
+    .map(v => String(v ?? '').trim())
+    .filter(Boolean)
+  return parts.join(' / ') || '未设客户编号'
+}
+
+/** 按客户编号展开后的行：每行 = 规格 × 一个客户编号（无编号的规格仍占一行） */
+const displayTableData = computed(() => {
+  if (!expandCodes.value) return tableData.value
+  const out: any[] = []
+  for (const row of tableData.value) {
+    const codes: CustomerCode[] = row._customerCodes || []
+    if (!codes.length) {
+      out.push({
+        ...row,
+        _rowKey: `${row.id}#`,
+        customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '',
+      })
+    } else {
+      for (const code of codes) {
+        out.push({
+          ...row,
+          _rowKey: `${row.id}#${code.id || ''}`,
+          _codeId: code.id || '',
+          customer: code.customer || '',
+          externalId: code.externalId || '',
+          customerInventoryCode: code.customerInventoryCode || '',
+          plating: code.plating || '',
+          remark: code.remark || '',
+        })
+      }
+    }
+  }
+  return out
+})
+
+/** 客户编号列筛选：客户 / 电镀（规格视图按 _customerCodes 任一匹配，展开视图按行字段） */
+const customerCodeFilters = computed(() => {
+  const customers = new Set<string>()
+  const platings = new Set<string>()
+  for (const row of tableData.value) {
+    for (const code of (row._customerCodes || []) as CustomerCode[]) {
+      if (code.customer && String(code.customer).trim()) customers.add(String(code.customer).trim())
+      if (code.plating && String(code.plating).trim()) platings.add(String(code.plating).trim())
+    }
+  }
+  return [
+    ...[...customers].sort((a, b) => a.localeCompare(b, 'zh-CN')).map(v => ({ label: `客户：${v}`, value: `customer:${v}` })),
+    ...[...platings].sort((a, b) => a.localeCompare(b, 'zh-CN')).map(v => ({ label: `电镀：${v}`, value: `plating:${v}` })),
+  ]
+})
+
+function customerCodeFilterMethod({ value, row }: any): boolean {
+  const values: string[] = Array.isArray(value) ? value : [value]
+  if (!values.length) return true
+  const codes: CustomerCode[] = expandCodes.value ? [row as CustomerCode] : (row._customerCodes || [])
+  return values.some((v) => {
+    const s = String(v)
+    if (s.startsWith('customer:')) return codes.some(c => String(c.customer || '').trim() === s.slice('customer:'.length))
+    if (s.startsWith('plating:')) return codes.some(c => String(c.plating || '').trim() === s.slice('plating:'.length))
+    return false
+  })
+}
+
+// 客户编号弹窗（列表点击「客户编号」打开）
+const codesDialogVisible = ref(false)
+const codesDialogSaving = ref(false)
+const codesDialogRow = ref<any>({})
+const codesDialogItems = ref<CustomerCode[]>([])
+
+// 样品图（独立于附件，一规格一张；存 SQLite data URL）
+const sampleImageSaving = ref(false)
+
+async function loadSampleImage(specId: string) {
+  form.value._sampleImageDataUrl = ''
+  if (!specId) return
+  try {
+    const item = await screwSampleImageApi.get(specId)
+    if (form.value.id === specId) form.value._sampleImageDataUrl = item?.dataUrl || ''
+  } catch (error) {
+    console.warn('读取样品图失败', error)
+  }
+}
+
+async function chooseSampleImage() {
+  if (!form.value.id) return
+  try {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }],
+    })
+    if (!selected || Array.isArray(selected)) return
+    sampleImageSaving.value = true
+    const saved = await screwSampleImageApi.set(form.value.id, String(selected))
+    form.value._sampleImageDataUrl = saved?.dataUrl || ''
+    MessagePlugin.success('样品图已更新')
+  } catch (error) {
+    showDetailedError('设置样品图', error)
+  } finally {
+    sampleImageSaving.value = false
+  }
+}
+
+async function removeSampleImage() {
+  if (!form.value.id) return
+  try {
+    await confirmDialog({ body: '确定删除此规格的样品图？', header: '提示' })
+    await screwSampleImageApi.remove(form.value.id)
+    form.value._sampleImageDataUrl = ''
+    MessagePlugin.success('样品图已删除')
+  } catch (error) {
+    if (!(error instanceof Error && error.message === 'cancel')) showDetailedError('删除样品图', error)
+  }
+}
+
+function openCodesDialog(row: any) {
+  codesDialogRow.value = row
+  codesDialogItems.value = (row._customerCodes || []).map((c: CustomerCode) => ({ ...emptyCustomerCode(), ...c }))
+  codesDialogVisible.value = true
+}
+
+async function saveCodesDialog() {
+  const row = codesDialogRow.value
+  if (!row?.id) return
+  codesDialogSaving.value = true
+  try {
+    await syncCustomerCodes(row.id, codesDialogItems.value, row._customerCodes || [])
+    codesDialogVisible.value = false
+    MessagePlugin.success('客户编号已保存')
+    await loadData()
+  } catch (error) {
+    showDetailedError('保存客户编号', error)
+  } finally {
+    codesDialogSaving.value = false
+  }
+}
+
+/** 保存客户编号：按差异新增/更新/删除（对照原编号列表） */
+async function syncCustomerCodes(specId: string, codes: CustomerCode[], original: CustomerCode[]) {
+  const originalIds = new Set(original.map(c => c.id).filter(Boolean))
+  const keptIds = new Set<string>()
+  for (const code of codes) {
+    const payload = {
+      screwSpecId: specId,
+      customer: String(code.customer ?? ''),
+      externalId: String(code.externalId ?? ''),
+      customerInventoryCode: String(code.customerInventoryCode ?? ''),
+      plating: String(code.plating ?? ''),
+      remark: String(code.remark ?? ''),
+    }
+    const allEmpty = Object.values(payload).every(v => !String(v).trim())
+    if (allEmpty) continue
+    if (code.id && originalIds.has(code.id)) {
+      await screwCustomerCodeApi.update(code.id, payload)
+      keptIds.add(code.id)
+    } else {
+      const created = await screwCustomerCodeApi.add(payload)
+      if (created?.id) keptIds.add(String(created.id))
+    }
+  }
+  for (const old of original) {
+    if (old.id && !keptIds.has(old.id)) await screwCustomerCodeApi.remove(old.id)
+  }
+}
+
+// 编辑弹窗里的客户编号编辑
+function addFormCode() {
+  if (!Array.isArray(form.value.customerCodes)) form.value.customerCodes = []
+  form.value.customerCodes.push(emptyCustomerCode())
+}
+function removeFormCode(index: number | string) {
+  form.value.customerCodes.splice(Number(index), 1)
+}
 
 const { highlightId } = useHighlight(tableData)
 const punchList = ref<any[]>([])
@@ -457,9 +705,44 @@ function openPrint() {
   printDialogVisible.value = true
 }
 
-function runPrintAction() {
+/** 打印行 = 规格 × 客户编号（无客户编号的规格打印一行，客户字段为空） */
+function printExpandedRows(): any[] {
+  const rows: any[] = []
+  for (const row of tableData.value) {
+    const codes: CustomerCode[] = row._customerCodes || []
+    if (!codes.length) {
+      rows.push({ ...row, customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '' })
+      continue
+    }
+    for (const code of codes) {
+      rows.push({
+        ...row,
+        customer: code.customer || '',
+        externalId: code.externalId || '',
+        customerInventoryCode: code.customerInventoryCode || '',
+        plating: code.plating || '',
+        remark: code.remark || '',
+      })
+    }
+  }
+  return rows
+}
+
+async function runPrintAction() {
   const groupMode = getPageSettings('screwSpec').groupMode
-  print('screwSpec', [...tableData.value].sort(sortScrewSpecs), screwSpecPrintColumns, {
+  const rows = printExpandedRows()
+  // 样品图：规格级（同规格的多个客户编号行共用一张），打印前一次性取回 data URL
+  try {
+    const samples = await screwSampleImageApi.list()
+    const bySpec: Record<string, string> = {}
+    for (const item of samples || []) {
+      if (item?.screwSpecId && item?.dataUrl) bySpec[String(item.screwSpecId)] = String(item.dataUrl)
+    }
+    for (const row of rows) row._sampleImageUrl = bySpec[String(row.id)] || ''
+  } catch (error) {
+    console.warn('加载样品图失败，本次打印不带样品图', error)
+  }
+  print('screwSpec', rows.sort(sortScrewSpecs), screwSpecPrintColumns, {
     title: '螺丝规格明细表',
     ...(groupMode === 'customer' ? { groupBy: (row: any) => row.customer } : {}),
   })
@@ -553,21 +836,41 @@ const COMMON_PLATING_OPTIONS = ['无', '白锌', '彩锌', '蓝白锌', '黑锌'
 const headTypeOptions = computed(() => buildReuseOptions('headType'))
 const threadTypeOptions = computed(() => buildReuseOptions('threadType'))
 const wireMaterialOptions = computed(() => buildReuseOptions('wireMaterial'))
-const platingOptions = computed(() => buildReuseOptions('plating', COMMON_PLATING_OPTIONS))
 
 const headTypeFilters = computed(() => buildFilters(tableData.value, 'headType'))
 const threadTypeFilters = computed(() => buildFilters(tableData.value, 'threadType'))
-// 历史客户名（去重，供选择）
-const customerOptions = computed(() => [...new Set(tableData.value.map(item => item.customer).filter((value): value is string => !!value && value.trim() !== ''))])
-const platingFilters = computed(() => buildFilters(tableData.value, 'plating'))
-// 客户名筛选（与头型/牙型/电镀一致：列头下拉精确筛选）
-const customerFilters = computed(() => buildFilters(tableData.value, 'customer'))
+
+/** 所有客户编号里的电镀使用次数（含常用预设） */
+const platingOptions = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of tableData.value) {
+    for (const code of (row._customerCodes || []) as CustomerCode[]) {
+      const value = String(code.plating ?? '').trim()
+      if (value) counts.set(value, (counts.get(value) || 0) + 1)
+    }
+  }
+  for (const preset of COMMON_PLATING_OPTIONS) {
+    const value = preset.trim()
+    if (value && !counts.has(value)) counts.set(value, 0)
+  }
+  return [...counts.entries()]
+    .map(([value, count]) => ({ value, label: value, count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-CN'))
+})
+
+// 历史客户名（来自所有客户编号，去重，供选择）
+const customerOptions = computed(() => [...new Set(
+  tableData.value.flatMap((item: any) => ((item._customerCodes || []) as CustomerCode[]).map(c => String(c.customer ?? '').trim()))
+    .filter((value: string) => value !== ''),
+)])
 
 const form = ref<any>({
-  id: '', customer: '', externalId: '', customerInventoryCode: '', name: '', headType: '',
+  id: '', name: '', headType: '',
   punch: [], threadType: '', die: [], headSize: '', headHeight: '',
-  length: '', threadDiameter: '', shankLength: '', wireMaterial: '', plating: '', remark: ''
+  length: '', threadDiameter: '', shankLength: '', wireMaterial: '',
+  customerCodes: [] as CustomerCode[],
 })
+const originalCustomerCodes = ref<CustomerCode[]>([])
 
 // 解析关联表：保留具体的记录 ID，同时解析出完整名称用于显示
 function resolveLinks(linkIdField: string, links: any[], infoList: any[]): Record<string, { ids: string[], names: string[] }> {
@@ -637,15 +940,23 @@ async function loadData() {
       { label: '冲头关联', request: punchLinkApi.getAll() },
       { label: '牙板关联', request: dieLinkApi.getAll() },
       { label: '附件数量', request: screwAttachmentApi.counts() },
+      { label: '客户编号', request: screwCustomerCodeApi.getAll() },
     ])
-    const [screws, punches, dies, punchLinks, dieLinks, counts] = values as [
+    const [screws, punches, dies, punchLinks, dieLinks, counts, customerCodes] = values as [
       any[] | undefined,
       any[] | undefined,
       any[] | undefined,
       any[] | undefined,
       any[] | undefined,
       Record<string, number> | undefined,
+      any[] | undefined,
     ]
+    const codesBySpec: Record<string, CustomerCode[]> = {}
+    for (const code of (customerCodes || [])) {
+      const specId = String(code?.screwSpecId ?? '')
+      if (!specId) continue
+      ;(codesBySpec[specId] ??= []).push(code as CustomerCode)
+    }
     const availablePunches = punches || punchList.value
     const availableDies = dies || dieList.value
     const punchMap = punchLinks ? resolveLinks('punchId', punchLinks, availablePunches) : {}
@@ -698,6 +1009,7 @@ async function loadData() {
           // 打印专用：仅保留当前主显牙板的纯名称，不含机型/线径。
           _diePrimaryName: primaryDie.name,
           _attachmentCount: availableCounts[screw.id] || 0,
+          _customerCodes: codesBySpec[screw.id] || [],
         }
       })
     }
@@ -814,10 +1126,13 @@ function handleAttachmentChanged(count: number) {
 function handleAdd() {
   isEdit.value = false
   form.value = {
-    id: '', customer: '', externalId: '', customerInventoryCode: '', name: '', headType: '',
+    id: '', name: '', headType: '',
     punch: [], threadType: '', die: [], headSize: '', headHeight: '',
-    length: '', threadDiameter: '', shankLength: '', wireMaterial: '', plating: '', remark: ''
+    length: '', threadDiameter: '', shankLength: '', wireMaterial: '',
+    customerCodes: [],
+    _sampleImageDataUrl: '',
   }
+  originalCustomerCodes.value = []
   dialogVisible.value = true
 }
 
@@ -829,8 +1144,12 @@ function handleEdit(row: any) {
     ...row,
     punch: row.punch === NONE_OPTION ? [NONE_OPTION] : punchNames,
     die: row.die === NONE_OPTION ? [NONE_OPTION] : dieNames,
+    customerCodes: (row._customerCodes || []).map((c: CustomerCode) => ({ ...emptyCustomerCode(), ...c })),
   }
+  originalCustomerCodes.value = (row._customerCodes || []).map((c: CustomerCode) => ({ ...emptyCustomerCode(), ...c }))
+  form.value._sampleImageDataUrl = ''
   dialogVisible.value = true
+  void loadSampleImage(row.id)
 }
 
 async function handleDelete(row: any) {
@@ -878,54 +1197,75 @@ async function syncLinks(screwSpecId: string, itemIdField: string, names: string
 // 搜索补充匹配：冲头列（含 _punchNames 关联名单）按简写↔全写兼容命中（40p 命中 JMP M40）
 function screwSearchMatch(row: Record<string, unknown>, nkw: string): boolean {
   const names = [String(row?.punch ?? ''), ...((row?._punchNames as string[] | undefined) ?? [])]
-  return names.some((n) => n && punchNameContains(n, nkw))
+  if (names.some((n) => n && punchNameContains(n, nkw))) return true
+  // 规格视图里客户编号存在 _customerCodes（DataTable 默认跳过 _ 字段），这里补充匹配
+  const codes = (row?._customerCodes as CustomerCode[] | undefined) ?? []
+  return codes.some(c => [c.customer, c.externalId, c.customerInventoryCode, c.plating, c.remark]
+    .some(v => v && String(v).toLowerCase().includes(nkw)))
 }
 
-// 规则 A：名称 + 头型 + 牙型 三个字段全部一致（至少一个非空，避免空记录误报）
-// 规则 B：外部ID + 客户 全部一致且均非空（留空不算）
+// 重复判断（一规格多客户编号模型）：
+// - 物理规格重复：名称 + 头型 + 牙型 三项一致（至少一项非空）→ 提示可直接在该规格下加客户编号；
+// - 客户编号重复：同客户 + 同外部ID，或同客户 + 同客户库存码（非空才算）→ 提示。
 function specFieldKey(value: unknown): string {
   if (value === undefined || value === null) return ''
   return parseSpecText(String(value)).key
 }
 
-function duplicateReason(a: Record<string, any>, b: Record<string, any>): string {
-  // 客户不一致 → 视为独立规格，不算重复
-  const customerA = specFieldKey(a.customer)
-  const customerB = specFieldKey(b.customer)
-  if (customerA !== customerB) return ''
-
-  // 外部 ID 都非空且不同 → 不同产品（如 V 1 / N 1 / D 932），不算重复
-  const extA = specFieldKey(a.externalId)
-  const extB = specFieldKey(b.externalId)
-  if (extA && extB && extA !== extB) return ''
-
-  const nameA = specFieldKey(a.name)
-  const nameB = specFieldKey(b.name)
-  const headA = specFieldKey(a.headType)
-  const headB = specFieldKey(b.headType)
-  const threadA = specFieldKey(a.threadType)
-  const threadB = specFieldKey(b.threadType)
-  if ((nameA || headA || threadA) && nameA === nameB && headA === headB && threadA === threadB) {
-    return `名称、头型、牙型相同：${b.name || '-'} / ${b.headType || '-'} / ${b.threadType || '-'}（客户：${b.customer || '-'}${extA && extB ? `，外部ID：${b.externalId}` : ''}）`
-  }
-
-  // 外部ID + 客户 相同（externalId 至少一方非空时）
-  if (extA && extB && customerA && customerB && extA === extB) {
-    return `外部ID、客户相同：${b.externalId} / ${b.customer}`
-  }
-
-  return ''
-}
-
 function buildDuplicateReport(): string[] {
-  const lines: string[] = []
+  const lines = new Set<string>()
   const editingId = isEdit.value ? form.value.id : ''
+  const nameA = specFieldKey(form.value.name)
+  const headA = specFieldKey(form.value.headType)
+  const threadA = specFieldKey(form.value.threadType)
+
   for (const row of tableData.value) {
     if (row.id === editingId) continue
-    const reason = duplicateReason(form.value, row)
-    if (reason) lines.push(`• ${reason}`)
+    const nameB = specFieldKey(row.name)
+    const headB = specFieldKey(row.headType)
+    const threadB = specFieldKey(row.threadType)
+    if ((nameA || headA || threadA) && nameA === nameB && headA === headB && threadA === threadB) {
+      lines.add(`• 已有相同规格：${row.name || '-'} / ${row.headType || '-'} / ${row.threadType || '-'}（可直接在该规格下添加客户编号）`)
+    }
   }
-  return lines
+
+  // 本次表单里的客户编号
+  const codes: CustomerCode[] = Array.isArray(form.value.customerCodes) ? form.value.customerCodes : []
+  // 其它规格的客户编号（编辑时排除本规格自己的编号）
+  const others: { code: CustomerCode; specName: string }[] = []
+  for (const row of tableData.value) {
+    for (const c of (row._customerCodes || []) as CustomerCode[]) {
+      if (row.id === editingId) continue
+      others.push({ code: c, specName: row.name || '' })
+    }
+  }
+  for (const code of codes) {
+    const cust = specFieldKey(code.customer)
+    if (!cust) continue
+    const ext = String(code.externalId ?? '').trim()
+    const inv = String(code.customerInventoryCode ?? '').trim()
+    for (const { code: other } of others) {
+      if (specFieldKey(other.customer) !== cust) continue
+      if (ext && String(other.externalId ?? '').trim() === ext) {
+        lines.add(`• 客户编号重复：客户 ${code.customer} / 外部ID ${ext}`)
+      }
+      if (inv && String(other.customerInventoryCode ?? '').trim() === inv) {
+        lines.add(`• 客户编号重复：客户 ${code.customer} / 客户库存码 ${inv}`)
+      }
+    }
+    // 同一份表单内互相重复（忽略自身）
+    for (const other of codes) {
+      if (other === code) continue
+      if (specFieldKey(other.customer) !== cust) continue
+      if (ext && String(other.externalId ?? '').trim() === ext) {
+        lines.add(`• 客户编号重复：客户 ${code.customer} / 外部ID ${ext}`)
+      }
+      if (inv && String(other.customerInventoryCode ?? '').trim() === inv) {
+        lines.add(`• 客户编号重复：客户 ${code.customer} / 客户库存码 ${inv}`)
+      }
+    }
+  }
+  return [...lines]
 }
 
 async function handleSubmit() {
@@ -962,8 +1302,9 @@ async function handleSubmit() {
       const dieNames = selectedDieNames.filter((name: string) => name !== NONE_OPTION)
       // 主表只提交真实业务字段；排除以 _ 开头的前端内部辅助字段，
       // 避免 _punchNames/_dieNames/_punchIds 等被后端日志误判为字段变更。
+      const LEGACY_CUSTOMER_KEYS = ['customer', 'externalId', 'customerInventoryCode', 'plating', 'remark', 'customerCodes']
       const businessFields = Object.fromEntries(
-        Object.entries(form.value).filter(([key]) => !key.startsWith('_')),
+        Object.entries(form.value).filter(([key]) => !key.startsWith('_') && !LEGACY_CUSTOMER_KEYS.includes(key)),
       )
       const payload = {
         ...businessFields,
@@ -979,6 +1320,8 @@ async function handleSubmit() {
         const result = await screwSpecApi.add(payload)
         specId = result.id
       }
+      // 同步客户编号（规格 × 客户 × 编号 × 电镀），按差异新增/更新/删除
+      await syncCustomerCodes(specId, Array.isArray(form.value.customerCodes) ? form.value.customerCodes : [], originalCustomerCodes.value)
       // 同步关联表（用信息表的 ID）
       await syncLinks(specId, 'punchId', punchNames, punchLinkApi, punchList.value)
       await syncLinks(specId, 'dieId', dieNames, dieLinkApi, dieList.value, true)
@@ -1018,4 +1361,24 @@ async function handleSubmit() {
 .form-attachment-panel span { color: var(--text-muted); font-size: 11px; }
 .form-attachment-icon { width: 38px; height: 38px; display: grid; place-items: center; flex-shrink: 0; border-radius: 10px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card-bg)); }
 .form-attachment-icon .t-icon { font-size: 18px; }
+
+/* 客户编号编辑器（一规格多客户 / 同客户多编号） */
+.customer-code-editor { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.customer-code-empty { color: var(--text-muted); font-size: 12px; }
+.customer-code-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.customer-code-row .cc-customer { width: 150px; flex: 0 0 150px; }
+.customer-code-row .cc-plating { width: 130px; flex: 0 0 130px; }
+.customer-code-row .cc-input { width: 130px; flex: 1 1 110px; min-width: 90px; }
+.customer-code-dialog { display: flex; flex-direction: column; gap: 8px; }
+.customer-code-dialog-tip { color: var(--text-muted); font-size: 12px; margin-bottom: 4px; }
+
+
+/* 样品图（独立于附件） */
+.sample-image-panel { width: 100%; display: flex; align-items: center; gap: 12px; }
+.sample-image-preview { width: 96px; height: 72px; flex: none; display: grid; place-items: center; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
+.sample-image-preview img { max-width: 100%; max-height: 100%; display: block; object-fit: contain; }
+.sample-image-empty { display: flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12px; }
+.sample-image-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sample-image-hint { color: var(--text-muted); font-size: 12px; }
+
 </style>
