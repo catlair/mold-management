@@ -25,7 +25,7 @@
 }
 .print-probe .print-table th,
 .print-probe .print-table td {
-  border: 1px solid #a8c8ee;
+  border: 1px solid #6d8fb5;
   padding: 1.2mm 0.7mm;
   text-align: center;
   vertical-align: middle;
@@ -93,7 +93,7 @@
   justify-content: space-between;
   gap: 8mm;
   padding-bottom: 3mm;
-  border-bottom: 1px solid var(--print-border-color, #a8c8ee);
+  border-bottom: 1px solid var(--print-border-color, #6d8fb5);
   font-size: 1.15em;
 }
 .print-header .ph-title {
@@ -101,7 +101,7 @@
 }
 .print-header .ph-meta {
   font-size: 0.78em;
-  opacity: 0.75;
+  color: #333;
 }
 
 /* 表格 */
@@ -113,7 +113,7 @@
 }
 .print-table th,
 .print-table td {
-  border: 1px solid var(--print-border-color, #a8c8ee);
+  border: 1px solid var(--print-border-color, #6d8fb5);
   padding: 1.2mm 0.7mm;
   text-align: center;
   vertical-align: middle;
@@ -190,7 +190,7 @@
 }
 .print-line-label {
   flex: none;
-  opacity: 0.62;
+  color: #333;
   font-size: 0.82em;
   white-space: nowrap;
 }
@@ -230,7 +230,7 @@
 .print-table .print-group-header td {
   background: var(--print-group-bg, #eef4ff);
   color: var(--print-group-color, #2b5fa8);
-  border: 1px solid var(--print-border-color, #a8c8ee);
+  border: 1px solid var(--print-border-color, #6d8fb5);
   text-align: center;
   font-weight: 600;
   padding: 1.2mm 1.2mm;
@@ -241,7 +241,7 @@
   margin-left: 4mm;
   font-weight: 400;
   font-size: 0.88em;
-  opacity: 0.72;
+  color: #444;
 }
 
 /* 页脚 */
@@ -251,24 +251,24 @@
   display: flex;
   justify-content: space-between;
   font-size: 0.8em;
-  opacity: 0.8;
+  color: #333;
 }
 
 /* 风格预设（渐变 + 边框色） */
 .print-style-blue {
   --print-header-bg: linear-gradient(180deg, #5aa7ff, #2b7de9);
   --print-header-color: #fff;
-  --print-border-color: #a8c8ee;
+  --print-border-color: #6d8fb5;
 }
 .print-style-green {
   --print-header-bg: linear-gradient(180deg, #7fc97e, #3da33e);
   --print-header-color: #fff;
-  --print-border-color: #b5d8b5;
+  --print-border-color: #6f9f6f;
 }
 .print-style-gray {
   --print-header-bg: linear-gradient(180deg, #f8fafc, #e6eaef);
   --print-header-color: #333;
-  --print-border-color: #d0d5da;
+  --print-border-color: #9aa3ad;
 }
 
 /* 打印时隐藏应用外壳与各类浮层 */
@@ -296,6 +296,13 @@
     left: 0;
     top: 0;
     z-index: auto;
+    /* 打印时强制保留底色/边框/文字颜色（不因“背景图形”/省墨模式被丢掉） */
+    color-scheme: light;
+  }
+  .print-area,
+  .print-area * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   .print-area .print-page {
     box-shadow: none;

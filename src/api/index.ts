@@ -253,6 +253,8 @@ export interface ExcelSheetSelection {
 export const dataApi = {
   exportGroup: (groupId: string, destinationPath: string) =>
     invoke<{ success: boolean; filePath: string; group: string }>('export_excel_group', { groupId, destinationPath }),
+  exportAllGroupsZip: (destinationPath: string) =>
+    invoke<{ success: boolean; filePath: string }>('export_all_excel_zip', { destinationPath }),
   listExcelSheets: (sourcePath: string) =>
     invoke<ExcelSheetInfo[]>('list_excel_sheets', { sourcePath }),
   importExcelSheets: (sourcePath: string, selections: ExcelSheetSelection[]) =>

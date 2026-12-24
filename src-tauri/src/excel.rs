@@ -655,6 +655,29 @@ pub fn export_group_xlsx(file_path: &str, group_sheets: &[&str]) -> Result<Vec<u
     mold_core::excel_export::build_group_workbook_with_images(group_sheets, &tables, &sample_images)
 }
 
+/// 把全部分组各导出一个 xlsx，再打成一个 zip（只导出用，不提供 zip 导入）。
+pub fn export_all_groups_zip(file_path: &str) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let cursor = std::io::Cursor::new(Vec::new());
+    let mut archive = zip::ZipWriter::new(cursor);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o600);
+    for (group_id, sheets) in EXPORT_GROUPS {
+        let bytes = export_group_xlsx(file_path, sheets)?;
+        archive
+            .start_file(format!("{}.xlsx", group_id), options)
+            .map_err(|e| format!("创建 zip 条目「{}」失败: {}", group_id, e))?;
+        archive
+            .write_all(&bytes)
+            .map_err(|e| format!("写入 zip 条目「{}」失败: {}", group_id, e))?;
+    }
+    let cursor = archive
+        .finish()
+        .map_err(|e| format!("生成 zip 失败: {}", e))?;
+    Ok(cursor.into_inner())
+}
+
 /// 解码样品图 data URL（`data:image/jpeg;base64,...`）为图片字节。
 fn decode_sample_image_data_url(data_url: &str) -> Option<Vec<u8>> {
     let (_, payload) = data_url.split_once(',')?;
@@ -859,6 +882,37 @@ mod tests {
             }
         }
         assert!(xml.contains("样品图"), "导出的螺丝规格表应有样品图表头");
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    /// 全部导出 zip：每个分组一个 xlsx 条目。
+    #[test]
+    fn export_all_groups_zip_contains_each_group_workbook() {
+        let db_path = std::env::temp_dir()
+            .join(format!("mold-export-zip-{}.db", uuid::Uuid::new_v4().simple()))
+            .to_string_lossy()
+            .to_string();
+        let conn = db::connect(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        drop(conn);
+
+        let bytes = export_all_groups_zip(&db_path).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .collect();
+        assert_eq!(names.len(), EXPORT_GROUPS.len());
+        assert!(names.contains(&"螺丝规格.xlsx".to_string()), "{:?}", names);
+        assert!(names.contains(&"冲头.xlsx".to_string()));
+        assert!(names.contains(&"上冲.xlsx".to_string()));
+        // 每个条目都是合法 xlsx（zip 内再套 zip，PK 头）
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            let mut head = [0u8; 2];
+            use std::io::Read;
+            entry.read_exact(&mut head).unwrap();
+            assert_eq!(&head, b"PK");
+        }
         let _ = std::fs::remove_file(&db_path);
     }
 

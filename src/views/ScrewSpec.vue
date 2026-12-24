@@ -16,10 +16,6 @@
               <template #icon><t-icon name="add" /></template>
               添加规格
             </t-button>
-            <t-button variant="outline" @click="expandCodes = !expandCodes">
-              <template #icon><t-icon :name="expandCodes ? 'chevron-up' : 'chevron-down'" /></template>
-              {{ expandCodes ? '按规格汇总' : '按客户编号展开' }}
-            </t-button>
             <t-input v-model="tableSearch" placeholder="筛选当前表格..." clearable class="header-search-input">
               <template #prefix-icon><t-icon name="search" /></template>
             </t-input>
@@ -28,7 +24,7 @@
         </div>
       </template>
 
-        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="displayTableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch" :row-key="expandCodes ? '_rowKey' : 'id'">
+        <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch">
         <ConfigurableTable field="name" title="螺丝名称" width="160" sortable />
         <ConfigurableTable field="headType" title="头型" width="120" sortable :filters="headTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
@@ -65,8 +61,7 @@
         <ConfigurableTable field="_customerCodes" title="客户编号" width="240" :filters="customerCodeFilters" :filter-method="customerCodeFilterMethod">
           <template #default="{ row }">
             <div class="customer-code-cell" @click="openCodesDialog(row)">
-              <template v-if="expandCodes">{{ rowCodeText(row) }}</template>
-              <template v-else-if="(row._customerCodes || []).length">
+              <template v-if="(row._customerCodes || []).length">
                 <div v-for="(code, ci) in row._customerCodes" :key="code.id || ci" class="customer-code-line">{{ rowCodeText(code) }}</div>
               </template>
               <span v-else class="unselected-text">未设客户编号</span>
@@ -233,7 +228,7 @@
                     <span>支持多张图片与 PDF，可添加图形标注</span>
                   </div>
                 </div>
-                <t-button v-if="isEdit" theme="primary" variant="outline" @click="openAttachmentEditor(form)">管理与标注</t-button>
+                <t-button v-if="isEdit" theme="primary" variant="outline" @click="openAttachmentEditorFromForm">管理与标注</t-button>
                 <t-tag v-else theme="default" variant="light">先保存规格</t-tag>
               </div>
             </t-form-item>
@@ -451,8 +446,6 @@ const tableData = ref<any[]>([])
 const tableSearch = ref('')
 
 // ====== 客户编号（螺丝客户编号表：一规格多客户、同客户多编号/电镀） ======
-const expandCodes = ref(false)
-
 interface CustomerCode {
   id?: string
   screwSpecId?: string
@@ -474,37 +467,7 @@ function rowCodeText(row: any): string {
   return parts.join(' / ') || '未设客户编号'
 }
 
-/** 按客户编号展开后的行：每行 = 规格 × 一个客户编号（无编号的规格仍占一行） */
-const displayTableData = computed(() => {
-  if (!expandCodes.value) return tableData.value
-  const out: any[] = []
-  for (const row of tableData.value) {
-    const codes: CustomerCode[] = row._customerCodes || []
-    if (!codes.length) {
-      out.push({
-        ...row,
-        _rowKey: `${row.id}#`,
-        customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '',
-      })
-    } else {
-      for (const code of codes) {
-        out.push({
-          ...row,
-          _rowKey: `${row.id}#${code.id || ''}`,
-          _codeId: code.id || '',
-          customer: code.customer || '',
-          externalId: code.externalId || '',
-          customerInventoryCode: code.customerInventoryCode || '',
-          plating: code.plating || '',
-          remark: code.remark || '',
-        })
-      }
-    }
-  }
-  return out
-})
-
-/** 客户编号列筛选：客户 / 电镀（规格视图按 _customerCodes 任一匹配，展开视图按行字段） */
+/** 客户编号列筛选：客户 / 电镀（按该规格 _customerCodes 任一匹配） */
 const customerCodeFilters = computed(() => {
   const customers = new Set<string>()
   const platings = new Set<string>()
@@ -523,7 +486,7 @@ const customerCodeFilters = computed(() => {
 function customerCodeFilterMethod({ value, row }: any): boolean {
   const values: string[] = Array.isArray(value) ? value : [value]
   if (!values.length) return true
-  const codes: CustomerCode[] = expandCodes.value ? [row as CustomerCode] : (row._customerCodes || [])
+  const codes: CustomerCode[] = row._customerCodes || []
   return values.some((v) => {
     const s = String(v)
     if (s.startsWith('customer:')) return codes.some(c => String(c.customer || '').trim() === s.slice('customer:'.length))
@@ -1118,6 +1081,47 @@ function handleAttachmentChanged(count: number) {
   if (row) row._attachmentCount = count
 }
 
+// ====== 表单是否有未保存修改（「管理与标注」离开弹窗前判断） ======
+const formSnapshotAtOpen = ref('')
+function formSnapshot(): string {
+  const f: any = form.value || {}
+  const business = Object.fromEntries(
+    Object.entries(f).filter(([key]) => !key.startsWith('_') && key !== 'customerCodes'),
+  )
+  const codes = (Array.isArray(f.customerCodes) ? f.customerCodes : []).map((c: any) => ({
+    customer: c?.customer ?? '',
+    externalId: c?.externalId ?? '',
+    customerInventoryCode: c?.customerInventoryCode ?? '',
+    plating: c?.plating ?? '',
+    remark: c?.remark ?? '',
+  }))
+  return JSON.stringify({ business, codes })
+}
+function isFormDirty(): boolean {
+  return formSnapshot() !== formSnapshotAtOpen.value
+}
+
+/** 编辑弹窗里点「管理与标注」：无修改直接关弹窗进附件；有修改先问是否保存 */
+async function openAttachmentEditorFromForm() {
+  if (isFormDirty()) {
+    try {
+      await confirmDialog({
+        body: '当前螺丝规格有未保存的修改，是否先保存再管理附件？',
+        header: '未保存的修改',
+        confirmText: '保存',
+        cancelText: '不保存',
+      })
+      await handleSubmit()
+      // 保存没成功（校验失败 / 重复确认里选了返回修改）→ 留在编辑弹窗
+      if (dialogVisible.value) return
+    } catch {
+      // 选择「不保存」：放弃修改，直接进入附件管理
+    }
+  }
+  dialogVisible.value = false
+  openAttachmentEditor(form.value)
+}
+
 // ====== CRUD ======
 function handleAdd() {
   isEdit.value = false
@@ -1130,6 +1134,7 @@ function handleAdd() {
   }
   originalCustomerCodes.value = []
   dialogVisible.value = true
+  formSnapshotAtOpen.value = formSnapshot()
 }
 
 function handleEdit(row: any) {
@@ -1146,6 +1151,7 @@ function handleEdit(row: any) {
   form.value._sampleImageDataUrl = ''
   dialogVisible.value = true
   void loadSampleImage(row.id)
+  formSnapshotAtOpen.value = formSnapshot()
 }
 
 async function handleDelete(row: any) {

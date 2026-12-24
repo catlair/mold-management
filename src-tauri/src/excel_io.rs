@@ -44,6 +44,27 @@ pub(crate) fn export_excel_group(
 }
 
 
+/// 全部 Excel 分组一次导出为一个 zip（zip 内每个分组一个 xlsx；不支持导入 zip）。
+#[tauri::command]
+pub(crate) fn export_all_excel_zip(
+    state: State<AppState>,
+    destination_path: String,
+) -> Result<Value, String> {
+    let destination = Path::new(&destination_path);
+    if !destination
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("zip"))
+    {
+        return Err("压缩包必须使用 .zip 扩展名".to_string());
+    }
+    let path = state.file_path.lock().map_err(|e| e.to_string())?;
+    let bytes = excel::export_all_groups_zip(&path)?;
+    storage::atomic_write(destination, &bytes)
+        .map_err(|e| format!("写出 zip 失败「{}」: {}", destination.display(), e))?;
+    Ok(json!({ "success": true, "filePath": destination_path }))
+}
+
 #[tauri::command]
 pub(crate) fn list_excel_sheets(source_path: String) -> Result<Value, String> {
     let sheets = excel::list_excel_sheets(&source_path)?;

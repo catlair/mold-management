@@ -175,6 +175,7 @@ pub fn run() {
             excel_io::export_data,
             excel_io::import_data,
             excel_io::export_excel_group,
+            excel_io::export_all_excel_zip,
             excel_io::list_excel_sheets,
             excel_io::import_excel_sheets,
             excel_io::export_data_package,

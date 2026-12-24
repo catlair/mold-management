@@ -39,9 +39,21 @@
             <t-icon name="download" />
             {{ group.label }}
           </t-button>
+          <t-button
+            size="small"
+            theme="success"
+            variant="outline"
+            class="export-group-button"
+            :loading="exportingAllZip"
+            @click="handleExportAllGroupsZip"
+          >
+            <t-icon name="download" />
+            全部导出（zip）
+          </t-button>
         </div>
         <div class="action-desc">
           <p>每组生成一个独立 Excel（如“冲头.xlsx”包含冲头信息、入库、领用、关联与库存汇总），不再把所有表放进一个文件。</p>
+          <p>「全部导出（zip）」把全部分组的 Excel 打成一个压缩包，解压即得各个 xlsx；只导出，不支持导入 zip。</p>
         </div>
       </div>
       <div class="action-group secondary-action-group">
@@ -226,6 +238,7 @@ import {
 
 const exportGroups = EXPORT_GROUPS
 const exportingGroup = ref('')
+const exportingAllZip = ref(false)
 const importing = ref(false)
 const packageExporting = ref(false)
 const packageImporting = ref(false)
@@ -468,6 +481,27 @@ async function handleExportGroup(groupId: string) {
     if (!isUserCancellation(error)) showDetailedError(`导出「${groupId}」`, error)
   } finally {
     exportingGroup.value = ''
+  }
+}
+
+async function handleExportAllGroupsZip() {
+  exportingAllZip.value = true
+  try {
+    const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
+    const filePath = await save({
+      defaultPath: `全部导出-${timestamp}.zip`,
+      filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
+    })
+    if (!filePath) return
+    const result = await dataApi.exportAllGroupsZip(filePath as string)
+    if (!result?.success) {
+      throw new Error('导出失败：zip 导出未成功')
+    }
+    MessagePlugin.success('全部导出成功（zip）')
+  } catch (error) {
+    if (!isUserCancellation(error)) showDetailedError('全部导出（zip）', error)
+  } finally {
+    exportingAllZip.value = false
   }
 }
 
