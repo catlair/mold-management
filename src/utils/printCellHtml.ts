@@ -37,7 +37,9 @@ export function toleranceHtml(value: unknown): string {
 export function printCellHtml(row: Record<string, any>, column: PrintColumn): string {
   if (column.image) {
     const url = column.image(row)
-    return url ? `<img class="print-sample-img" src="${escapeHtml(url)}" alt="">` : ''
+    if (!url) return ''
+    // print-sample-min：图片旋转铺满时用来撑住最小行高的占位块（平时 display:none）
+    return `<span class="print-sample-min"></span><img class="print-sample-img" src="${escapeHtml(url)}" alt="">`
   }
   if (column.lines) {
     const lines = column.lines(row) || []

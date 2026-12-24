@@ -17,6 +17,7 @@ import { isUserCancellation } from '../utils/errorFeedback'
 import { usePrintSettings } from './usePrintSettings'
 import type { PrintColumn } from '../config/printColumns'
 import { printCellHtml } from '../utils/printCellHtml'
+import { fitPrintSampleImages } from '../utils/printSampleImage'
 
 const MM_PER_PX = 0.264583
 const PAGE_PADDING_MM = 20
@@ -502,6 +503,10 @@ export function usePrint() {
     paginatedPages.value = opts.groupBy
       ? measureAndPaginateGrouped(printData, enabledColumns.value, pageSettings, opts.groupBy)
       : measureAndPaginate(printData, enabledColumns.value, pageSettings)
+    // 页面渲染完成后：样品图铺满单元格（必要时旋转 90°），必须在 window.print() 之前完成
+    await nextTick()
+    await fitPrintSampleImages()
+    await nextTick()
   }
 
   function print(pageKey: string, data: any[], columns: PrintColumn[], opts: PrintOptions = {}) {

@@ -78,7 +78,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '图片（样品图）',
     shortLabel: '图片',
     align: 'center',
-    width: '18mm',
+    width: '22mm',
     image: row => (row?._sampleImageUrl ? String(row._sampleImageUrl) : ''),
   },
   {
@@ -153,7 +153,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '备注',
     shortLabel: '备注',
     align: 'center',
-    width: '23mm',
+    width: '19mm',
     format: row => textOf(row?.remark),
   },
 ]

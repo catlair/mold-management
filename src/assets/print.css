@@ -199,15 +199,18 @@
   overflow-wrap: anywhere;
   word-break: break-word;
 }
-/* 样品图：固定高度（测量不依赖图片是否加载完成），等比缩放居中 */
+/* 样品图：铺满单元格宽度 + 固定高度（测量不依赖图片是否加载完成），等比缩放居中
+   —— 之前 height:12mm + width:auto 只用了单元格一小块；现在 100% 宽 × 18mm 高，尽量吃满格子 */
 .print-sample-img {
   display: block;
-  height: 12mm;
-  width: auto;
-  max-width: 100%;
+  width: 100%;
+  height: 18mm;
   margin: 0 auto;
   object-fit: contain;
 }
+/* 旋转铺满时用来撑住最小行高的占位块（平时 display:none，避免和 in-flow 图片叠加） */
+.print-sample-min { display: none; height: 18mm; }
+.print-table td.print-sample-rotated .print-sample-min { display: block; }
 
 /* 数字类字段强制不换行（防 "44.4+0.1" 被拆成两行） */
 .print-table td.is-numeric {

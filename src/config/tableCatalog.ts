@@ -81,6 +81,7 @@ export const pageTableCatalog: PageTableDefinition[] = [
       id: 'screw-spec.info',
       label: '规格信息',
       columns: [
+        column('_sampleImage', '样品图', { canSort: false, canFilter: false }),
         column('name', '螺丝名称', { defaultSortable: true }),
         column('headType', '头型', { defaultSortable: true, defaultFilterable: true }),
         column('punch', '冲头', { defaultSortable: true }),

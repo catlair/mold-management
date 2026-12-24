@@ -25,6 +25,12 @@
       </template>
 
         <DataTable v-model:search="tableSearch" :hide-search="true" table-id="screw-spec.info" :data="tableData" :loading="loading" :highlight-id="highlightId" :custom-match="screwSearchMatch">
+        <ConfigurableTable field="_sampleImage" title="样品图" width="76">
+          <template #default="{ row }">
+            <img v-if="row._sampleImageUrl" :src="row._sampleImageUrl" class="screw-sample-thumb" alt="样品图" />
+            <span v-else class="unselected-text">—</span>
+          </template>
+        </ConfigurableTable>
         <ConfigurableTable field="name" title="螺丝名称" width="160" sortable />
         <ConfigurableTable field="headType" title="头型" width="120" sortable :filters="headTypeFilters" :filter-method="exactFilter" />
         <ConfigurableTable field="punch" title="冲头" width="120" sortable>
@@ -900,8 +906,9 @@ async function loadData() {
       { label: '牙板关联', request: dieLinkApi.getAll() },
       { label: '附件数量', request: screwAttachmentApi.counts() },
       { label: '客户编号', request: screwCustomerCodeApi.getAll() },
+      { label: '样品图', request: screwSampleImageApi.list() },
     ])
-    const [screws, punches, dies, punchLinks, dieLinks, counts, customerCodes] = values as [
+    const [screws, punches, dies, punchLinks, dieLinks, counts, customerCodes, sampleImages] = values as [
       any[] | undefined,
       any[] | undefined,
       any[] | undefined,
@@ -909,7 +916,12 @@ async function loadData() {
       any[] | undefined,
       Record<string, number> | undefined,
       any[] | undefined,
+      any[] | undefined,
     ]
+    const sampleBySpec: Record<string, string> = {}
+    for (const item of (sampleImages || [])) {
+      if (item?.screwSpecId && item?.dataUrl) sampleBySpec[String(item.screwSpecId)] = String(item.dataUrl)
+    }
     const codesBySpec: Record<string, CustomerCode[]> = {}
     for (const code of (customerCodes || [])) {
       const specId = String(code?.screwSpecId ?? '')
@@ -969,6 +981,7 @@ async function loadData() {
           _diePrimaryName: primaryDie.name,
           _attachmentCount: availableCounts[screw.id] || 0,
           _customerCodes: codesBySpec[screw.id] || [],
+          _sampleImageUrl: sampleBySpec[screw.id] || '',
         }
       })
     }
@@ -1350,6 +1363,9 @@ async function handleSubmit() {
 .reuse-count { float: right; margin-left: 16px; color: var(--text-muted); font-size: 12px; }
 .header-right { display: flex; gap: 8px; margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
 .header-search-input { width: 240px; flex: 0 1 240px; min-width: 140px; max-width: 100%; }
+
+/* 样品图缩略图（列表内直接可见） */
+.screw-sample-thumb { display: block; width: 44px; height: 44px; object-fit: contain; margin: 0 auto; border-radius: 4px; }
 
 /* 客户编号列：默认直接显示具体内容（每条编号一行，可换行，不溢出） */
 .customer-code-cell { display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; color: var(--td-brand-color, #0052d9); }
