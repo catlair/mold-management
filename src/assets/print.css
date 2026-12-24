@@ -276,6 +276,10 @@
   html,
   body {
     background: #fff !important;
+    /* 全局 App.vue 给 html/body 设了 min-width: 900px（屏幕布局用）；
+       打印时页面宽 210mm≈794px < 900px → Chromium 会把整页缩到 0.882 倍（右边/下面出现大片空白）。
+       打印时取消 min-width，按真实 A4 尺寸 1:1 输出。 */
+    min-width: 0 !important;
   }
   body > #app,
   .t-dialog__mask,
