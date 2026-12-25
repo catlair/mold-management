@@ -1,6 +1,7 @@
 //! 螺丝样品图：独立于附件的一张缩略样品图（一规格一张）。
 //!
-//! 存储：SQLite 表「螺丝样品图表」（SHEETS 单一真源），`dataUrl` 存缩过的 JPEG base64。
+//! 存储：SQLite 表「螺丝样品图表」（SHEETS 单一真源），`dataUrl` 存缩过的图片 base64
+//! （不透明图 → JPEG；带透明通道的 PNG/WEBP → PNG，保留透明）。
 //! 不落附件目录、不进附件索引；备份 / 完整数据包走 SQLite 快照自然包含。
 //! Excel 导出时由 excel.rs 解码 dataUrl 交给 core 嵌图（不把 base64 文本导出）。
 
@@ -19,8 +20,9 @@ const MAX_SOURCE_BYTES: u64 = 30 * 1024 * 1024;
 const MAX_SIDE: u32 = 480;
 const JPEG_QUALITY: u8 = 82;
 
-/// 把源图片压成统一的小 JPEG data URL（透明底合成白底，最长边 ≤ MAX_SIDE，只缩不放）。
-fn encode_sample_image(source_path: &str) -> Result<(String, u64), String> {
+/// 把源图片压成缩略 data URL（最长边 ≤ MAX_SIDE，只缩不放）。
+/// 带透明通道的图保留 PNG（不丢透明）；不透明的图仍压成 JPEG（体积小）。
+fn encode_sample_image(source_path: &str) -> Result<(String, String, u64), String> {
     let source = std::path::Path::new(source_path);
     if !source.is_file() {
         return Err("所选图片不存在".to_string());
@@ -39,13 +41,26 @@ fn encode_sample_image(source_path: &str) -> Result<(String, u64), String> {
     } else {
         img
     };
-    // 透明底合成到白底，再统一转 RGB8 编码 JPEG（打印是白纸，透明底直接丢 alpha 会变黑）。
     let rgba = resized.to_rgba8();
+    // 有透明像素 → 保留 PNG（之前统一转 JPEG 会把透明通道丢掉/合成白底）；
+    // 不透明图仍走 JPEG（体积更小）。
+    let has_alpha = rgba.pixels().any(|p| p[3] < 255);
+    if has_alpha {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut cursor = Cursor::new(&mut buf);
+        image::DynamicImage::ImageRgba8(rgba)
+            .write_to(&mut cursor, image::ImageFormat::Png)
+            .map_err(|e| format!("压缩样品图失败: {e}"))?;
+        let data_url = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&buf)
+        );
+        return Ok((data_url, "image/png".to_string(), buf.len() as u64));
+    }
+    // 不透明：合成到白底（反正没有透明），再转 RGB8 编码 JPEG。
     let mut rgb = image::RgbImage::new(rgba.width(), rgba.height());
     for (x, y, p) in rgba.enumerate_pixels() {
-        let a = p[3] as u32;
-        let blend = |c: u8| -> u8 { ((c as u32 * a + 255 * (255 - a)) / 255) as u8 };
-        rgb.put_pixel(x, y, image::Rgb([blend(p[0]), blend(p[1]), blend(p[2])]));
+        rgb.put_pixel(x, y, image::Rgb([p[0], p[1], p[2]]));
     }
     let mut buf: Vec<u8> = Vec::new();
     let mut cursor = Cursor::new(&mut buf);
@@ -57,7 +72,7 @@ fn encode_sample_image(source_path: &str) -> Result<(String, u64), String> {
         "data:image/jpeg;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(&buf)
     );
-    Ok((data_url, buf.len() as u64))
+    Ok((data_url, "image/jpeg".to_string(), buf.len() as u64))
 }
 
 fn row_to_json(row: &HashMap<String, String>) -> serde_json::Value {
@@ -77,7 +92,7 @@ pub fn set(
     if !exists {
         return Err("螺丝规格不存在，无法设置样品图".to_string());
     }
-    let (data_url, size) = encode_sample_image(source_path)?;
+    let (data_url, mime_type, size) = encode_sample_image(source_path)?;
 
     let conn = db::connect(data_file_path)?;
     let existing_id: Option<String> = conn
@@ -92,7 +107,7 @@ pub fn set(
     let mut row: HashMap<String, String> = HashMap::new();
     row.insert("screwSpecId".to_string(), screw_spec_id.to_string());
     row.insert("dataUrl".to_string(), data_url);
-    row.insert("mimeType".to_string(), "image/jpeg".to_string());
+    row.insert("mimeType".to_string(), mime_type);
     row.insert("size".to_string(), size.to_string());
     row.insert("updatedAt".to_string(), now);
 
@@ -255,5 +270,36 @@ mod tests {
         assert_eq!(img.width(), MAX_SIDE);
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(&png);
+    }
+
+    #[test]
+    fn png_with_alpha_keeps_transparency() {
+        let db_path = temp_db("alpha");
+        seed_spec(&db_path, "LS0001");
+        let path = std::env::temp_dir().join(format!(
+            "mold-sample-alpha-{}.png",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let img = image::RgbaImage::from_fn(120, 80, |x, _y| {
+            if x < 60 {
+                image::Rgba([200, 50, 50, 0])
+            } else {
+                image::Rgba([50, 200, 50, 255])
+            }
+        });
+        img.save(&path).unwrap();
+        let saved = set(&db_path, "LS0001", &path.to_string_lossy()).unwrap();
+        let data_url = saved["dataUrl"].as_str().unwrap();
+        assert!(data_url.starts_with("data:image/png;base64,"));
+        assert_eq!(saved["mimeType"].as_str(), Some("image/png"));
+        let b64 = data_url.split_once(',').unwrap().1;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        let decoded = image::load_from_memory(&bytes).unwrap();
+        assert!(decoded.color().has_alpha());
+        let rgba = decoded.to_rgba8();
+        assert_eq!(rgba.get_pixel(10, 10)[3], 0);
+        assert_eq!(rgba.get_pixel(100, 10)[3], 255);
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(&path);
     }
 }

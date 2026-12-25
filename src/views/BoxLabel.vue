@@ -346,44 +346,23 @@
       </h2>
       <div class="preview-pages">
         <div v-for="(page, pageIndex) in printGroups" :key="pageIndex" class="preview-page">
-          <template v-for="row in 5" :key="row">
-            <div v-if="slotIndex(row * 2 - 2)! < page.length" class="preview-label">
-              <table>
-                <tbody>
-                <tr>
-                  <td class="p-a">名称及规格</td>
-                  <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.name_spec }}</td>
-                  <td class="p-qr" rowspan="5"><img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 2)!]!)" alt="二维码" /></td>
-                </tr>
-                <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.repo_no }}</td></tr>
-                <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.batch_no }}</td></tr>
-                <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.min_pack_qty }}PCS</td></tr>
-                <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 2)!]!.inner_pack_unit || '袋' }}）</td></tr>
-                <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 2)!]!.pack_qty }}PCS</td></tr>
-                <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div v-else class="preview-label empty"></div>
-            <div v-if="slotIndex(row * 2 - 1)! < page.length" class="preview-label">
-              <table>
-                <tbody>
-                <tr>
-                  <td class="p-a">名称及规格</td>
-                  <td class="p-bc p-name" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.name_spec }}</td>
-                  <td class="p-qr" rowspan="5"><img class="p-qr-img" :src="qrOf(page[slotIndex(row * 2 - 1)!]!)" alt="二维码" /></td>
-                </tr>
-                <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.repo_no }}</td></tr>
-                <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.batch_no }}</td></tr>
-                <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.min_pack_qty }}PCS</td></tr>
-                <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_qty }}（{{ page[slotIndex(row * 2 - 1)!]!.inner_pack_unit || '袋' }}）</td></tr>
-                <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ page[slotIndex(row * 2 - 1)!]!.pack_qty }}PCS</td></tr>
-                <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div v-else class="preview-label empty"></div>
-          </template>
+          <div v-for="(item, itemIndex) in page" :key="itemIndex" class="preview-label">
+            <table>
+              <tbody>
+              <tr>
+                <td class="p-a">名称及规格</td>
+                <td class="p-bc p-name" colspan="2">{{ item.name_spec }}</td>
+                <td class="p-qr" rowspan="5"><img class="p-qr-img" :src="qrOf(item)" alt="二维码" /></td>
+              </tr>
+              <tr><td class="p-a">品　号</td><td class="p-bc" colspan="2">{{ item.repo_no }}</td></tr>
+              <tr><td class="p-a">生产批号</td><td class="p-bc" colspan="2">{{ item.batch_no }}</td></tr>
+              <tr><td class="p-a">最小包装数量</td><td class="p-bc" colspan="2">{{ item.min_pack_qty }}PCS</td></tr>
+              <tr><td class="p-a">内包装数量</td><td class="p-bc" colspan="2">{{ item.inner_pack_qty }}（{{ item.inner_pack_unit || '袋' }}）</td></tr>
+              <tr><td class="p-a">包装数量</td><td class="p-pack" colspan="3">{{ item.pack_qty }}PCS</td></tr>
+              <tr><td class="p-company" colspan="4">{{ companyName }}</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -761,6 +740,22 @@ function guidedNext() {
       MessagePlugin.warning(`第 ${badQty + 1} 款货物：打印数量至少为 1`)
       return
     }
+    // 包装数量（PCS）为 0 时也在这里拦下，不要等到点「打印」才提示
+    const badMinPack = rows.findIndex(r => !(Number(r.min_pack_qty) > 0))
+    if (badMinPack >= 0) {
+      MessagePlugin.warning(`第 ${badMinPack + 1} 款货物：最小包装数量(PCS)必须大于 0`)
+      return
+    }
+    const badInnerPack = rows.findIndex(r => !(Number(r.inner_pack_qty) > 0))
+    if (badInnerPack >= 0) {
+      MessagePlugin.warning(`第 ${badInnerPack + 1} 款货物：内包装数量必须大于 0`)
+      return
+    }
+    const badPack = rows.findIndex(r => !(Number(r.pack_qty) > 0))
+    if (badPack >= 0) {
+      MessagePlugin.warning(`第 ${badPack + 1} 款货物：包装数量(PCS)必须大于 0`)
+      return
+    }
     guidedStep.value = 3
   }
 }
@@ -851,6 +846,65 @@ function confirmPreset(presetIndex: number) {
   MessagePlugin.success(`已填充：${preset.name_spec}`)
 }
 
+/** 标签行 → 模板记录（保存/自动补全共用同一套字段映射） */
+function rowToPreset(row: BoxLabelRow): Preset {
+  return {
+    source: SOURCE_LOCAL,
+    type: '包装箱标识',
+    name_spec: row.name_spec,
+    repo_no: String(row.repo_no || '').trim(),
+    qad_code: row.qad_code,
+    // 生产批号每次发货不同，不进模板（旧模板里的批号仅作预填提示）
+    batch_no: '',
+    min_pack_qty: row.min_pack_qty ? `${row.min_pack_qty}PCS` : '',
+    inner_pack_qty: row.inner_pack_qty ? `${row.inner_pack_qty}（${row.inner_pack_unit || '袋'}）` : '',
+    pack_qty: row.pack_qty ? `${row.pack_qty}PCS` : '',
+    company: companyName.value,
+    print_type: 'qrcode',
+    savedAt: new Date().toISOString(),
+  }
+}
+
+// 打印校验通过后：自动把标签数据补进产品模板（按品号）
+//  - 模板不存在 → 新增一条
+//  - 模板已存在 → 只补模板里还空着的字段；模板已有值的一律保留（新标签改了也不覆盖）
+const PRESET_FILL_KEYS: (keyof Preset)[] = ['name_spec', 'qad_code', 'min_pack_qty', 'inner_pack_qty', 'pack_qty', 'company']
+async function autoSaveLabelPresets(): Promise<void> {
+  let next = presets.value.map(p => ({ ...p }))
+  let changed = false
+  for (const row of rows) {
+    if (!String(row.repo_no || '').trim()) continue
+    const candidate = rowToPreset(row)
+    const idx = next.findIndex(p => p.repo_no.trim() === candidate.repo_no.trim())
+    if (idx < 0) {
+      next.push(candidate)
+      changed = true
+      continue
+    }
+    const existing = { ...next[idx] }
+    let filled = false
+    for (const key of PRESET_FILL_KEYS) {
+      if (!String(existing[key] ?? '').trim() && String(candidate[key] ?? '').trim()) {
+        ;(existing as any)[key] = candidate[key]
+        filled = true
+      }
+    }
+    if (filled) {
+      existing.savedAt = new Date().toISOString()
+      next[idx] = existing
+      changed = true
+    }
+  }
+  if (!changed) return
+  try {
+    await boxLabelPresetApi.save(JSON.stringify(next))
+    presets.value = next
+  } catch (e) {
+    // 自动补模板失败不影响打印，但要告知
+    MessagePlugin.error('自动保存模板失败：' + (e instanceof Error ? e.message : String(e)))
+  }
+}
+
 // 保存当前标签卡为本机模板（按品号 upsert：已有该品号则覆盖，否则新增）
 const savingPreset = ref(false)
 async function saveRowAsPreset(row: BoxLabelRow) {
@@ -860,21 +914,7 @@ async function saveRowAsPreset(row: BoxLabelRow) {
   }
   savingPreset.value = true
   try {
-    const preset: Preset = {
-      source: SOURCE_LOCAL,
-      type: '包装箱标识',
-      name_spec: row.name_spec,
-      repo_no: row.repo_no.trim(),
-      qad_code: row.qad_code,
-      // 生产批号每次发货不同，不进模板（旧模板里的批号仅作预填提示）
-      batch_no: '',
-      min_pack_qty: row.min_pack_qty ? `${row.min_pack_qty}PCS` : '',
-      inner_pack_qty: row.inner_pack_qty ? `${row.inner_pack_qty}（${row.inner_pack_unit || '袋'}）` : '',
-      pack_qty: row.pack_qty ? `${row.pack_qty}PCS` : '',
-      company: companyName.value,
-      print_type: 'qrcode',
-      savedAt: new Date().toISOString(),
-    }
+    const preset: Preset = rowToPreset(row)
     const next = upsertPreset(presets.value, preset)
     try {
       await boxLabelPresetApi.save(JSON.stringify(next))
@@ -1041,8 +1081,16 @@ async function handlePrint() {
     MessagePlugin.warning(`第 ${invalid + 1} 行：名称/品号/QAD编码/批号/送货时间/包装数量不能为空`)
     return
   }
+  // 数量（PCS）必须大于 0（完整编辑模式下没有「下一步」把关，这里兜底）
+  const badPackQty = rows.findIndex(r => !(Number(r.min_pack_qty) > 0) || !(Number(r.inner_pack_qty) > 0) || !(Number(r.pack_qty) > 0))
+  if (badPackQty >= 0) {
+    MessagePlugin.warning(`第 ${badPackQty + 1} 行：最小包装数量 / 内包装数量 / 包装数量必须大于 0`)
+    return
+  }
   printing.value = true
   try {
+    // 校验通过 → 默认把标签数据补进产品模板（只补模板里空着的字段，已有的不覆盖）
+    await autoSaveLabelPresets()
     await Promise.all(rows.map(row => generateQr(row)))
     await new Promise(resolve => setTimeout(resolve, 100))
 
@@ -1308,7 +1356,6 @@ function buildPrintHtml(): string {
 
 /* 预览标签保持与打印一致的 97:53 比例，避免窗口宽度变化时二维码列忽宽忽窄 */
 .preview-label { position: relative; aspect-ratio: 97 / 53; border: 1px solid #a6a6a6; border-radius: 2px; background: #fff; color: #000; overflow: hidden; display: flex; flex-direction: column; }
-.preview-label.empty { border-color: transparent; }
 .preview-label table { width: 100%; flex: 1 1 auto; border-collapse: collapse; table-layout: fixed; }
 .preview-label td { border: 1px solid #a6a6a6; padding: 2px 4px; vertical-align: middle; font-size: 10px; height: 23px; }
 .preview-label .p-a { width: 22%; text-align: left; white-space: nowrap; font-size: 10px; }
