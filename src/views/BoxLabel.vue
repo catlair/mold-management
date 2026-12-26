@@ -385,7 +385,7 @@ import {
   upsertPreset,
   type BoxLabelPreset,
 } from '../utils/boxLabelPresetStore'
-import { boxLabelPresetApi } from '../api'
+import { boxLabelPresetApi, boxLabelFormApi } from '../api'
 
 type Preset = BoxLabelPreset
 
@@ -497,9 +497,8 @@ interface PersistedState {
   rows: BoxLabelRow[]
 }
 
-function loadPersisted(): PersistedState | null {
+function parsePersisted(raw: string | null): PersistedState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const data = JSON.parse(raw)
     if (!data || !Array.isArray(data.rows)) return null
@@ -509,9 +508,37 @@ function loadPersisted(): PersistedState | null {
   }
 }
 
-const persisted = loadPersisted()
-const companyCode = ref(persisted?.companyCode ?? '02001')
-const companyName = ref(persisted?.companyName ?? '重庆超艺贸易有限公司')
+// 录入数据存 SQLite meta 表（随数据文件 / 备份 / 完整数据包一起走），不再放 localStorage。
+let persisted: PersistedState | null = null
+const companyCode = ref('02001')
+const companyName = ref('重庆超艺贸易有限公司')
+
+async function loadPersisted() {
+  let raw: string | null = null
+  try {
+    raw = await boxLabelFormApi.get()
+  } catch (e) {
+    console.warn('读取包装箱标识数据失败', e)
+  }
+  if (raw === null) {
+    // 一次性迁移：旧 localStorage 里的录入数据搬进数据库，再删掉旧键
+    try {
+      const legacy = localStorage.getItem(STORAGE_KEY)
+      const data = parsePersisted(legacy)
+      if (data) {
+        raw = legacy
+        await boxLabelFormApi.save(legacy as string)
+        localStorage.removeItem(STORAGE_KEY)
+      }
+    } catch { /* ignore */ }
+  }
+  const data = parsePersisted(raw)
+  if (data) {
+    persisted = data
+    companyCode.value = data.companyCode ?? companyCode.value
+    companyName.value = data.companyName ?? companyName.value
+  }
+}
 
 // 生产批号缓存：记住上次填写的批号，新行/新模板行默认带出（仍可改）
 const LAST_BATCH_KEY = 'box-label-last-batch-no'
@@ -1020,34 +1047,42 @@ async function generateQr(row: BoxLabelRow) {
 // 会触发 TDZ（ReferenceError: Cannot access 'qrMap' before initialization），
 // 导致 BoxLabel 组件挂载失败、整个应用布局被破坏。
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+let lastSaveError = ''
+function schedulePersist() {
+  if (!rowsInitialized) return
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    boxLabelFormApi.save(JSON.stringify({
+      companyCode: companyCode.value,
+      companyName: companyName.value,
+      rows: rows.map(r => ({ ...r })),
+    })).catch((e) => {
+      const msg = e instanceof Error ? e.message : String(e)
+      // 同一错误只提示一次，避免每次输入都弹
+      if (msg !== lastSaveError) {
+        lastSaveError = msg
+        MessagePlugin.error('保存包装箱标识数据失败：' + msg)
+      }
+    })
+  }, 300)
+}
+
 watch(
   () => rows.map(r => qrContent(r)),
   () => {
-    if (!rowsInitialized) return
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            companyCode: companyCode.value,
-            companyName: companyName.value,
-            rows: rows.map(r => ({ ...r })),
-          })
-        )
-      } catch {
-        /* ignore quota */
-      }
-    }, 300)
+    schedulePersist()
     for (let i = 0; i < rows.length; i++) {
       void generateQr(rows[i])
     }
   },
   { immediate: true }
 )
+// 公司代码/公司名改了也要存
+watch([companyCode, companyName], () => schedulePersist())
 
 onMounted(async () => {
   await loadPresets()
+  await loadPersisted()
   initRows()
 })
 

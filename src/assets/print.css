@@ -207,6 +207,7 @@
   height: 18mm;
   margin: 0 auto;
   object-fit: contain;
+  background: #fff;
 }
 /* 旋转铺满时用来撑住最小行高的占位块（平时 display:none，避免和 in-flow 图片叠加） */
 .print-sample-min { display: none; height: 18mm; }

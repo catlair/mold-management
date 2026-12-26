@@ -70,6 +70,11 @@ const router = createRouter({
       path: '/box-label',
       name: 'BoxLabel',
       component: () => import('../views/BoxLabel.vue')
+    },
+    {
+      path: '/pack-label',
+      name: 'PackLabel',
+      component: () => import('../views/PackLabel.vue')
     }
   ]
 })

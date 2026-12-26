@@ -67,6 +67,10 @@
             <template #icon><t-icon name="ticket" /></template>
             包装箱标识
           </t-menu-item>
+          <t-menu-item value="/pack-label" to="/pack-label">
+            <template #icon><t-icon name="file" /></template>
+            包装标签
+          </t-menu-item>
         </t-submenu>
       </t-menu>
       <ThemeToggle :collapsed="isCollapse" />

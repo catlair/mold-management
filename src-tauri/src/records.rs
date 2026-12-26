@@ -581,3 +581,65 @@ pub(crate) async fn set_box_label_presets(
     .await
     .map_err(|e| format!("保存包装箱模板失败: {}", e))?
 }
+
+// ========== 标签录入数据（包装箱标识 / 包装标签）—— 存 SQLite meta 表，随数据文件 / 备份 / 完整数据包一起迁移 ==========
+// 之前放在浏览器 localStorage，备份/数据包带不走；现在统一进 meta 表（与产品模板一样）。
+
+const BOX_LABEL_FORM_META_KEY: &str = "box_label_form";
+const PACK_LABEL_FORM_META_KEY: &str = "pack_label_form";
+
+#[tauri::command]
+pub(crate) async fn get_box_label_form(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_get(&conn, BOX_LABEL_FORM_META_KEY)
+    })
+    .await
+    .map_err(|e| format!("读取包装箱标识数据失败: {}", e))?
+}
+
+#[tauri::command]
+pub(crate) async fn set_box_label_form(
+    state: State<'_, AppState>,
+    form_json: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_set(&conn, BOX_LABEL_FORM_META_KEY, &form_json)?;
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .map_err(|e| format!("保存包装箱标识数据失败: {}", e))?
+}
+
+#[tauri::command]
+pub(crate) async fn get_pack_label_form(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_get(&conn, PACK_LABEL_FORM_META_KEY)
+    })
+    .await
+    .map_err(|e| format!("读取包装标签数据失败: {}", e))?
+}
+
+#[tauri::command]
+pub(crate) async fn set_pack_label_form(
+    state: State<'_, AppState>,
+    form_json: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_set(&conn, PACK_LABEL_FORM_META_KEY, &form_json)?;
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .map_err(|e| format!("保存包装标签数据失败: {}", e))?
+}

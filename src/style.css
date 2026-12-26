@@ -20,6 +20,8 @@ body,
 
 /* TDesign ImageViewer 的默认 trigger 缩略图（受控 visible 用法时不需要它出现在页面里） */
 .t-image-viewer__trigger { display: none; }
+/* 透明样品图的大图预览加白底，避免透过图片看到后面的字（不改图片本身） */
+.t-image-viewer__modal-image { background: #fff; }
 
 /* 全局修复：t-button 内图标与文字垂直对齐（覆盖 TDesign 默认 inline 布局） */
 .t-button {

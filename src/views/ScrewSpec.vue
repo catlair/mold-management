@@ -1384,7 +1384,7 @@ async function handleSubmit() {
 
 /* 样品图缩略图（列表内直接可见）：和打印同一套逻辑——铺满单元格，必要时旋转 90° */
 .screw-sample-min { display: none; height: 64px; }
-.screw-sample-thumb { display: block; width: 100%; height: 64px; object-fit: contain; margin: 0 auto; border-radius: 4px; cursor: zoom-in; }
+.screw-sample-thumb { display: block; width: 100%; height: 64px; object-fit: contain; margin: 0 auto; border-radius: 4px; cursor: zoom-in; background: #fff; }
 
 /* 客户编号列：默认直接显示具体内容（每条编号一行，可换行，不溢出） */
 .customer-code-cell { display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; color: var(--td-brand-color, #0052d9); }
@@ -1418,7 +1418,7 @@ async function handleSubmit() {
 /* 样品图（独立于附件） */
 .sample-image-panel { width: 100%; display: flex; align-items: center; gap: 12px; }
 .sample-image-preview { width: 96px; height: 72px; flex: none; display: grid; place-items: center; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
-.sample-image-preview img { max-width: 100%; max-height: 100%; display: block; object-fit: contain; }
+.sample-image-preview img { max-width: 100%; max-height: 100%; display: block; object-fit: contain; background: #fff; }
 .sample-image-empty { display: flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12px; }
 .sample-image-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sample-image-hint { color: var(--text-muted); font-size: 12px; }

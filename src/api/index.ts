@@ -312,6 +312,16 @@ export const boxLabelPresetApi = {
   save: (presetsJson: string) => invoke<{ success: boolean }>('set_box_label_presets', { presetsJson }),
 }
 
+// 标签录入数据（包装箱标识 / 包装标签）：存 SQLite meta 表，随数据文件 / 备份 / 完整数据包迁移
+export const boxLabelFormApi = {
+  get: () => invoke<string | null>('get_box_label_form'),
+  save: (formJson: string) => invoke<{ success: boolean }>('set_box_label_form', { formJson }),
+}
+export const packLabelFormApi = {
+  get: () => invoke<string | null>('get_pack_label_form'),
+  save: (formJson: string) => invoke<{ success: boolean }>('set_pack_label_form', { formJson }),
+}
+
 // ========== 操作日志 ==========
 export interface OperationLogEntry {
   id: number
