@@ -29,7 +29,7 @@
           <template #default="{ row }">
             <template v-if="row._sampleImageUrl">
               <span class="screw-sample-min"></span>
-              <img :src="row._sampleImageUrl" class="screw-sample-thumb" alt="样品图" title="点击查看大图" @click.stop="openSampleImagePreview(row._sampleImageUrl)" />
+              <img :src="row._sampleImageUrl" class="screw-sample-thumb" alt="样品图" title="点击查看大图" @click.stop="openSampleImagePreview(row._sampleImageUrl, row.name || row.id)" />
             </template>
             <span v-else class="unselected-text">—</span>
           </template>
@@ -213,7 +213,7 @@
             <t-form-item label="样品图">
               <div class="sample-image-panel">
                 <div class="sample-image-preview">
-                  <img v-if="form._sampleImageDataUrl" :src="form._sampleImageDataUrl" alt="样品图" title="点击查看大图" @click="openSampleImagePreview(form._sampleImageDataUrl)" />
+                  <img v-if="form._sampleImageDataUrl" :src="form._sampleImageDataUrl" alt="样品图" title="点击查看大图" @click="openSampleImagePreview(form._sampleImageDataUrl, form.name || form.id)" />
                   <span v-else class="sample-image-empty"><t-icon name="image" /> 暂无样品图</span>
                 </div>
                 <div class="sample-image-actions">
@@ -395,7 +395,7 @@
       </template>
     </t-dialog>
 
-    <t-image-viewer v-model:visible="sampleViewerVisible" :images="sampleViewerImages" :index="0" />
+    <t-image-viewer v-model:visible="sampleViewerVisible" :images="sampleViewerImages" :index="0" @download="downloadSampleImage" />
 
     <PrintSettingsDialog
       v-model="printDialogVisible"
@@ -423,12 +423,13 @@ import { ref, computed, onMounted, inject, nextTick } from 'vue'
 import { useSyncRefresh } from '../composables/useSyncRefresh'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { confirmDialog } from '../utils/dialog'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
+import { writeFile } from '@tauri-apps/plugin-fs'
 import type { FormInstanceFunctions } from 'tdesign-vue-next'
 import { screwSpecApi, screwCustomerCodeApi, screwSampleImageApi, screwAttachmentApi, punchApi, dieApi, punchLinkApi, dieLinkApi, stockCalcApi } from '../api'
 import { useAllowDelete } from '../composables/useAllowDelete'
 import { useHighlight } from '../composables/useHighlight'
-import { settleNamedRequests, showBatchErrors, showDetailedError } from '../utils/errorFeedback'
+import { settleNamedRequests, showBatchErrors, showDetailedError, isUserCancellation } from '../utils/errorFeedback'
 import FullscreenToggle from '../components/FullscreenToggle.vue'
 import DataTable from '../components/DataTable.vue'
 import ConfigurableTTable from '../components/ConfigurableTTable.vue'
@@ -518,11 +519,45 @@ const sampleImageSaving = ref(false)
 // 样品图大图预览
 const sampleViewerVisible = ref(false)
 const sampleViewerUrl = ref('')
+const sampleViewerName = ref('')
 const sampleViewerImages = computed(() => (sampleViewerUrl.value ? [sampleViewerUrl.value] : []))
-function openSampleImagePreview(url: string) {
+function openSampleImagePreview(url: string, name?: string) {
   if (!url) return
   sampleViewerUrl.value = url
+  sampleViewerName.value = name || ''
   sampleViewerVisible.value = true
+}
+
+// 大图预览里的下载按钮：TDesign 默认走 a[download]，在 Tauri WebView 里不生效；
+// 改成保存对话框 + 写文件（data URL 直接解码，不改图片内容）。
+async function downloadSampleImage(url?: string) {
+  const src = url || sampleViewerUrl.value
+  if (!src) return
+  try {
+    const m = src.match(/^data:([^;,]+);base64,(.*)$/s)
+    let bytes: Uint8Array
+    let ext = 'png'
+    if (m) {
+      ext = m[1] === 'image/jpeg' ? 'jpg' : (m[1].split('/')[1] || 'png')
+      const bin = atob(m[2])
+      bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    } else {
+      const res = await fetch(src)
+      bytes = new Uint8Array(await res.arrayBuffer())
+    }
+    const safeName = (sampleViewerName.value || '样品图').replace(/[\\/:*?"<>|]/g, '_')
+    const filePath = await save({
+      defaultPath: `样品图-${safeName}.${ext}`,
+      filters: [{ name: `${ext.toUpperCase()} 图片`, extensions: [ext] }],
+    })
+    if (!filePath) return
+    await writeFile(filePath, bytes)
+    MessagePlugin.success('样品图已保存')
+  } catch (error) {
+    if (isUserCancellation(error)) return
+    MessagePlugin.error('保存样品图失败：' + (error instanceof Error ? error.message : String(error)))
+  }
 }
 
 async function loadSampleImage(specId: string) {
@@ -1384,7 +1419,7 @@ async function handleSubmit() {
 
 /* 样品图缩略图（列表内直接可见）：和打印同一套逻辑——铺满单元格，必要时旋转 90° */
 .screw-sample-min { display: none; height: 64px; }
-.screw-sample-thumb { display: block; width: 100%; height: 64px; object-fit: contain; margin: 0 auto; border-radius: 4px; cursor: zoom-in; background: #fff; }
+.screw-sample-thumb { display: block; width: 100%; height: 64px; object-fit: contain; margin: 0 auto; border-radius: 4px; cursor: zoom-in; }
 
 /* 客户编号列：默认直接显示具体内容（每条编号一行，可换行，不溢出） */
 .customer-code-cell { display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer; color: var(--td-brand-color, #0052d9); }
@@ -1418,7 +1453,7 @@ async function handleSubmit() {
 /* 样品图（独立于附件） */
 .sample-image-panel { width: 100%; display: flex; align-items: center; gap: 12px; }
 .sample-image-preview { width: 96px; height: 72px; flex: none; display: grid; place-items: center; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--surface-muted); overflow: hidden; }
-.sample-image-preview img { max-width: 100%; max-height: 100%; display: block; object-fit: contain; background: #fff; }
+.sample-image-preview img { max-width: 100%; max-height: 100%; display: block; object-fit: contain; }
 .sample-image-empty { display: flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 12px; }
 .sample-image-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sample-image-hint { color: var(--text-muted); font-size: 12px; }
