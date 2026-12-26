@@ -12,7 +12,6 @@
           <t-input v-model="companyName" style="width: 260px" placeholder="如 重庆超艺贸易有限公司" />
         </div>
         <div class="form-actions">
-          <t-button @click="downloadPreviewImage" variant="outline" :loading="downloadingPreview">下载预览图</t-button>
           <t-button @click="handlePrint" theme="primary" :loading="printing">打印</t-button>
           <t-button @click="resetForm" variant="outline">清空</t-button>
         </div>
@@ -39,7 +38,10 @@
         <div v-for="(row, i) in rows" :key="i" class="row-card">
           <div class="row-head">
             <span class="row-index">标签 {{ i + 1 }}</span>
-            <t-button theme="danger" variant="text" size="small" @click="rows.splice(i, 1)">删除</t-button>
+            <div class="row-actions">
+              <t-button theme="warning" variant="outline" size="small" :loading="savingPreset" @click="saveRowAsPreset(row)">存为模板</t-button>
+              <t-button theme="danger" variant="text" size="small" @click="rows.splice(i, 1)">删除</t-button>
+            </div>
           </div>
           <div class="row-fields">
             <div class="field field-repo">
@@ -123,13 +125,12 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { invoke } from '@tauri-apps/api/core'
 import presetsData from './box_label_presets.json'
-import { boxLabelPresetApi, packLabelFormApi, isTauriEnvironment } from '../api'
-import { save } from '@tauri-apps/plugin-dialog'
-import { writeFile } from '@tauri-apps/plugin-fs'
-import { isUserCancellation } from '../utils/errorFeedback'
+import { boxLabelPresetApi, packLabelFormApi } from '../api'
 import {
   normalizePreset,
+  upsertPreset,
   SOURCE_BUILTIN,
+  SOURCE_LOCAL,
   type BoxLabelPreset,
 } from '../utils/boxLabelPresetStore'
 
@@ -163,7 +164,8 @@ function parsePersisted(raw: string | null): PersistedState | null {
 
 // 录入数据存 SQLite meta 表（随数据文件 / 备份 / 完整数据包一起走），不再放 localStorage。
 const companyName = ref(DEFAULT_COMPANY)
-const rows = reactive<PackLabelRow[]>([emptyRow()])
+// 首次进入 / 刷新后默认是空列表（不自动加空行）；要加用「从模板新增」或「新增一行」
+const rows = reactive<PackLabelRow[]>([])
 
 function emptyRow(): PackLabelRow {
   return { repo_no: '', name: '', qty: 0, batch_no: '', copies: PER_PAGE }
@@ -191,7 +193,8 @@ async function loadPersistedForm() {
   const data = parsePersisted(raw)
   if (data) {
     companyName.value = data.companyName || DEFAULT_COMPANY
-    if (data.rows.length) rows.splice(0, rows.length, ...data.rows)
+    // 存的是空数组（清空过）就恢复成 0 行；之前 length 为 0 时不覆盖，会留着一个初始空行
+    rows.splice(0, rows.length, ...data.rows)
   }
 }
 
@@ -277,6 +280,37 @@ function parseQtyText(v: string): number {
   return m ? Math.round(parseFloat(m[0])) : 0
 }
 
+// 存为模板（和包装箱标识的「存为模板」是同一份产品模板，按品号 upsert）
+const savingPreset = ref(false)
+async function saveRowAsPreset(row: PackLabelRow) {
+  const repo = String(row.repo_no || '').trim()
+  if (!repo) {
+    MessagePlugin.warning('品号为空，无法保存模板')
+    return
+  }
+  savingPreset.value = true
+  try {
+    const existing = presets.value.find(p => p.repo_no.trim() === repo)
+    const preset: BoxLabelPreset = {
+      ...(existing || { source: SOURCE_LOCAL, type: '包装箱标识', qad_code: '', batch_no: '', inner_pack_qty: '', pack_qty: '', print_type: 'qrcode' }),
+      source: existing?.source || SOURCE_LOCAL,
+      name_spec: row.name,
+      repo_no: repo,
+      min_pack_qty: row.qty ? `${row.qty}PCS` : '',
+      company: companyName.value,
+      savedAt: new Date().toISOString(),
+    }
+    const next = upsertPreset(presets.value, preset)
+    await boxLabelPresetApi.save(JSON.stringify(next))
+    presets.value = next
+    MessagePlugin.success(`已保存模板：${repo}`)
+  } catch (e) {
+    MessagePlugin.error('保存模板失败：' + (e instanceof Error ? e.message : String(e)))
+  } finally {
+    savingPreset.value = false
+  }
+}
+
 function choosePreset(p: BoxLabelPreset) {
   rows.push({
     repo_no: p.repo_no,
@@ -314,12 +348,6 @@ function buildPrintHtml(): string {
     .label { overflow: hidden; }
     .label table { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; }
     .label td { border: 0.5pt solid #000; text-align: center; vertical-align: middle; font-size: 10pt; line-height: 1.15; padding: 0 0.5mm; overflow: hidden; }
-    .label tr.t-title { height: 15.5%; }
-    .label tr.t-repo { height: 13.1%; }
-    .label tr.t-name { height: 33.9%; }
-    .label tr.t-qty { height: 13.1%; }
-    .label tr.t-batch { height: 11.8%; }
-    .label tr.t-company { height: 11.8%; }
     .label tr.t-title td { font-size: 12pt; }
     .label tr.t-name td { font-size: 9pt; }
     .label tr.t-name td.name { word-break: break-all; }
@@ -341,7 +369,7 @@ function buildPrintHtml(): string {
           <colgroup><col style="width:35%"><col style="width:29%"><col style="width:36%"></colgroup>
           <tbody>
             <tr class="t-title"><td colspan="3">合格证</td></tr>
-            <tr class="t-repo"><td>品号:</td><td colspan="2">${escapeHtml(r.repo_no)}</td></tr>
+            <tr><td>品号:</td><td colspan="2">${escapeHtml(r.repo_no)}</td></tr>
             <tr class="t-name"><td>名称:</td><td colspan="2" class="name">${escapeHtml(r.name)}</td></tr>
             <tr class="t-qty"><td>数量:</td><td class="qty">${escapeHtml(String(r.qty))}</td><td>PCS</td></tr>
             <tr class="t-batch"><td colspan="3">批号：&nbsp;&nbsp;&nbsp;${escapeHtml(r.batch_no)}</td></tr>
@@ -404,160 +432,6 @@ async function handlePrint() {
   }
 }
 
-// ====== 下载预览图：按打印版式把每页画成 PNG（纯 canvas，不改图片数据） ======
-const downloadingPreview = ref(false)
-/** 预览图精度：6 px/mm → A4 = 1260×1782 px */
-const PREVIEW_PX_PER_MM = 6
-/** 与打印 CSS 的 tr 高度一致（标题/品号/名称/数量/批号/公司） */
-const LABEL_ROW_FRACTIONS = [0.155, 0.131, 0.339, 0.131, 0.118, 0.118]
-
-function ptToPreviewPx(pt: number): number {
-  return pt * 0.3528 * PREVIEW_PX_PER_MM
-}
-
-function wrapCanvasLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const lines: string[] = []
-  let cur = ''
-  for (const ch of text) {
-    const next = cur + ch
-    if (cur && ctx.measureText(next).width > maxWidth) {
-      lines.push(cur)
-      cur = ch
-    } else {
-      cur = next
-    }
-  }
-  if (cur) lines.push(cur)
-  return lines
-}
-
-function drawPackLabelCanvas(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, w: number, h: number,
-  row: PackLabelRow,
-) {
-  const S = PREVIEW_PX_PER_MM
-  const colX = [0, w * 0.35, w * 0.64, w]
-  const rowY = [0]
-  for (const f of LABEL_ROW_FRACTIONS) rowY.push(rowY[rowY.length - 1] + f * h)
-  rowY[rowY.length - 1] = h
-
-  ctx.strokeStyle = '#000'
-  ctx.fillStyle = '#000'
-  ctx.lineWidth = Math.max(1, 0.18 * S)
-  ctx.strokeRect(x, y, w, h)
-  for (let i = 1; i < rowY.length - 1; i++) {
-    ctx.beginPath(); ctx.moveTo(x, y + rowY[i]); ctx.lineTo(x + w, y + rowY[i]); ctx.stroke()
-  }
-  const vline = (idx: number, r: number) => {
-    ctx.beginPath(); ctx.moveTo(x + colX[idx], y + rowY[r]); ctx.lineTo(x + colX[idx], y + rowY[r + 1]); ctx.stroke()
-  }
-  vline(1, 1); vline(1, 2); vline(1, 3); vline(2, 3)
-
-  const cy = (r: number) => y + (rowY[r] + rowY[r + 1]) / 2
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-
-  ctx.font = `${ptToPreviewPx(12)}px SimSun, "宋体", serif`
-  ctx.fillText('合格证', x + w / 2, cy(0))
-
-  ctx.font = `${ptToPreviewPx(10)}px SimSun, "宋体", serif`
-  ctx.fillText('品号:', x + colX[1] / 2, cy(1))
-  ctx.fillText(row.repo_no, x + (colX[1] + w) / 2, cy(1))
-
-  ctx.fillText('名称:', x + colX[1] / 2, cy(2))
-  ctx.font = `${ptToPreviewPx(9)}px SimSun, "宋体", serif`
-  const nameLines = wrapCanvasLines(ctx, row.name, w - colX[1] - 2 * S)
-  const lineH = ptToPreviewPx(9) * 1.15
-  let ty = cy(2) - (nameLines.length - 1) * lineH / 2
-  for (const line of nameLines) { ctx.fillText(line, x + (colX[1] + w) / 2, ty); ty += lineH }
-
-  ctx.font = `${ptToPreviewPx(10)}px SimSun, "宋体", serif`
-  ctx.fillText('数量:', x + colX[1] / 2, cy(3))
-  ctx.fillText(String(row.qty), x + (colX[1] + colX[2]) / 2, cy(3))
-  ctx.fillText('PCS', x + (colX[2] + w) / 2, cy(3))
-
-  ctx.font = `${ptToPreviewPx(9)}px SimSun, "宋体", serif`
-  ctx.textAlign = 'left'
-  ctx.fillText(`批号：   ${row.batch_no}`, x + 1.2 * S, cy(4))
-
-  ctx.textAlign = 'center'
-  ctx.fillText(companyName.value, x + w / 2, cy(5))
-}
-
-function renderPackLabelPageCanvas(chunk: PackLabelRow[]): HTMLCanvasElement {
-  const S = PREVIEW_PX_PER_MM
-  const pageW = 210 * S
-  const pageH = 297 * S
-  const pad = 5 * S
-  const gap = 4 * S
-  const colW = (pageW - pad * 2 - gap * 3) / 4
-  const rowH = (pageH - pad * 2 - gap * 6) / 7
-  const canvas = document.createElement('canvas')
-  canvas.width = pageW
-  canvas.height = pageH
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, pageW, pageH)
-  chunk.forEach((row, i) => {
-    const col = i % 4
-    const r = Math.floor(i / 4)
-    drawPackLabelCanvas(ctx, pad + col * (colW + gap), pad + r * (rowH + gap), colW, rowH, row)
-  })
-  return canvas
-}
-
-function previewFileStamp(): string {
-  const d = new Date()
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-}
-
-async function downloadPreviewImage() {
-  if (!rows.length) { MessagePlugin.warning('暂无预览'); return }
-  const expanded: PackLabelRow[] = []
-  for (const r of rows) {
-    const n = Math.max(1, Math.floor(Number(r.copies) || 1))
-    for (let i = 0; i < n; i++) expanded.push(r)
-  }
-  const chunks: PackLabelRow[][] = []
-  for (let i = 0; i < expanded.length; i += PER_PAGE) chunks.push(expanded.slice(i, i + PER_PAGE))
-  downloadingPreview.value = true
-  try {
-    const stamp = previewFileStamp()
-    const files: { name: string; bytes: Uint8Array }[] = []
-    for (let i = 0; i < chunks.length; i++) {
-      const canvas = renderPackLabelPageCanvas(chunks[i])
-      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-      if (!blob) throw new Error('生成预览图失败')
-      const suffix = chunks.length > 1 ? `-第${i + 1}页` : ''
-      files.push({ name: `包装标签-${stamp}${suffix}.png`, bytes: new Uint8Array(await blob.arrayBuffer()) })
-    }
-    if (isTauriEnvironment()) {
-      const filePath = await save({ defaultPath: files[0].name, filters: [{ name: 'PNG 图片', extensions: ['png'] }] })
-      if (!filePath) return
-      const base = filePath.replace(/\.png$/i, '')
-      for (let i = 0; i < files.length; i++) {
-        await writeFile(i === 0 ? filePath : `${base}-第${i + 1}页.png`, files[i].bytes)
-      }
-      MessagePlugin.success(`预览图已保存（${files.length} 页）`)
-    } else {
-      for (const f of files) {
-        const url = URL.createObjectURL(new Blob([f.bytes as unknown as BlobPart], { type: 'image/png' }))
-        const a = document.createElement('a')
-        a.href = url
-        a.download = f.name
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(url), 1000)
-      }
-    }
-  } catch (error) {
-    if (isUserCancellation(error)) return
-    MessagePlugin.error('下载预览图失败：' + (error instanceof Error ? error.message : String(error)))
-  } finally {
-    downloadingPreview.value = false
-  }
-}
 </script>
 
 <style scoped>
@@ -579,6 +453,7 @@ async function downloadPreviewImage() {
 .rows-list { display: flex; flex-direction: column; gap: 10px; }
 .row-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px 12px; }
 .row-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.row-actions { display: flex; align-items: center; gap: 6px; }
 .row-index { font-size: 12px; font-weight: 600; color: var(--text-primary); }
 .row-fields { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .field { display: flex; flex-direction: column; gap: 4px; }
