@@ -322,6 +322,12 @@ export const packLabelFormApi = {
   save: (formJson: string) => invoke<{ success: boolean }>('set_pack_label_form', { formJson }),
 }
 
+// 全局公司信息（打印用公司名称 / 公司代码）：存 SQLite meta 表
+export const companyInfoApi = {
+  get: () => invoke<string | null>('get_company_info'),
+  save: (infoJson: string) => invoke<{ success: boolean }>('set_company_info', { infoJson }),
+}
+
 // ========== 操作日志 ==========
 export interface OperationLogEntry {
   id: number

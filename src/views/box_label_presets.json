@@ -9,7 +9,6 @@
     "min_pack_qty": "2500PCS",
     "inner_pack_qty": "4（袋）",
     "pack_qty": "10000PCS",
-    "company": "重庆超艺贸易有限公司",
     "print_type": "qrcode"
   },
   {
@@ -22,7 +21,6 @@
     "min_pack_qty": "1000PCS",
     "inner_pack_qty": "5（袋）",
     "pack_qty": "5000PCS",
-    "company": "重庆超艺贸易有限公司",
     "print_type": "qrcode"
   }
 ]

@@ -218,10 +218,10 @@ pub fn import_sheets_from_xlsx(
         stats.insert(table.clone(), rows.len() as i64);
     }
     // 导入「螺丝规格表」后的两件事：
-    // 1) 旧版 Excel 把客户/编号/电镀/备注放在规格表里：有这些列的值就转成「螺丝客户编号表」行；
+    // 1) 旧版 Excel 把客户/编号/电镀放在规格表里：有这些列的值就转成「螺丝客户编号表」行（备注是规格级字段，留在螺丝规格表）；
     // 2) 规格表被整表替换后，清理指向不存在规格的孤儿客户编号。
     if let Some(spec_rows) = parsed.get("螺丝规格表") {
-        let legacy_keys = ["customer", "externalId", "customerInventoryCode", "plating", "remark"];
+        let legacy_keys = ["customer", "externalId", "customerInventoryCode", "plating"];
         let has_legacy = spec_rows.iter().any(|row| {
             legacy_keys.iter().any(|k| row.get(*k).map(|v| !v.trim().is_empty()).unwrap_or(false))
         });

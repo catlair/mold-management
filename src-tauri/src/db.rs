@@ -54,6 +54,7 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
     // 但用户旧库里这些表没有该列，写入时直接报 "has no column named isPrimary"。
     migrate_columns(conn)?;
     migrate_screw_customer_codes(conn)?;
+    migrate_spec_remark_from_customer_codes(conn)?;
     ensure_unique_indexes(conn)?;
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?1)",
@@ -114,10 +115,11 @@ fn migrate_screw_customer_codes(conn: &Connection) -> Result<(), String> {
         .any(|name| name == "customer");
     if has_legacy {
         let mut next_seq: u32 = max_sequential_id(conn, "螺丝客户编号表", "KH").unwrap_or(0);
+        // 备注 remark 不跟着客户走：它属于螺丝规格本身，留在「螺丝规格表」里
         let mut stmt = conn
-            .prepare("SELECT id, customer, externalId, customerInventoryCode, plating, remark FROM \"螺丝规格表\"")
+            .prepare("SELECT id, customer, externalId, customerInventoryCode, plating FROM \"螺丝规格表\"")
             .map_err(|e| format!("读取螺丝规格表旧客户字段失败: {}", e))?;
-        let rows: Vec<(String, String, String, String, String, String)> = stmt
+        let rows: Vec<(String, String, String, String, String)> = stmt
             .query_map([], |row| {
                 Ok((
                     row.get::<_, Option<String>>(0)?.unwrap_or_default(),
@@ -125,19 +127,17 @@ fn migrate_screw_customer_codes(conn: &Connection) -> Result<(), String> {
                     row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                     row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                    row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                 ))
             })
             .map_err(|e| format!("读取螺丝规格表旧客户字段失败: {}", e))?
             .filter_map(|r| r.ok())
             .collect();
         let tx = conn.unchecked_transaction().map_err(|e| format!("开启迁移事务失败: {}", e))?;
-        for (spec_id, customer, external_id, inventory_code, plating, remark) in rows {
+        for (spec_id, customer, external_id, inventory_code, plating) in rows {
             if customer.trim().is_empty()
                 && external_id.trim().is_empty()
                 && inventory_code.trim().is_empty()
                 && plating.trim().is_empty()
-                && remark.trim().is_empty()
             {
                 continue;
             }
@@ -147,19 +147,82 @@ fn migrate_screw_customer_codes(conn: &Connection) -> Result<(), String> {
             next_seq += 1;
             let code_id = format!("KH{:04}", next_seq);
             tx.execute(
-                "INSERT OR REPLACE INTO \"螺丝客户编号表\" (id, screwSpecId, customer, externalId, customerInventoryCode, plating, remark)                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![code_id, spec_id, customer, external_id, inventory_code, plating, remark],
+                "INSERT OR REPLACE INTO \"螺丝客户编号表\" (id, screwSpecId, customer, externalId, customerInventoryCode, plating)                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![code_id, spec_id, customer, external_id, inventory_code, plating],
             )
             .map_err(|e| format!("迁移螺丝客户编号失败: {}", e))?;
         }
         tx.commit().map_err(|e| format!("提交螺丝客户编号迁移失败: {}", e))?;
-        // 清空旧列（列仍留在表里但不再使用）
+        // 清空旧客户列（列仍留在表里但不再使用）；备注列不动（备注归规格）
         conn.execute_batch(
-            "UPDATE \"螺丝规格表\" SET customer='', externalId='', customerInventoryCode='', plating='', remark='';",
+            "UPDATE \"螺丝规格表\" SET customer='', externalId='', customerInventoryCode='', plating='';",
         )
         .map_err(|e| format!("清空螺丝规格表旧客户字段失败: {}", e))?;
     }
     meta_set(conn, "screw_customer_code_migrated", "1")?;
+    Ok(())
+}
+
+/// 备注回迁：「螺丝客户编号表.remark」→「螺丝规格表.remark」。
+/// 备注属于螺丝规格本身（一条规格一个备注），之前拆客户编号时把备注带进了客户编号表。
+/// 规格备注为空时，把该规格下客户编号里的备注（去重后「；」连接）搬回规格表；然后清空客户编号表的备注。
+/// 幂等：meta 键 `screw_spec_remark_migrated=1`。
+fn migrate_spec_remark_from_customer_codes(conn: &Connection) -> Result<(), String> {
+    if meta_get(conn, "screw_spec_remark_migrated")?.as_deref() == Some("1") {
+        return Ok(());
+    }
+    // 新库的「螺丝客户编号表」可能已经没有 remark 列 → 直接标记完成
+    let has_code_remark = conn
+        .prepare("PRAGMA table_info(\"螺丝客户编号表\")")
+        .map_err(|e| format!("读取螺丝客户编号表结构失败: {}", e))?
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| format!("读取螺丝客户编号表列失败: {}", e))?
+        .filter_map(|r| r.ok())
+        .any(|name| name == "remark");
+    if !has_code_remark {
+        meta_set(conn, "screw_spec_remark_migrated", "1")?;
+        return Ok(());
+    }
+    let mut stmt = conn
+        .prepare("SELECT screwSpecId, remark FROM \"螺丝客户编号表\" WHERE TRIM(COALESCE(remark,'')) <> '' ORDER BY rowid")
+        .map_err(|e| format!("读取客户编号备注失败: {}", e))?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            ))
+        })
+        .map_err(|e| format!("读取客户编号备注失败: {}", e))?
+        .filter_map(|r| r.ok())
+        .collect();
+    drop(stmt);
+
+    let mut by_spec: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for (spec_id, remark) in rows {
+        let spec_id = spec_id.trim().to_string();
+        let remark = remark.trim().to_string();
+        if spec_id.is_empty() || remark.is_empty() {
+            continue;
+        }
+        let list = by_spec.entry(spec_id).or_default();
+        if !list.iter().any(|v| v == &remark) {
+            list.push(remark);
+        }
+    }
+    let tx = conn.unchecked_transaction().map_err(|e| format!("开启备注迁移事务失败: {}", e))?;
+    for (spec_id, remarks) in by_spec {
+        let joined = remarks.join("；");
+        tx.execute(
+            "UPDATE \"螺丝规格表\" SET remark = ?1 WHERE id = ?2 AND TRIM(COALESCE(remark,'')) = ''",
+            params![joined, spec_id],
+        )
+        .map_err(|e| format!("回填螺丝规格备注失败: {}", e))?;
+    }
+    tx.execute("UPDATE \"螺丝客户编号表\" SET remark = '' WHERE TRIM(COALESCE(remark,'')) <> ''", [])
+        .map_err(|e| format!("清空客户编号备注失败: {}", e))?;
+    tx.commit().map_err(|e| format!("提交备注迁移失败: {}", e))?;
+    meta_set(conn, "screw_spec_remark_migrated", "1")?;
     Ok(())
 }
 
@@ -934,10 +997,10 @@ mod tests {
         assert_eq!(codes[0].get("externalId").map(String::as_str), Some("EXT-1"));
         assert_eq!(codes[0].get("customerInventoryCode").map(String::as_str), Some("INV-1"));
         assert_eq!(codes[0].get("plating").map(String::as_str), Some("镀锌"));
-        assert_eq!(codes[0].get("remark").map(String::as_str), Some("备注1"));
-        // 规格本身仍保留
+        // 备注属于螺丝规格本身：迁移后回填到规格表，客户编号里不再有备注
         let spec = get_by_id(&conn, "螺丝规格表", "LS0001").unwrap().unwrap();
         assert_eq!(spec.get("name").map(String::as_str), Some("M3x8"));
+        assert_eq!(spec.get("remark").map(String::as_str), Some("备注1"));
         // 幂等：再次 init_schema 不应重复生成编号
         init_schema(&conn).unwrap();
         assert_eq!(get_all(&conn, "螺丝客户编号表").unwrap().len(), 1);

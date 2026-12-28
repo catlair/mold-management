@@ -26,10 +26,11 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
             ("牙径", "threadDiameter"),
             ("光钉长度", "shankLength"),
             ("线材", "wireMaterial"),
+            ("备注", "remark"),
         ],
     ),
     (
-        // 一规格多客户编号：客户/外部ID/客户库存码/电镀/备注都在这一层
+        // 一规格多客户编号：客户/外部ID/客户库存码/电镀在这一层（备注属于螺丝规格本身，不在客户编号里）
         "螺丝客户编号表",
         &[
             ("内部ID", "id"),
@@ -38,7 +39,6 @@ pub const SHEETS: &[(&str, &[(&str, &str)])] = &[
             ("外部ID", "externalId"),
             ("客户库存码", "customerInventoryCode"),
             ("电镀", "plating"),
-            ("备注", "remark"),
         ],
     ),
     (

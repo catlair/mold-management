@@ -94,6 +94,28 @@
             </div>
           </section>
 
+          <section class="option-card company-info-config">
+            <div class="option-card-heading">
+              <div>
+                <h3>公司信息</h3>
+                <p>包装箱标识 / 包装标签 使用的公司名称与公司代码（打印在标签上）；所有标签共用这一份全局设置。</p>
+              </div>
+            </div>
+            <div class="company-info-fields">
+              <div class="company-info-field">
+                <label class="company-info-label">公司名称</label>
+                <t-input v-model="companyInfoDraft.name" placeholder="请输入公司名称" style="max-width: 320px" />
+              </div>
+              <div class="company-info-field">
+                <label class="company-info-label">公司代码</label>
+                <t-input v-model="companyInfoDraft.code" placeholder="如 02001" style="max-width: 160px" />
+              </div>
+            </div>
+            <div class="option-actions">
+              <t-button theme="primary" :loading="savingCompanyInfo" @click="saveCompanyInfo">保存</t-button>
+            </div>
+          </section>
+
           <t-loading :loading="loadingSettings" show-overlay class="option-grid-loading">
             <div class="option-grid">
               <section class="option-card">
@@ -256,6 +278,7 @@ import { useToleranceKeyboard } from '../composables/useToleranceKeyboard'
 import { useColumnHighlight } from '../composables/useColumnHighlight'
 import ToleranceKeyboard from '../components/ToleranceKeyboard.vue'
 import { isUserCancellation, showDetailedError } from '../utils/errorFeedback'
+import { companyInfoApi } from '../api'
 
 
 
@@ -315,8 +338,39 @@ watch(activePage, page => {
   activeTables.value = page?.tables.map(table => table.id) || []
 }, { immediate: true })
 
+// ===== 全局公司信息（打印用公司名称 / 公司代码；存 SQLite meta） =====
+const companyInfoDraft = reactive({ name: '', code: '' })
+const savingCompanyInfo = ref(false)
+
+async function loadCompanyInfo() {
+  try {
+    const raw = await companyInfoApi.get()
+    if (!raw) return
+    const data = JSON.parse(raw)
+    companyInfoDraft.name = String(data?.name ?? '')
+    companyInfoDraft.code = String(data?.code ?? '')
+  } catch (error) {
+    showDetailedError('加载公司信息', error)
+  }
+}
+
+async function saveCompanyInfo() {
+  savingCompanyInfo.value = true
+  try {
+    await companyInfoApi.save(JSON.stringify({
+      name: companyInfoDraft.name.trim(),
+      code: companyInfoDraft.code.trim(),
+    }))
+    MessagePlugin.success('公司信息已保存')
+  } catch (error) {
+    showDetailedError('保存公司信息', error)
+  } finally {
+    savingCompanyInfo.value = false
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([loadSystemDefinitions(), loadOptionDefinitions()])
+  await Promise.all([loadSystemDefinitions(), loadOptionDefinitions(), loadCompanyInfo()])
 })
 
 async function loadSystemDefinitions() {
@@ -816,4 +870,8 @@ function openPage() {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.company-info-fields { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; }
+.company-info-field { display: flex; flex-direction: column; gap: 4px; }
+.company-info-label { font-size: 12px; color: var(--text-muted); }
 </style>

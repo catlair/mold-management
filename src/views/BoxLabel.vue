@@ -13,7 +13,7 @@
         </div>
         <div class="config-item">
           <label class="field-label">公司名</label>
-          <t-input v-model="companyName" style="width: 220px" placeholder="如 重庆超艺贸易有限公司" />
+          <t-input v-model="companyName" style="width: 220px" placeholder="请输入公司名称" />
         </div>
         <div class="form-actions">
           <t-button @click="handlePrint" theme="primary" :loading="printing">打印</t-button>
@@ -385,7 +385,7 @@ import {
   upsertPreset,
   type BoxLabelPreset,
 } from '../utils/boxLabelPresetStore'
-import { boxLabelPresetApi, boxLabelFormApi } from '../api'
+import { boxLabelPresetApi, boxLabelFormApi, companyInfoApi } from '../api'
 
 type Preset = BoxLabelPreset
 
@@ -510,8 +510,9 @@ function parsePersisted(raw: string | null): PersistedState | null {
 
 // 录入数据存 SQLite meta 表（随数据文件 / 备份 / 完整数据包一起走），不再放 localStorage。
 let persisted: PersistedState | null = null
-const companyCode = ref('02001')
-const companyName = ref('重庆超艺贸易有限公司')
+// 公司名称 / 公司代码来自全局设置（配置管理 → 系统与外观 → 公司信息），不再硬编码默认值
+const companyCode = ref('')
+const companyName = ref('')
 
 async function loadPersisted() {
   let raw: string | null = null
@@ -537,6 +538,20 @@ async function loadPersisted() {
     persisted = data
     companyCode.value = data.companyCode ?? companyCode.value
     companyName.value = data.companyName ?? companyName.value
+  }
+  // 全局公司信息（配置管理 → 系统与外观 → 公司信息）：有就用全局；
+  // 没有就把旧数据里的公司信息迁移成全局设置（不再硬编码公司名）
+  try {
+    const infoRaw = await companyInfoApi.get()
+    const info = infoRaw ? JSON.parse(infoRaw) : null
+    if (info && (info.name || info.code)) {
+      if (info.name) companyName.value = info.name
+      if (info.code) companyCode.value = info.code
+    } else if (companyName.value || companyCode.value) {
+      await companyInfoApi.save(JSON.stringify({ name: companyName.value, code: companyCode.value }))
+    }
+  } catch (e) {
+    console.warn('读取公司信息失败', e)
   }
 }
 
@@ -815,8 +830,7 @@ function removeRow(index: number) {
 }
 function resetForm() {
   rows.splice(0, rows.length, blankRow())
-  companyCode.value = '02001'
-  companyName.value = '重庆超艺贸易有限公司'
+  // 公司信息是全局设置，清空标签不改它
   guidedStep.value = 0
   perRowDelivery.value = false
   MessagePlugin.success('已清空')
@@ -847,7 +861,7 @@ function fillRowFromPreset(row: BoxLabelRow, preset: Preset) {
   // 包装数量随「包数 × 单包数量」推导；构成缺失时才回退模板值
   const expected = expectedPackQty(row)
   row.pack_qty = expected > 0 ? expected : (preset.pack_qty ? parseQty(preset.pack_qty) : row.min_pack_qty)
-  if (preset.company) companyName.value = preset.company
+  // 公司名用全局设置，不再被模板里的 company 覆盖
 }
 
 // 打开模板选择对话框。targetIndex=-1 表示新增一张卡；>=0 表示填充指定卡片
@@ -1064,6 +1078,8 @@ function schedulePersist() {
         MessagePlugin.error('保存包装箱标识数据失败：' + msg)
       }
     })
+    // 公司信息同步写进全局设置（与配置管理里的公司信息是同一份）
+    companyInfoApi.save(JSON.stringify({ name: companyName.value, code: companyCode.value })).catch(() => {})
   }, 300)
 }
 

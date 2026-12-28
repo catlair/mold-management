@@ -643,3 +643,35 @@ pub(crate) async fn set_pack_label_form(
     .await
     .map_err(|e| format!("保存包装标签数据失败: {}", e))?
 }
+
+// ========== 全局公司信息（打印用公司名称 / 公司代码）—— SQLite meta，随数据文件 / 备份 / 完整数据包迁移 ==========
+
+const COMPANY_INFO_META_KEY: &str = "company_info";
+
+#[tauri::command]
+pub(crate) async fn get_company_info(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_get(&conn, COMPANY_INFO_META_KEY)
+    })
+    .await
+    .map_err(|e| format!("读取公司信息失败: {}", e))?
+}
+
+#[tauri::command]
+pub(crate) async fn set_company_info(
+    state: State<'_, AppState>,
+    info_json: String,
+) -> Result<Value, String> {
+    let path = state.file_path.lock().map_err(|e| e.to_string())?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::connect(&path)?;
+        db::meta_set(&conn, COMPANY_INFO_META_KEY, &info_json)?;
+        Ok(json!({ "success": true }))
+    })
+    .await
+    .map_err(|e| format!("保存公司信息失败: {}", e))?
+}

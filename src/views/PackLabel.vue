@@ -9,7 +9,7 @@
       <div class="config-form">
         <div class="config-item">
           <label class="field-label">公司名</label>
-          <t-input v-model="companyName" style="width: 260px" placeholder="如 重庆超艺贸易有限公司" />
+          <t-input v-model="companyName" style="width: 260px" placeholder="请输入公司名称" />
         </div>
         <div class="form-actions">
           <t-button @click="handlePrint" theme="primary" :loading="printing">打印</t-button>
@@ -61,8 +61,8 @@
               <t-input v-model="row.batch_no" placeholder="批号" />
             </div>
             <div class="field field-copies">
-              <label class="field-label">打印张数</label>
-              <t-input-number v-model="row.copies" :min="1" :max="999" theme="column" />
+              <label class="field-label">打印张数（每页 28）</label>
+              <t-input-number v-model="row.copies" :min="1" :max="9999" :step="PER_PAGE" theme="column" @click.capture="onCopiesStepClick($event, row)" />
             </div>
           </div>
         </div>
@@ -125,7 +125,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { invoke } from '@tauri-apps/api/core'
 import presetsData from './box_label_presets.json'
-import { boxLabelPresetApi, packLabelFormApi } from '../api'
+import { boxLabelPresetApi, packLabelFormApi, companyInfoApi } from '../api'
 import {
   normalizePreset,
   upsertPreset,
@@ -143,7 +143,6 @@ interface PackLabelRow {
 }
 
 const STORAGE_KEY = 'pack-label-form-v1'
-const DEFAULT_COMPANY = '重庆超艺贸易有限公司'
 const PER_PAGE = 28
 
 interface PersistedState {
@@ -163,7 +162,10 @@ function parsePersisted(raw: string | null): PersistedState | null {
 }
 
 // 录入数据存 SQLite meta 表（随数据文件 / 备份 / 完整数据包一起走），不再放 localStorage。
-const companyName = ref(DEFAULT_COMPANY)
+// 公司名称来自全局设置（配置管理 → 系统与外观 → 公司信息），不再硬编码默认值
+const companyName = ref('')
+// 公司代码本页不用，但读写全局公司信息时要保留它（别被覆盖成空）
+const companyCode = ref('')
 // 首次进入 / 刷新后默认是空列表（不自动加空行）；要加用「从模板新增」或「新增一行」
 const rows = reactive<PackLabelRow[]>([])
 
@@ -192,9 +194,23 @@ async function loadPersistedForm() {
   }
   const data = parsePersisted(raw)
   if (data) {
-    companyName.value = data.companyName || DEFAULT_COMPANY
+    companyName.value = data.companyName || companyName.value
     // 存的是空数组（清空过）就恢复成 0 行；之前 length 为 0 时不覆盖，会留着一个初始空行
     rows.splice(0, rows.length, ...data.rows)
+  }
+  // 全局公司信息（配置管理 → 系统与外观 → 公司信息）：有就用全局；
+  // 没有就把旧数据里的公司名迁移成全局设置
+  try {
+    const infoRaw = await companyInfoApi.get()
+    const info = infoRaw ? JSON.parse(infoRaw) : null
+    if (info && (info.name || info.code)) {
+      if (info.name) companyName.value = info.name
+      if (info.code) companyCode.value = info.code
+    } else if (companyName.value) {
+      await companyInfoApi.save(JSON.stringify({ name: companyName.value, code: companyCode.value }))
+    }
+  } catch (e) {
+    console.warn('读取公司信息失败', e)
   }
 }
 
@@ -207,6 +223,8 @@ function schedulePersist() {
         console.error('保存包装标签数据失败', e)
         MessagePlugin.error('保存包装标签数据失败：' + (e instanceof Error ? e.message : String(e)))
       })
+    // 公司名同步写进全局设置（与配置管理里的公司信息是同一份）
+    companyInfoApi.save(JSON.stringify({ name: companyName.value, code: companyCode.value })).catch(() => {})
   }, 300)
 }
 
@@ -215,6 +233,25 @@ watch(
   () => schedulePersist(),
   { deep: true },
 )
+
+// 打印张数 ± 按钮：按「每页 28 张」吸附到上/下一个整页
+// 例如输入 30 再点 + → 56（不是 58）；点 − → 28
+function onCopiesStepClick(event: Event, row: PackLabelRow) {
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  const isIncrease = !!target.closest('.t-input-number__increase')
+  const isDecrease = !!target.closest('.t-input-number__decrease')
+  if (!isIncrease && !isDecrease) return
+  event.preventDefault()
+  event.stopPropagation()
+  const step = PER_PAGE
+  const cur = Math.max(0, Math.floor(Number(row.copies) || 0))
+  if (isIncrease) {
+    row.copies = (Math.floor(cur / step) + 1) * step
+  } else {
+    row.copies = Math.max(1, (Math.ceil(cur / step) - 1) * step)
+  }
+}
 
 const totalPrintQty = computed(() =>
   rows.reduce((n, r) => n + Math.max(1, Math.floor(Number(r.copies) || 1)), 0),
@@ -227,7 +264,7 @@ function addRow() {
 function resetForm() {
   // 清空 = 一行都不留（之前会留一个空行，看着像「多出来一行」）
   rows.splice(0, rows.length)
-  companyName.value = DEFAULT_COMPANY
+  // 公司名是全局设置，清空标签不改它
   MessagePlugin.success('已清空')
 }
 

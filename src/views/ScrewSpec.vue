@@ -182,6 +182,11 @@
             </t-form-item>
           </t-col>
           <t-col :span="12">
+            <t-form-item label="备注">
+              <t-input v-model="form.remark" placeholder="备注（属于螺丝规格本身）" />
+            </t-form-item>
+          </t-col>
+          <t-col :span="12">
             <t-form-item label="客户编号">
               <div class="customer-code-editor">
                 <div v-if="!form.customerCodes.length" class="customer-code-empty">暂无客户编号（可选填）。同一螺丝可加多个客户，同一客户也可有多个编号（电镀可不同）。</div>
@@ -197,7 +202,6 @@
                       <span v-if="option.count" class="reuse-count">{{ option.count }} 次</span>
                     </t-option>
                   </t-select>
-                  <t-input v-model="code.remark" placeholder="备注" class="cc-input" />
                   <t-button theme="danger" variant="text" @click="removeFormCode(index)" title="删除此客户编号">
                     <t-icon name="delete" />
                   </t-button>
@@ -379,7 +383,6 @@
           <t-select v-model="code.plating" filterable creatable clearable placeholder="电镀" class="cc-plating">
             <t-option v-for="option in platingOptions" :key="option.value" :label="option.label" :value="option.value" />
           </t-select>
-          <t-input v-model="code.remark" placeholder="备注" class="cc-input" />
           <t-button theme="danger" variant="text" @click="codesDialogItems.splice(index, 1)" title="删除此客户编号">
             <t-icon name="delete" />
           </t-button>
@@ -466,10 +469,9 @@ interface CustomerCode {
   externalId: string
   customerInventoryCode: string
   plating: string
-  remark: string
 }
 function emptyCustomerCode(): CustomerCode {
-  return { customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '' }
+  return { customer: '', externalId: '', customerInventoryCode: '', plating: '' }
 }
 
 /** 展开视图：当前行（规格×编号）的编号文本 */
@@ -636,7 +638,6 @@ async function syncCustomerCodes(specId: string, codes: CustomerCode[], original
       externalId: String(code.externalId ?? ''),
       customerInventoryCode: String(code.customerInventoryCode ?? ''),
       plating: String(code.plating ?? ''),
-      remark: String(code.remark ?? ''),
     }
     const allEmpty = Object.values(payload).every(v => !String(v).trim())
     if (allEmpty) continue
@@ -726,7 +727,7 @@ function printExpandedRows(): any[] {
   for (const row of tableData.value) {
     const codes: CustomerCode[] = row._customerCodes || []
     if (!codes.length) {
-      rows.push({ ...row, customer: '', externalId: '', customerInventoryCode: '', plating: '', remark: '' })
+      rows.push({ ...row, customer: '', externalId: '', customerInventoryCode: '', plating: '' })
       continue
     }
     for (const code of codes) {
@@ -736,7 +737,8 @@ function printExpandedRows(): any[] {
         externalId: code.externalId || '',
         customerInventoryCode: code.customerInventoryCode || '',
         plating: code.plating || '',
-        remark: code.remark || '',
+        // 备注属于螺丝规格（规格级），不再用客户编号里的 remark 覆盖
+        remark: row.remark || '',
       })
     }
   }
@@ -1159,7 +1161,6 @@ function formSnapshot(): string {
     externalId: c?.externalId ?? '',
     customerInventoryCode: c?.customerInventoryCode ?? '',
     plating: c?.plating ?? '',
-    remark: c?.remark ?? '',
   }))
   return JSON.stringify({ business, codes })
 }
@@ -1195,6 +1196,7 @@ function handleAdd() {
     id: '', name: '', headType: '',
     punch: [], threadType: '', die: [], headSize: '', headHeight: '',
     length: '', threadDiameter: '', shankLength: '', wireMaterial: '',
+    remark: '',
     customerCodes: [],
     _sampleImageDataUrl: '',
   }
@@ -1268,7 +1270,7 @@ function screwSearchMatch(row: Record<string, unknown>, nkw: string): boolean {
   if (names.some((n) => n && punchNameContains(n, nkw))) return true
   // 规格视图里客户编号存在 _customerCodes（DataTable 默认跳过 _ 字段），这里补充匹配
   const codes = (row?._customerCodes as CustomerCode[] | undefined) ?? []
-  return codes.some(c => [c.customer, c.externalId, c.customerInventoryCode, c.plating, c.remark]
+  return codes.some(c => [c.customer, c.externalId, c.customerInventoryCode, c.plating]
     .some(v => v && String(v).toLowerCase().includes(nkw)))
 }
 
@@ -1370,7 +1372,7 @@ async function handleSubmit() {
       const dieNames = selectedDieNames.filter((name: string) => name !== NONE_OPTION)
       // 主表只提交真实业务字段；排除以 _ 开头的前端内部辅助字段，
       // 避免 _punchNames/_dieNames/_punchIds 等被后端日志误判为字段变更。
-      const LEGACY_CUSTOMER_KEYS = ['customer', 'externalId', 'customerInventoryCode', 'plating', 'remark', 'customerCodes']
+      const LEGACY_CUSTOMER_KEYS = ['customer', 'externalId', 'customerInventoryCode', 'plating', 'customerCodes']
       const businessFields = Object.fromEntries(
         Object.entries(form.value).filter(([key]) => !key.startsWith('_') && !LEGACY_CUSTOMER_KEYS.includes(key)),
       )

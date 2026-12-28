@@ -70,7 +70,7 @@ const textOf = (value: unknown): string => (value == null ? '' : String(value))
 /**
  * 螺丝规格打印列（字段块版式）：一行 = 规格 × 客户编号。
  * 单张表 7 列：图片 / 螺丝名称 / 头型·牙型 / 打头 / 搓丝 / 客户·编号·电镀 / 备注。
- * 「打头」「搓丝」按列分开（同一张表里的两列），不拆表。宽度合计 185mm，适配 A4 竖向。
+ * 「打头」「搓丝」按列分开（同一张表里的两列），不拆表。宽度合计 180mm，适配 A4 竖向（图片列加宽到 26mm：让格子接近方形，少触发样品图旋转）。
  */
 export const screwSpecPrintColumns: PrintColumn[] = [
   {
@@ -78,7 +78,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '图片（样品图）',
     shortLabel: '图片',
     align: 'center',
-    width: '22mm',
+    width: '26mm',
     image: row => (row?._sampleImageUrl ? String(row._sampleImageUrl) : ''),
   },
   {
@@ -119,7 +119,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '搓丝（牙板/牙径/螺丝长）',
     shortLabel: '搓丝',
     align: 'center',
-    width: '30mm',
+    width: '28mm',
     lines: row => [
       { label: '牙板', value: formatScrewDieName(row) },
       { label: '牙径', value: textOf(row?.threadDiameter), tolerance: true },
@@ -131,7 +131,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '客户 / 编号 / 电镀',
     shortLabel: '客户/编号/电镀',
     align: 'center',
-    width: '34mm',
+    width: '32mm',
     usesExternalId: true,
     lines: row => {
       const cust = textOf(row?.customerInventoryCode)

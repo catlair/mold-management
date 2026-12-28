@@ -55,6 +55,8 @@ export async function fitPrintSampleImages(): Promise<void> {
 
     const scaleNormal = Math.min(boxW / nw, boxH / nh)
     const scaleRotated = Math.min(boxW / nh, boxH / nw)
+    // 四周留 0.3mm 内缩：图片不压到单元格边框（旋转后偶尔会把左边框盖没）
+    const inset = 0.3 * (96 / 25.4)
     if (scaleRotated > scaleNormal * 1.05) {
       // 旋转 90°：img 盒宽高互换，视觉上正好占 boxW × boxH
       td.classList.add('print-sample-rotated')
@@ -62,12 +64,13 @@ export async function fitPrintSampleImages(): Promise<void> {
       img.style.position = 'absolute'
       img.style.left = '50%'
       img.style.top = '50%'
-      img.style.width = `${boxH}px`
-      img.style.height = `${boxW}px`
+      img.style.width = `${boxH - inset}px`
+      img.style.height = `${boxW - inset}px`
       img.style.margin = '0'
       img.style.transform = 'translate(-50%, -50%) rotate(90deg)'
     } else {
-      img.style.height = `${boxH}px`
+      img.style.width = `${boxW - inset}px`
+      img.style.height = `${boxH - inset}px`
     }
   }
 }

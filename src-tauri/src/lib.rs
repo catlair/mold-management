@@ -204,6 +204,8 @@ pub fn run() {
             records::set_box_label_form,
             records::get_pack_label_form,
             records::set_pack_label_form,
+            records::get_company_info,
+            records::set_company_info,
             records::list_screw_attachments,
             records::get_screw_attachment_counts,
             records::import_screw_attachment,
