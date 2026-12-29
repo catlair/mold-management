@@ -201,10 +201,13 @@
 }
 /* 样品图：铺满单元格宽度 + 固定高度（测量不依赖图片是否加载完成），等比缩放居中
    —— 之前 height:12mm + width:auto 只用了单元格一小块；现在 100% 宽 × 18mm 高，尽量吃满格子 */
+/* 样品图：占满列宽并做成正方形（aspect-ratio: 1）→ 旋转不会显示得更大，就不再旋转；
+   行高也会跟着图片撑到与列宽同高，图片能尽量大且保持正放。 */
 .print-sample-img {
   display: block;
   width: 100%;
-  height: 18mm;
+  height: auto;
+  aspect-ratio: 1 / 1;
   margin: 0 auto;
   object-fit: contain;
 }
