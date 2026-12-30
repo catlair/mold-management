@@ -14,8 +14,8 @@
         <t-button :disabled="!pageAnnotations.length" @click="clearPage"><template #icon><t-icon name="delete" /></template>清除本页</t-button>
       </div>
       <div class="toolbar-group viewer-controls">
-        <t-tooltip content="平移：手型拖拽，或任意工具下按住鼠标中键拖拽"><t-button :theme="panMode ? 'primary' : 'default'" shape="square" @click="panMode = !panMode"><template #icon><t-icon name="move" /></template></t-button></t-tooltip>
-        <t-button shape="square" :disabled="zoom === 1 && panX === 0 && panY === 0" title="复位缩放与平移（双击画布区亦可）" @click="resetView"><template #icon><t-icon name="focus" /></template></t-button>
+        <t-tooltip content="平移：按住拖动画布（预览模式直接拖；编辑模式点此切换，或按住鼠标中键拖）"><t-button :theme="panMode ? 'primary' : 'default'" shape="square" @click="panMode = !panMode"><template #icon><t-icon name="move" /></template></t-button></t-tooltip>
+        <t-button shape="square" :disabled="zoom === 1" title="复位缩放与平移（双击画布区亦可）" @click="resetView"><template #icon><t-icon name="focus" /></template></t-button>
         <t-button shape="square" @click="zoom = Math.max(MIN_ZOOM, zoom - 0.15)"><template #icon><t-icon name="zoom-out" /></template></t-button>
         <span class="zoom-value">{{ Math.round(zoom * 100) }}%</span>
         <t-button shape="square" @click="zoom = Math.min(MAX_ZOOM, zoom + 0.15)"><template #icon><t-icon name="zoom-in" /></template></t-button>
@@ -32,7 +32,7 @@
     <div
       ref="viewportRef"
       class="canvas-viewport"
-      :class="{ 'is-drawing': !readonly, 'is-pan-mode': panMode }"
+      :class="{ 'is-drawing': !readonly, 'is-pan-mode': panMode || readonly }"
       @wheel.prevent="handleWheel"
       @pointerdown="handleViewportPointerDown"
       @pointermove="handleViewportPointerMove"
@@ -101,8 +101,6 @@ const color = ref('#ef4444')
 const strokeWidth = ref(4)
 const zoom = ref(1)
 const panMode = ref(false)
-const panX = ref(0)
-const panY = ref(0)
 const viewportRef = ref<HTMLDivElement | null>(null)
 const stageRef = ref<HTMLDivElement | null>(null)
 const MIN_ZOOM = 0.2
@@ -133,13 +131,15 @@ const canUndo = computed(() => pageAnnotations.value.length > 0)
 const stageStyle = computed(() => ({
   width: `${baseWidth.value * zoom.value}px`,
   height: `${baseHeight.value * zoom.value}px`,
-  transform: `translate(${panX.value}px, ${panY.value}px)`,
 }))
 
 function resetView() {
   zoom.value = 1
-  panX.value = 0
-  panY.value = 0
+  // 平移用滚动容器实现（不再用 transform），复位后把滚动位置也归零
+  nextTick(() => {
+    const el = viewportRef.value
+    if (el) { el.scrollLeft = 0; el.scrollTop = 0 }
+  })
 }
 
 function base64Bytes(value: string) {
@@ -264,24 +264,27 @@ async function renderPdfPage(token = loadSeq) {
 
 // ---------- 视图缩放 / 平移 ----------
 
-let panSession: { pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | null = null
+let panSession: { pointerId: number; startX: number; startY: number; baseLeft: number; baseTop: number } | null = null
 let wheelToken = 0
 
+// 平移改成「滚动容器 scrollLeft/scrollTop」：天然有边界，不会把内容拖丢（无死角）。
+// 预览模式（readonly）下直接按住左键拖即可；编辑模式用手型按钮或鼠标中键。
 function handleViewportPointerDown(event: PointerEvent) {
-  // 鼠标中键在任意工具下都可平移；左键仅手型工具下平移（否则交给标注绘制）
-  const wantsPan = event.button === 1 || (event.button === 0 && panMode.value)
+  const wantsPan = event.button === 1 || (event.button === 0 && (panMode.value || props.readonly))
   if (!wantsPan) return
   const el = viewportRef.value
   if (!el) return
   el.setPointerCapture(event.pointerId)
-  panSession = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, baseX: panX.value, baseY: panY.value }
+  panSession = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, baseLeft: el.scrollLeft, baseTop: el.scrollTop }
   event.preventDefault()
 }
 
 function handleViewportPointerMove(event: PointerEvent) {
   if (!panSession || event.pointerId !== panSession.pointerId) return
-  panX.value = panSession.baseX + (event.clientX - panSession.startX)
-  panY.value = panSession.baseY + (event.clientY - panSession.startY)
+  const el = viewportRef.value
+  if (!el) return
+  el.scrollLeft = panSession.baseLeft - (event.clientX - panSession.startX)
+  el.scrollTop = panSession.baseTop - (event.clientY - panSession.startY)
 }
 
 function handleViewportPointerUp(event: PointerEvent) {
@@ -290,16 +293,15 @@ function handleViewportPointerUp(event: PointerEvent) {
   panSession = null
 }
 
-/** 滚轮缩放（以光标为锚点）：量测旧状态 → 应用新 zoom → 布局后反推平移量，保证光标下的内容点不动。 */
+/** 滚轮缩放（以光标为锚点）：量测旧状态 → 应用新 zoom → 布局后用滚动位置把光标下的内容点拉回来。 */
 async function handleWheel(event: WheelEvent) {
+  const el = viewportRef.value
   const stage = stageRef.value
-  if (!stage || !props.content) return
+  if (!el || !stage || !props.content) return
   const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
   const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * factor))
   if (next === zoom.value) return
   const prevZoom = zoom.value
-  const prevPanX = panX.value
-  const prevPanY = panY.value
   const rect = stage.getBoundingClientRect()
   const contentX = (event.clientX - rect.left) / prevZoom
   const contentY = (event.clientY - rect.top) / prevZoom
@@ -309,8 +311,8 @@ async function handleWheel(event: WheelEvent) {
   // 连续滚动时只应用最后一次的计算（旧事件结果作废）
   if (token !== wheelToken || !stage.isConnected) return
   const rect2 = stage.getBoundingClientRect()
-  panX.value = prevPanX + (event.clientX - rect2.left) - contentX * next
-  panY.value = prevPanY + (event.clientY - rect2.top) - contentY * next
+  el.scrollLeft += rect2.left + contentX * next - event.clientX
+  el.scrollTop += rect2.top + contentY * next - event.clientY
 }
 
 function normalizedPoint(event: PointerEvent) {
@@ -471,8 +473,9 @@ onBeforeUnmount(() => {
 .stroke-select { width: 82px; }
 .zoom-value, .page-value { min-width: 54px; color: var(--text-secondary); font-size: 12px; text-align: center; }
 .page-value { min-width: 92px; }
-.canvas-viewport { position: relative; flex: 1; min-height: 0; padding: 24px; overflow: auto; display: flex; align-items: flex-start; justify-content: center; background: color-mix(in srgb, var(--bg) 82%, #64748b); }
-.canvas-stage { position: relative; flex: 0 0 auto; background: white; box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22); transform-origin: top center; }
+/* 用 margin:auto 居中：内容比容器大时 auto 边距归零，左上角也能滚到（justify-content:center 会吃掉左侧/顶部滚动区） */
+.canvas-viewport { position: relative; flex: 1; min-height: 0; padding: 24px; overflow: auto; display: flex; align-items: flex-start; background: color-mix(in srgb, var(--bg) 82%, #64748b); }
+.canvas-stage { position: relative; flex: 0 0 auto; margin: auto; background: white; box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22); transform-origin: top center; }
 .canvas-stage[aria-busy="true"] { visibility: hidden; }
 .content-canvas, .annotation-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .annotation-canvas { touch-action: none; cursor: crosshair; }
@@ -485,5 +488,5 @@ onBeforeUnmount(() => {
 .canvas-state .is-loading { animation: canvas-spin 0.8s linear infinite; }
 @keyframes canvas-spin { to { transform: rotate(360deg); } }
 .canvas-state.is-error { color: var(--td-danger-color); }
-@media (max-width: 900px) { .canvas-toolbar { align-items: flex-start; } .viewer-controls { margin-left: 0; } .canvas-viewport { padding: 12px; justify-content: flex-start; } }
+@media (max-width: 900px) { .canvas-toolbar { align-items: flex-start; } .viewer-controls { margin-left: 0; } .canvas-viewport { padding: 12px; } }
 </style>

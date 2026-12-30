@@ -64,7 +64,9 @@
 
             <div v-if="mode === 'edit' && currentAttachment" class="attachment-properties">
               <span class="section-label">附件信息</span>
-              <t-input v-model="displayName" placeholder="附件名称" @change="saveDisplayName" />
+              <t-input v-model="displayNameInput" placeholder="附件名称" @blur="saveDisplayName" @enter="saveDisplayName">
+                <template #suffix><span class="display-name-ext">{{ displayNameExt }}</span></template>
+              </t-input>
               <div class="property-row"><span>原文件名</span><strong :title="currentAttachment.fileName">{{ currentAttachment.fileName }}</strong></div>
               <div class="property-row"><span>添加时间</span><strong>{{ currentAttachment.createdAt }}</strong></div>
               <t-button theme="danger" variant="outline" :disabled="saving" @click="removeCurrent"><template #icon><t-icon name="delete" /></template>删除附件</t-button>
@@ -106,6 +108,9 @@
             <t-button v-else-if="currentAttachment" :loading="exporting" @click="exportAnnotatedCopy">
               <template #icon><t-icon name="download" /></template>导出标注
             </t-button>
+            <t-button v-if="currentAttachment" :loading="printingAttachment" @click="printAttachment">
+              <template #icon><t-icon name="print" /></template>打印
+            </t-button>
             <t-button @click="requestClose">关闭</t-button>
             <t-button v-if="mode === 'edit'" theme="primary" :loading="saving" :disabled="!annotationsDirty" @click="saveAnnotations">
               保存标注
@@ -119,6 +124,7 @@
 
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
 import { MessagePlugin } from 'tdesign-vue-next'
@@ -159,11 +165,23 @@ const currentContent = ref<AttachmentContent | null>(null)
 const attachmentCanvasRef = ref<InstanceType<typeof AttachmentCanvas> | null>(null)
 const annotations = ref<AttachmentAnnotation[]>([])
 const displayName = ref('')
+// 输入框只改「不含后缀的名称」；后缀固定显示、不可改
+const displayNameInput = ref('')
+const displayNameExt = computed(() => {
+  const name = currentAttachment.value?.displayName || ''
+  const i = name.lastIndexOf('.')
+  return i > 0 ? name.slice(i) : ''
+})
+function stripDisplayExt(name: string): string {
+  const i = name.lastIndexOf('.')
+  return i > 0 ? name.slice(0, i) : name
+}
 const loadingList = ref(false)
 const loadingContent = ref(false)
 const importing = ref(false)
 const saving = ref(false)
 const exporting = ref(false)
+const printingAttachment = ref(false)
 const annotationsDirty = ref(false)
 const isPdf = computed(() => currentAttachment.value?.mimeType === 'application/pdf')
 
@@ -202,6 +220,7 @@ async function selectAttachment(item: ScrewAttachment) {
   }
   currentAttachment.value = item
   displayName.value = item.displayName
+  displayNameInput.value = stripDisplayExt(item.displayName)
   annotations.value = item.annotations.map(annotation => ({ ...annotation }))
   annotationsDirty.value = false
   currentContent.value = null
@@ -272,14 +291,24 @@ async function handleBrowserFiles(event: Event) {
   }
 }
 
+// 改名只在失焦 / 回车时保存：之前绑 @change，每敲一个字就调一次接口、弹一条提示，
+// 打字过程中输入框还会被返回值覆盖（出现 .pdf 之类）。
 async function saveDisplayName() {
-  if (!currentAttachment.value || !displayName.value.trim()) return
+  const target = currentAttachment.value
+  if (!target) return
+  const base = displayNameInput.value.trim()
+  if (!base) { displayNameInput.value = stripDisplayExt(target.displayName); return }
+  // 后缀固定：只改基础名，始终拼回原扩展名（.pdf/.jpg…）
+  const next = base + displayNameExt.value
+  if (next === target.displayName) { displayNameInput.value = base; return }
   saving.value = true
   try {
-    const updated = await screwAttachmentApi.update(currentAttachment.value.id, { displayName: displayName.value })
-    Object.assign(currentAttachment.value, updated)
+    const updated = await screwAttachmentApi.update(target.id, { displayName: next })
+    Object.assign(target, updated)
     const listItem = attachments.value.find(item => item.id === updated.id)
     if (listItem) Object.assign(listItem, updated)
+    displayName.value = updated.displayName
+    displayNameInput.value = stripDisplayExt(updated.displayName)
     MessagePlugin.success('附件名称已更新')
   } catch (error) {
     showDetailedError('重命名螺丝规格附件', error)
@@ -335,6 +364,57 @@ async function exportAnnotatedCopy() {
   }
 }
 
+/** 打印当前显示的附件页（PDF 当前页 / 图片，含当前显示的标注）→ 调起系统打印窗口。 */
+function buildAttachmentPrintHtml(dataUrl: string): string {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>打印附件</title><style>
+    * { box-sizing: border-box; }
+    @page { size: A4 portrait; margin: 0; }
+    html, body { margin: 0; padding: 0; background: #fff; }
+    .sheet { width: 210mm; height: 297mm; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .sheet img { display: block; max-width: 210mm; max-height: 297mm; width: auto; height: auto; object-fit: contain; }
+  </style></head><body><div class="sheet"><img src="${dataUrl}" alt=""></div></body></html>`
+}
+
+async function printAttachment() {
+  if (!currentAttachment.value || !attachmentCanvasRef.value) return
+  printingAttachment.value = true
+  try {
+    const rendered = await attachmentCanvasRef.value.exportRenderedPng()
+    const bytes = rendered.bytes
+    let binary = ''
+    const chunk = 0x8000
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+    }
+    const dataUrl = `data:image/png;base64,${btoa(binary)}`
+    const html = buildAttachmentPrintHtml(dataUrl)
+    // macOS WKWebView 不支持 window.print()：走 Tauri 原生打印（和包装标签/螺丝规格打印一致）
+    if (/Mac/i.test(navigator.platform || navigator.userAgent)) {
+      await invoke('print_html_window', { html })
+      return
+    }
+    const iframe = document.createElement('iframe')
+    iframe.style.position = 'fixed'
+    iframe.style.right = '0'
+    iframe.style.bottom = '0'
+    iframe.style.width = '0'
+    iframe.style.height = '0'
+    iframe.style.border = '0'
+    document.body.appendChild(iframe)
+    const doc = iframe.contentWindow!.document
+    doc.write(html)
+    doc.close()
+    iframe.contentWindow!.focus()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    iframe.contentWindow!.print()
+    setTimeout(() => iframe.remove(), 500)
+  } catch (error) {
+    if (!isUserCancellation(error)) showDetailedError('打印附件', error)
+  } finally {
+    printingAttachment.value = false
+  }
+}
+
 async function removeCurrent() {
   // 确认弹窗期间工作区可能被用户关闭（列表重置为空）：
   // 必须先捕获目标，确认返回后判空，否则读到 null.id 崩溃
@@ -372,6 +452,7 @@ function resetSelection() {
   annotations.value = []
   annotationsDirty.value = false
   displayName.value = ''
+  displayNameInput.value = ''
 }
 
 function resetWorkspace() {
@@ -493,4 +574,6 @@ watch(() => [props.modelValue, props.screwSpecId] as const, ([opened, id]) => {
     transition: none;
   }
 }
+
+.display-name-ext { color: var(--text-muted); }
 </style>

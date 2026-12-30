@@ -70,7 +70,7 @@ const textOf = (value: unknown): string => (value == null ? '' : String(value))
 /**
  * 螺丝规格打印列（字段块版式）：一行 = 规格 × 客户编号。
  * 单张表 7 列：图片 / 螺丝名称 / 头型·牙型 / 打头 / 搓丝 / 客户·编号·电镀 / 备注。
- * 「打头」「搓丝」按列分开（同一张表里的两列），不拆表。宽度合计 180mm，适配 A4 竖向（图片列加宽到 26mm：让格子接近方形，少触发样品图旋转）。
+ * 「打头」「搓丝」按列分开（同一张表里的两列），不拆表。宽度合计 190mm，适配 A4 竖向（四边 10mm 边距；图片列 26mm 保持方形不旋转）。
  */
 export const screwSpecPrintColumns: PrintColumn[] = [
   {
@@ -105,7 +105,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '打头（冲头/线材/头大/头高/光钉长）',
     shortLabel: '打头',
     align: 'center',
-    width: '35mm',
+    width: '39mm',
     lines: row => [
       { label: '冲头', value: formatPunchName(row?._punchPrimaryName ?? row?.punch) },
       { label: '线材', value: textOf(row?.wireMaterial) },
@@ -116,14 +116,14 @@ export const screwSpecPrintColumns: PrintColumn[] = [
   },
   {
     field: 'threadRolling',
-    label: '搓丝（牙板/牙径/螺丝长）',
+    label: '搓丝（牙板/牙径/长）',
     shortLabel: '搓丝',
     align: 'center',
-    width: '28mm',
+    width: '39mm',
     lines: row => [
       { label: '牙板', value: formatScrewDieName(row) },
       { label: '牙径', value: textOf(row?.threadDiameter), tolerance: true },
-      { label: '螺丝长', value: textOf(row?.length), tolerance: true },
+      { label: '长', value: textOf(row?.length), tolerance: true },
     ],
   },
   {
@@ -131,7 +131,7 @@ export const screwSpecPrintColumns: PrintColumn[] = [
     label: '客户 / 编号 / 电镀',
     shortLabel: '客户/编号/电镀',
     align: 'center',
-    width: '32mm',
+    width: '27mm',
     usesExternalId: true,
     lines: row => {
       const cust = textOf(row?.customerInventoryCode)
@@ -141,10 +141,11 @@ export const screwSpecPrintColumns: PrintColumn[] = [
         return hasShort ? String(row._extShort) : textOf(row?.externalId)
       })()
       const main = cust ? cust : externalId
+      // 客户列不加「客户/编号/电镀」标签：省宽度给搓丝列
       return [
-        { label: '客户', value: textOf(row?.customer) },
-        { label: '编号', value: main },
-        { label: '电镀', value: textOf(row?.plating) },
+        { label: '', value: textOf(row?.customer) },
+        { label: '', value: main },
+        { label: '', value: textOf(row?.plating) },
       ]
     },
   },

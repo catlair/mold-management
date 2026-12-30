@@ -55,3 +55,21 @@ export function printCellHtml(row: Record<string, any>, column: PrintColumn): st
   const content = formatCell(row, column)
   return column.tolerance ? toleranceHtml(content) : escapeHtml(content)
 }
+
+/**
+ * 螺丝规格打印：客户信息矮行（主行下面，一个客户编号一行）。
+ * 客户 / 编号（客户库存码优先，否则外部ID/简写）/ 电镀，横排成一行。
+ */
+export function printCustomerSubRowHtml(row: Record<string, any>): string {
+  const inventory = String(row?.customerInventoryCode ?? '').trim()
+  const hasShort = row?._extShort != null && row._extShort !== ''
+  const code = inventory || (hasShort ? String(row._extShort) : String(row?.externalId ?? '').trim())
+  const parts: string[] = []
+  const customer = String(row?.customer ?? '').trim()
+  const plating = String(row?.plating ?? '').trim()
+  if (customer) parts.push(`<span class="print-sub-label">客户</span>${escapeHtml(customer)}`)
+  if (code) parts.push(`<span class="print-sub-label">编号</span>${escapeHtml(code)}`)
+  if (plating) parts.push(`<span class="print-sub-label">电镀</span>${escapeHtml(plating)}`)
+  if (!parts.length) return ''
+  return parts.join('<span class="print-sub-sep"></span>')
+}

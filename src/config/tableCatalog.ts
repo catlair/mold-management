@@ -93,6 +93,7 @@ export const pageTableCatalog: PageTableDefinition[] = [
         column('threadDiameter', '牙径', { defaultSortable: true }),
         column('shankLength', '光钉长度', { defaultSortable: true }),
         column('wireMaterial', '线材', { defaultSortable: true }),
+        column('remark', '备注'),
         column('_customerCodes', '客户编号', { defaultSortable: false, defaultFilterable: true }),
         column('附件', '附件', { canSort: false, canFilter: false }),
         operationColumn,

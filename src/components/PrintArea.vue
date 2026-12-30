@@ -16,10 +16,6 @@
       aria-hidden="true"
     >
       <div v-for="(page, index) in paginatedPages" :key="index" class="print-page">
-        <header class="print-header">
-          <span class="ph-title">{{ title }}</span>
-          <span class="ph-meta">螺丝管理 · 打印时间 {{ printTime }} · 共 {{ paginatedPages.length }} 页 / {{ rows.length }} 行</span>
-        </header>
         <table class="print-table">
           <colgroup>
             <col v-for="column in enabledColumns" :key="column.field" :style="{ width: column.width || 'auto' }" />
@@ -38,11 +34,40 @@
                     <span class="pg-count">共 {{ group.rows.length }} 条</span>
                   </td>
                 </tr>
-                <tr
+                <template
                   v-for="(row, rowIndex) in group.rows"
-                  :key="row.id ?? `${index}-${gIndex}-${rowIndex}`"
+                  :key="row.id ? `${row.id}-${rowIndex}` : `${index}-${gIndex}-${rowIndex}`"
+                >
+                  <tr v-if="row._printSubRow" class="print-data-row print-sub-row">
+                    <td :colspan="enabledColumns.length" class="align-left" v-html="printCustomerSubRowHtml(row)"></td>
+                  </tr>
+                  <tr
+                    v-else
+                    class="print-data-row"
+                    :class="{ 'is-stripe-row': (page.startRowIndex + groupOffsets(page)[gIndex] + rowIndex) % 2 === 1 }"
+                  >
+                    <td
+                      v-for="column in enabledColumns"
+                      :key="column.field"
+                      :class="[`align-${column.align || 'center'}`, { 'is-numeric': column.numeric }]"
+                      v-html="printCellHtml(row, column)"
+                    ></td>
+                  </tr>
+                </template>
+              </template>
+            </template>
+            <template v-else>
+              <template
+                v-for="(row, rowIndex) in page.rows"
+                :key="row.id ? `${row.id}-${rowIndex}` : `${index}-${rowIndex}`"
+              >
+                <tr v-if="row._printSubRow" class="print-sub-row">
+                  <td :colspan="enabledColumns.length" class="align-left" v-html="printCustomerSubRowHtml(row)"></td>
+                </tr>
+                <tr
+                  v-else
                   class="print-data-row"
-                  :class="{ 'is-stripe-row': (page.startRowIndex + groupOffsets(page)[gIndex] + rowIndex) % 2 === 1 }"
+                  :class="{ 'is-stripe-row': (page.startRowIndex + rowIndex) % 2 === 1 }"
                 >
                   <td
                     v-for="column in enabledColumns"
@@ -52,21 +77,6 @@
                   ></td>
                 </tr>
               </template>
-            </template>
-            <template v-else>
-              <tr
-                v-for="(row, rowIndex) in page.rows"
-                :key="row.id ?? `${index}-${rowIndex}`"
-                class="print-data-row"
-                :class="{ 'is-stripe-row': (page.startRowIndex + rowIndex) % 2 === 1 }"
-              >
-                <td
-                  v-for="column in enabledColumns"
-                  :key="column.field"
-                  :class="[`align-${column.align || 'center'}`, { 'is-numeric': column.numeric }]"
-                  v-html="printCellHtml(row, column)"
-                ></td>
-              </tr>
             </template>
             <tr
               v-for="fillerIndex in page.fillerRows"
@@ -97,7 +107,7 @@
 import type { PrintColumn } from '../config/printColumns'
 import type { PrintPageData } from '../composables/usePrint'
 import type { PrintPageSettings } from '../composables/usePrintSettings'
-import { printCellHtml } from '../utils/printCellHtml'
+import { printCellHtml, printCustomerSubRowHtml } from '../utils/printCellHtml'
 
 defineProps<{
   pageKey: string

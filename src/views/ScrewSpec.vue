@@ -67,6 +67,7 @@
           <template #default="{ row }"><ToleranceDisplay :value="row.shankLength" /></template>
         </ConfigurableTable>
         <ConfigurableTable field="wireMaterial" title="线材" width="100" sortable />
+        <ConfigurableTable field="remark" title="备注" width="160" sortable />
         <ConfigurableTable field="_customerCodes" title="客户编号" width="240" :filters="customerCodeFilters" :filter-method="customerCodeFilterMethod">
           <template #default="{ row }">
             <div class="customer-code-cell" @click="openCodesDialog(row)">
@@ -721,33 +722,82 @@ function openPrint() {
   printDialogVisible.value = true
 }
 
-/** 打印行 = 规格 × 客户编号（无客户编号的规格打印一行，客户字段为空） */
-function printExpandedRows(): any[] {
+/**
+ * 打印行：一个螺丝规格一行主行（规格列）；
+ * 它的客户编号放在主行下面的矮行里（一个客户一行，colspan 整行）。
+ */
+function printSpecRows(groupMode: string): any[] {
+  const sorted = [...tableData.value].sort(sortScrewSpecs)
   const rows: any[] = []
-  for (const row of tableData.value) {
-    const codes: CustomerCode[] = row._customerCodes || []
-    if (!codes.length) {
-      rows.push({ ...row, customer: '', externalId: '', customerInventoryCode: '', plating: '' })
-      continue
+  const withCode = (row: any, code?: CustomerCode) => ({
+    ...row,
+    customer: code?.customer || '',
+    externalId: code?.externalId || '',
+    customerInventoryCode: code?.customerInventoryCode || '',
+    plating: code?.plating || '',
+  })
+  const subRow = (row: any, code: CustomerCode) => ({
+    ...row,
+    _printSubRow: true,
+    customer: code.customer || '',
+    externalId: code.externalId || '',
+    customerInventoryCode: code.customerInventoryCode || '',
+    plating: code.plating || '',
+  })
+
+  if (groupMode !== 'customer') {
+    // 普通分页：一个规格一行主行；多个客户编号才用下面的矮行（一个客户一行）
+    for (const row of sorted) {
+      const codes = (row._customerCodes || []) as CustomerCode[]
+      if (codes.length <= 1) {
+        rows.push(withCode(row, codes[0]))
+        continue
+      }
+      rows.push(withCode(row))
+      for (const code of codes) rows.push(subRow(row, code))
     }
+    return rows
+  }
+
+  // 按客户分组：不同客户要拆开；同一客户同一规格有多条编号/电镀时才用矮行
+  const groupOrder: string[] = []
+  const byCustomer = new Map<string, Map<string, CustomerCode[]>>()
+  const noCustomerSpecs: any[] = []
+  for (const row of sorted) {
+    const codes = (row._customerCodes || []) as CustomerCode[]
+    if (!codes.length) { noCustomerSpecs.push(row); continue }
     for (const code of codes) {
-      rows.push({
-        ...row,
-        customer: code.customer || '',
-        externalId: code.externalId || '',
-        customerInventoryCode: code.customerInventoryCode || '',
-        plating: code.plating || '',
-        // 备注属于螺丝规格（规格级），不再用客户编号里的 remark 覆盖
-        remark: row.remark || '',
-      })
+      const key = String(code.customer ?? '').trim()
+      if (!byCustomer.has(key)) {
+        byCustomer.set(key, new Map())
+        groupOrder.push(key)
+      }
+      const specMap = byCustomer.get(key)!
+      const list = specMap.get(String(row.id)) || []
+      list.push(code)
+      specMap.set(String(row.id), list)
     }
   }
+  for (const key of groupOrder) {
+    const specMap = byCustomer.get(key)!
+    for (const row of sorted) {
+      const codes = specMap.get(String(row.id)) || []
+      if (!codes.length) continue
+      if (codes.length === 1) {
+        rows.push({ ...withCode(row, codes[0]), _printGroupCustomer: key })
+        continue
+      }
+      rows.push({ ...withCode(row), _printGroupCustomer: key })
+      for (const code of codes) rows.push({ ...subRow(row, code), _printGroupCustomer: key })
+    }
+  }
+  for (const row of noCustomerSpecs) rows.push({ ...withCode(row), _printGroupCustomer: '' })
   return rows
 }
 
 async function runPrintAction() {
   const groupMode = getPageSettings('screwSpec').groupMode
-  const rows = printExpandedRows()
+  const rows = printSpecRows(groupMode)
   // 样品图：规格级（同规格的多个客户编号行共用一张），打印前一次性取回 data URL
   try {
     const samples = await screwSampleImageApi.list()
@@ -759,9 +809,9 @@ async function runPrintAction() {
   } catch (error) {
     console.warn('加载样品图失败，本次打印不带样品图', error)
   }
-  print('screwSpec', rows.sort(sortScrewSpecs), screwSpecPrintColumns, {
+  print('screwSpec', rows, screwSpecPrintColumns, {
     title: '螺丝规格明细表',
-    ...(groupMode === 'customer' ? { groupBy: (row: any) => row.customer } : {}),
+    ...(groupMode === 'customer' ? { groupBy: (row: any) => row._printGroupCustomer ?? row.customer } : {}),
   })
 }
 

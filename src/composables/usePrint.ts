@@ -16,7 +16,7 @@ import { isTauriEnvironment } from '../api'
 import { isUserCancellation } from '../utils/errorFeedback'
 import { usePrintSettings } from './usePrintSettings'
 import type { PrintColumn } from '../config/printColumns'
-import { printCellHtml } from '../utils/printCellHtml'
+import { printCellHtml, printCustomerSubRowHtml } from '../utils/printCellHtml'
 import { fitPrintSampleImages } from '../utils/printSampleImage'
 
 const MM_PER_PX = 0.264583
@@ -160,21 +160,10 @@ function measureAndPaginate(
   const probe = document.createElement('div')
   probe.className = 'print-probe'
   // padding 必须与 .print-page（左 20mm 装订边 / 右 5px）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 10mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
-
-  const header = document.createElement('header')
-  header.className = 'print-header'
-  const headerTitle = document.createElement('span')
-  headerTitle.className = 'ph-title'
-  headerTitle.textContent = '打印标题'
-  const headerMeta = document.createElement('span')
-  headerMeta.className = 'ph-meta'
-  headerMeta.textContent = '螺丝管理 · 打印时间 0000-00-00 00:00:00 · 共 1 页 / 0 行'
-  header.append(headerTitle, headerMeta)
-  probe.appendChild(header)
 
   const table = document.createElement('table')
   table.className = 'print-table'
@@ -200,12 +189,22 @@ function measureAndPaginate(
   const tbody = document.createElement('tbody')
   data.forEach((row) => {
     const tr = document.createElement('tr')
-    columns.forEach((column) => {
+    if (row?._printSubRow) {
+      // 客户信息矮行：整行一个单元格（colspan），和 PrintArea 的渲染保持一致
+      tr.className = 'print-sub-row'
       const td = document.createElement('td')
-      if (column.numeric) td.className = 'is-numeric'
-      td.innerHTML = printCellHtml(row, column)
+      td.colSpan = columns.length
+      td.className = 'align-left'
+      td.innerHTML = printCustomerSubRowHtml(row)
       tr.appendChild(td)
-    })
+    } else {
+      columns.forEach((column) => {
+        const td = document.createElement('td')
+        if (column.numeric) td.className = 'is-numeric'
+        td.innerHTML = printCellHtml(row, column)
+        tr.appendChild(td)
+      })
+    }
     tbody.appendChild(tr)
   })
   table.appendChild(tbody)
@@ -217,7 +216,7 @@ function measureAndPaginate(
   probe.appendChild(footer)
   document.body.appendChild(probe)
 
-  const headerMm = header.offsetHeight * MM_PER_PX
+  const headerMm = 0 // 页头已去掉，不再占高度
   const tableHeaderPx = thead.offsetHeight || 24
   const footerMm = footer.offsetHeight * MM_PER_PX
   const rowHeightsPx = Array.from(tbody.querySelectorAll('tr')).map(tr => tr.offsetHeight || 14)
@@ -242,16 +241,22 @@ function measureAndPaginate(
   let currentRows: any[] = []
   let usedBodyMm = 0
 
-  for (let i = 0; i < data.length; i++) {
-    const rowMm = measuredRowMm[i] || fillerRowMm
-    if (usedBodyMm + rowMm > bodyAvailableMm && currentRows.length) {
+  // 主行 + 它下面的客户矮行（_printSubRow）作为一整块分页，不拆到两页
+  let cursor = 0
+  while (cursor < data.length) {
+    let end = cursor + 1
+    while (end < data.length && data[end]?._printSubRow) end++
+    const block = data.slice(cursor, end)
+    const blockMm = block.reduce((sum, _, k) => sum + (measuredRowMm[cursor + k] || fillerRowMm), 0)
+    if (usedBodyMm + blockMm > bodyAvailableMm && currentRows.length) {
       pages.push({ rows: currentRows, usedBodyMm })
-      currentRows = [data[i]]
-      usedBodyMm = rowMm
+      currentRows = block.slice()
+      usedBodyMm = blockMm
     } else {
-      currentRows.push(data[i])
-      usedBodyMm += rowMm
+      currentRows.push(...block)
+      usedBodyMm += blockMm
     }
+    cursor = end
   }
   if (currentRows.length) pages.push({ rows: currentRows, usedBodyMm })
 
@@ -301,21 +306,10 @@ function measureAndPaginateGrouped(
   const probe = document.createElement('div')
   probe.className = 'print-probe'
   // padding 必须与 .print-page（左 20mm 装订边 / 右 5px）保持一致，否则测量宽度与实际渲染不一致导致分页失真。
-  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm 10mm 10mm 20mm; box-sizing: border-box; background: #fff; color: #000;`
+  probe.style.cssText = `position: fixed; left: -99999px; top: 0; width: ${settings.portrait ? 210 : 297}mm; padding: 10mm; box-sizing: border-box; background: #fff; color: #000;`
   probe.style.fontFamily = settings.fontFamily
   probe.style.fontSize = `${settings.fontSize}pt`
   probe.style.lineHeight = '1.35'
-
-  const header = document.createElement('header')
-  header.className = 'print-header'
-  const headerTitle = document.createElement('span')
-  headerTitle.className = 'ph-title'
-  headerTitle.textContent = '打印标题'
-  const headerMeta = document.createElement('span')
-  headerMeta.className = 'ph-meta'
-  headerMeta.textContent = '螺丝管理 · 打印时间 0000-00-00 00:00:00 · 共 1 页 / 0 行'
-  header.append(headerTitle, headerMeta)
-  probe.appendChild(header)
 
   const table = document.createElement('table')
   table.className = 'print-table'
@@ -349,13 +343,22 @@ function measureAndPaginateGrouped(
     tbody.appendChild(groupTr)
     group.rows.forEach((row) => {
       const tr = document.createElement('tr')
-      tr.className = 'print-data-row'
-      columns.forEach((column) => {
+      if (row?._printSubRow) {
+        tr.className = 'print-data-row print-sub-row'
         const td = document.createElement('td')
-        if (column.numeric) td.className = 'is-numeric'
-        td.innerHTML = printCellHtml(row, column)
+        td.colSpan = columns.length
+        td.className = 'align-left'
+        td.innerHTML = printCustomerSubRowHtml(row)
         tr.appendChild(td)
-      })
+      } else {
+        tr.className = 'print-data-row'
+        columns.forEach((column) => {
+          const td = document.createElement('td')
+          if (column.numeric) td.className = 'is-numeric'
+          td.innerHTML = printCellHtml(row, column)
+          tr.appendChild(td)
+        })
+      }
       tbody.appendChild(tr)
     })
   })
@@ -368,7 +371,7 @@ function measureAndPaginateGrouped(
   probe.appendChild(footer)
   document.body.appendChild(probe)
 
-  const headerMm = header.offsetHeight * MM_PER_PX
+  const headerMm = 0 // 页头已去掉，不再占高度
   const tableHeaderPx = thead.offsetHeight || 24
   const footerMm = footer.offsetHeight * MM_PER_PX
   const groupHeaderPx = Array.from(tbody.querySelectorAll<HTMLElement>('tr.print-group-header')).map(tr => tr.offsetHeight || 16)
@@ -445,12 +448,18 @@ function measureAndPaginateGrouped(
         const chunk: any[] = []
         let used = current!.usedBodyMm + headerMm
         while (i < group.rows.length) {
-          const rowMm = rowHeightsMm[rowCursor]
-          if (used + rowMm > bodyAvailableMm && chunk.length) break
-          chunk.push(group.rows[i])
-          used += rowMm
-          i++
-          rowCursor++
+          // 主行 + 它的客户矮行作为一个整体，不拆开
+          let j = i + 1
+          while (j < group.rows.length && group.rows[j]?._printSubRow) j++
+          let blockMm = 0
+          for (let k = i; k < j; k++) blockMm += rowHeightsMm[rowCursor + (k - i)]
+          if (used + blockMm > bodyAvailableMm && chunk.length) break
+          for (let k = i; k < j; k++) {
+            chunk.push(group.rows[k])
+            used += rowHeightsMm[rowCursor]
+            rowCursor++
+          }
+          i = j
         }
         if (!chunk.length) {
           // 单行比整页还高：强制放入（允许溢出截断，避免死循环）
